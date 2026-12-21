@@ -184,7 +184,18 @@ export function PosClient() {
   useEffect(() => {
     if (!user) return;
     return connectRealtimeStream(['kitchen', 'floor', 'pos'], {
-      onEvent: () => {
+      onEvent: (evt) => {
+        if (evt.type === 'MENU_UPDATED') {
+          void apiFetch('/api/v1/menu', { schema: PublicMenuResponseSchema })
+            .then((menuRes) => {
+              setCategories(menuRes.categories);
+              setTables(menuRes.tables);
+            })
+            .catch(() => {
+              // Ignore transient error
+            });
+          return;
+        }
         void refreshLive();
         if (salesOpen) {
           void loadDailySales();

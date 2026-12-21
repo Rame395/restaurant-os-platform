@@ -24,6 +24,7 @@ export function StaffBar({ user, rightSlot }: StaffBarProps) {
     ['/pos', 'Till'],
     ['/kitchen', 'Kitchen'],
     ['/floor', 'Floor'],
+    ...(user.role === 'OWNER' || user.role === 'MANAGER' ? ([['/admin', 'Admin']] as Array<[string, string]>) : []),
   ];
 
   return (

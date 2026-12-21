@@ -30,6 +30,8 @@ export function connectRealtimeStream(
     'ORDER_CANCELLED',
     'ORDER_LINE_UPDATED',
     'ORDER_PAID',
+    'MENU_UPDATED',
+    'FLOOR_UPDATED',
     'RESERVATION_CREATED',
     'RESERVATION_UPDATED',
     'RESERVATION_CANCELLED',
