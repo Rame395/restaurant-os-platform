@@ -803,6 +803,18 @@ export function PosClient() {
               </div>
             )}
 
+            <div>
+              <span className="tk-lbl">Guest</span>
+              <input
+                className="inp"
+                type="text"
+                value={ticket.guestName}
+                onChange={(e) => setTicket((p) => ({ ...p, guestName: e.target.value }))}
+                placeholder="Guest name (optional)"
+                aria-label="Guest name"
+              />
+            </div>
+
             <div className="tk-lines">
               {ticket.lines.length === 0 ? (
                 <p className="tk-empty">Tap a dish to start a ticket.</p>

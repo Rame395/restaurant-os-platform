@@ -132,3 +132,106 @@ export function connectPublicFloorStream(handlers: {
     source?.close();
   };
 }
+
+export function connectDisplayStream(
+  token: string,
+  handlers: {
+    onEvent: (event: RealtimeMessage) => void;
+    onStatus?: (status: StreamStatus) => void;
+  },
+): () => void {
+  let closed = false;
+  let source: EventSource | null = null;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let attempt = 0;
+
+  const eventTypes = [
+    'ORDER_CREATED',
+    'ORDER_UPDATED',
+    'ORDER_STATUS_CHANGED',
+    'ORDER_CANCELLED',
+    'ORDER_PAID',
+  ];
+
+  const scheduleReconnect = () => {
+    if (closed || retryTimer) return;
+    attempt += 1;
+    handlers.onStatus?.('reconnecting');
+    const baseMs = Math.min(30_000, 1000 * Math.pow(2, Math.min(attempt - 1, 5)));
+    const jitterMs = Math.floor(Math.random() * 250);
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      connect();
+    }, baseMs + jitterMs);
+  };
+
+  const connect = () => {
+    if (closed) return;
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+    source?.close();
+    source = null;
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      scheduleReconnect();
+      return;
+    }
+
+    handlers.onStatus?.(attempt === 0 ? 'connecting' : 'reconnecting');
+
+    const url = `${getPublicApiUrl()}/api/v1/realtime/display?token=${encodeURIComponent(token)}`;
+    source = new EventSource(url);
+
+    source.addEventListener('connected', () => {
+      attempt = 0;
+      handlers.onStatus?.('live');
+    });
+
+    for (const type of eventTypes) {
+      source.addEventListener(type, (evt) => {
+        try {
+          const parsed = JSON.parse((evt as MessageEvent).data) as RealtimeMessage;
+          handlers.onEvent(parsed);
+        } catch {
+          // Ignore malformed event
+        }
+      });
+    }
+
+    source.onerror = () => {
+      source?.close();
+      source = null;
+      scheduleReconnect();
+    };
+  };
+
+  const onOffline = () => {
+    source?.close();
+    source = null;
+    scheduleReconnect();
+  };
+
+  const onOnline = () => {
+    attempt = 0;
+    connect();
+  };
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+  }
+
+  connect();
+
+  return () => {
+    closed = true;
+    if (retryTimer) clearTimeout(retryTimer);
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+    }
+    source?.close();
+  };
+}
