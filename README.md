@@ -50,6 +50,8 @@ ALLOW_TENANT_SLUG_HEADER="true"
 
 ```powershell
 docker compose up -d
+# If local PostgreSQL already occupies port 5432:
+# $env:POSTGRES_PORT = "5433"; docker compose up -d --wait
 ```
 
 **Option B — Local PostgreSQL**: Ensure PostgreSQL is running on `localhost:5432` and both `restaurant_control` and `restaurant_shabankyo` databases exist.
@@ -106,7 +108,7 @@ curl.exe -H "X-Tenant-Slug: demo-bistro" http://localhost:4000/api/v1/health
 ## Staff Screens (Auth Required)
 
 - **`/staff/login`** — PIN & email/password login
-- **`/pos`** — POS Till (categories, dish grid, modifiers, discounts/promo, Hold/Recall, Send/Update to Kitchen)
+- **`/pos`** — POS Till (categories, dish grid, modifiers, discounts/promo, Hold/Recall, Send/Update to Kitchen, Cash/Card/Split/optional Stripe payment settlement, 80mm print receipt, and Daily Sales summary)
 - **`/kitchen`** — Kitchen Display System (live SSE updates, 4 status columns, station filters, timers, Undo, Manager-PIN Void, `UPDATED` edit-after-send badge)
 - **`/floor`** — Live floor plan & table status
 
