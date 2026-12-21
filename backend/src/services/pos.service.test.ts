@@ -60,7 +60,10 @@ describe('pos.service', () => {
     const txMock = {
       tableSession: {
         findFirst: vi.fn().mockResolvedValue(null),
-        create: vi.fn().mockResolvedValue({ id: 'sess-1' }),
+        create: vi.fn().mockResolvedValue({ id: 'sess-1', reservationId: null }),
+      },
+      reservation: {
+        findFirst: vi.fn().mockResolvedValue(null),
       },
       diningTable: { update: vi.fn().mockResolvedValue({}) },
       orderSequence: { upsert: vi.fn().mockResolvedValue({ lastNumber: 1043 }) },

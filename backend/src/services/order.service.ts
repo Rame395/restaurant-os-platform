@@ -198,8 +198,27 @@ export async function createOnlineOrder(
 
   const publicToken = randomBytes(24).toString('hex');
   const now = new Date();
+  let openedNewSession = false;
 
   const createdOrder = await ctx.db.$transaction(async (tx) => {
+    let tableSessionId: string | null = null;
+    if (resolvedTableId) {
+      let openSession = await tx.tableSession.findFirst({
+        where: { tableId: resolvedTableId, status: 'OPEN' },
+      });
+      if (!openSession) {
+        openSession = await tx.tableSession.create({
+          data: { tableId: resolvedTableId, status: 'OPEN' },
+        });
+        await tx.diningTable.update({
+          where: { id: resolvedTableId },
+          data: { status: 'OCCUPIED' },
+        });
+        openedNewSession = true;
+      }
+      tableSessionId = openSession.id;
+    }
+
     const seq = await tx.orderSequence.upsert({
       where: { id: 'default' },
       update: { lastNumber: { increment: 1 } },
@@ -214,6 +233,7 @@ export async function createOnlineOrder(
         source: 'ONLINE',
         status: 'RECEIVED',
         tableId: resolvedTableId,
+        tableSessionId,
         guestName: input.guestName.trim(),
         guestPhone: input.guestPhone?.trim() || null,
         deliveryAddress: input.type === 'DELIVERY' ? input.deliveryAddress?.trim() || null : null,
@@ -261,6 +281,13 @@ export async function createOnlineOrder(
     source: createdOrder.source,
     type: createdOrder.type,
   });
+  if (openedNewSession && resolvedTableId) {
+    realtimeBus.publish(ctx.tenant.id, 'floor', 'TABLE_SEATED', {
+      tableId: resolvedTableId,
+      orderId: createdOrder.id,
+    });
+    realtimeBus.publish(ctx.tenant.id, 'public-floor', 'FLOOR_UPDATED', {});
+  }
 
   return CreateOnlineOrderResponseSchema.parse({
     orderId: createdOrder.id,

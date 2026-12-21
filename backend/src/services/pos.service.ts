@@ -28,7 +28,14 @@ function formatGuestInitial(name: string | null): string | null {
   return second ? `${first} ${second[0]!.toUpperCase()}.` : first;
 }
 
-function serializeOrder(o: {
+export const STAFF_ORDER_INCLUDE = {
+  table: { select: { tableNumber: true } },
+  lines: { orderBy: { createdAt: 'asc' as const } },
+  statusEvents: { orderBy: { createdAt: 'asc' as const } },
+  payments: { orderBy: { paidAt: 'asc' as const } },
+};
+
+export function serializeOrder(o: {
   id: string;
   orderNumber: number;
   type: StaffOrderView['type'];
@@ -47,6 +54,7 @@ function serializeOrder(o: {
   vatMinor: number;
   totalMinor: number;
   isPaid: boolean;
+  paidAt?: Date | null;
   receivedAt: Date;
   preparingAt: Date | null;
   readyAt: Date | null;
@@ -75,6 +83,17 @@ function serializeOrder(o: {
     reason: string | null;
     createdAt: Date;
   }>;
+  payments?: Array<{
+    id: string;
+    method: StaffOrderView['payments'][number]['method'];
+    status: StaffOrderView['payments'][number]['status'];
+    amountMinor: number;
+    tenderedMinor: number | null;
+    changeMinor: number | null;
+    splitGuests: number | null;
+    providerRef: string | null;
+    paidAt: Date;
+  }>;
 }): StaffOrderView {
   return StaffOrderViewSchema.parse({
     id: o.id,
@@ -95,6 +114,18 @@ function serializeOrder(o: {
     vatMinor: o.vatMinor,
     totalMinor: o.totalMinor,
     isPaid: o.isPaid,
+    paidAt: o.paidAt ? o.paidAt.toISOString() : null,
+    payments: (o.payments ?? []).map((p) => ({
+      id: p.id,
+      method: p.method,
+      status: p.status,
+      amountMinor: p.amountMinor,
+      tenderedMinor: p.tenderedMinor,
+      changeMinor: p.changeMinor,
+      splitGuests: p.splitGuests,
+      providerRef: p.providerRef,
+      paidAt: p.paidAt.toISOString(),
+    })),
     receivedAt: o.receivedAt.toISOString(),
     preparingAt: o.preparingAt ? o.preparingAt.toISOString() : null,
     readyAt: o.readyAt ? o.readyAt.toISOString() : null,
@@ -273,11 +304,7 @@ export async function listKitchenAndPosOrders(ctx: RequestContext): Promise<Kitc
       ],
     },
     orderBy: { receivedAt: 'asc' },
-    include: {
-      table: { select: { tableNumber: true } },
-      lines: { orderBy: { createdAt: 'asc' } },
-      statusEvents: { orderBy: { createdAt: 'asc' } },
-    },
+    include: STAFF_ORDER_INCLUDE,
   });
 
   return KitchenOrdersResponseSchema.parse({
@@ -314,21 +341,51 @@ export async function createPosOrder(
 
   const publicToken = randomBytes(24).toString('hex');
   const now = new Date();
+  let openedNewSession = false;
 
   const created = await ctx.db.$transaction(async (tx) => {
     let tableSessionId: string | null = null;
+    let reservationId: string | null = null;
     if (tableId) {
       let openSession = await tx.tableSession.findFirst({
         where: { tableId, status: 'OPEN' },
       });
       if (!openSession) {
+        const activeReservation = tx.reservation
+          ? await tx.reservation.findFirst({
+              where: {
+                tableId,
+                status: 'CONFIRMED',
+                slotStartAt: { lte: new Date(now.getTime() + 30 * 60_000) },
+                slotEndAt: { gt: now },
+              },
+              orderBy: { slotStartAt: 'asc' },
+            })
+          : null;
+
+        if (activeReservation) {
+          await tx.reservation.update({
+            where: { id: activeReservation.id },
+            data: { status: 'SEATED', seatedAt: now },
+          });
+          reservationId = activeReservation.id;
+        }
+
         openSession = await tx.tableSession.create({
-          data: { tableId, status: 'OPEN' },
+          data: {
+            tableId,
+            reservationId,
+            partySize: activeReservation?.partySize ?? null,
+            status: 'OPEN',
+          },
         });
         await tx.diningTable.update({
           where: { id: tableId },
           data: { status: 'OCCUPIED' },
         });
+        openedNewSession = true;
+      } else {
+        reservationId = openSession.reservationId ?? null;
       }
       tableSessionId = openSession.id;
     }
@@ -348,6 +405,7 @@ export async function createPosOrder(
         status: 'RECEIVED',
         tableId,
         tableSessionId,
+        reservationId,
         staffId: ctx.user?.id ?? null,
         guestName: input.guestName?.trim() || null,
         promoCode,
@@ -376,11 +434,7 @@ export async function createPosOrder(
           },
         },
       },
-      include: {
-        table: { select: { tableNumber: true } },
-        lines: { orderBy: { createdAt: 'asc' } },
-        statusEvents: { orderBy: { createdAt: 'asc' } },
-      },
+      include: STAFF_ORDER_INCLUDE,
     });
   });
 
@@ -390,6 +444,13 @@ export async function createPosOrder(
     orderId: serialized.id,
     orderNumber: serialized.orderNumber,
   });
+  if (openedNewSession) {
+    realtimeBus.publish(ctx.tenant.id, 'floor', 'TABLE_SEATED', {
+      tableNumber: input.tableNumber,
+      orderId: serialized.id,
+    });
+    realtimeBus.publish(ctx.tenant.id, 'public-floor', 'FLOOR_UPDATED', {});
+  }
 
   return serialized;
 }
@@ -468,11 +529,34 @@ export async function updatePosOrder(
   const updated = await ctx.db.$transaction(async (tx) => {
     const nextStatus = shouldRequeue ? 'RECEIVED' : existing.status;
 
+    let nextSessionId = existing.tableSessionId;
+    let nextReservationId = existing.reservationId;
+    if (tableId && tableId !== existing.tableId) {
+      let openSession = await tx.tableSession.findFirst({
+        where: { tableId, status: 'OPEN' },
+      });
+      if (!openSession) {
+        openSession = await tx.tableSession.create({
+          data: { tableId, status: 'OPEN' },
+        });
+        await tx.diningTable.update({
+          where: { id: tableId },
+          data: { status: 'OCCUPIED' },
+        });
+      }
+      nextSessionId = openSession.id;
+      nextReservationId = openSession.reservationId ?? null;
+    } else if (!tableId) {
+      nextSessionId = null;
+    }
+
     const orderUpdate = await tx.order.updateMany({
       where: { id: orderId, version: existing.version },
       data: {
         type: input.type,
         tableId,
+        tableSessionId: nextSessionId,
+        reservationId: nextReservationId,
         guestName: input.guestName?.trim() || existing.guestName,
         promoCode,
         discountLabel,
@@ -497,7 +581,7 @@ export async function updatePosOrder(
       data: preparedLines.map((l) => ({
         orderId,
         ...l,
-        status: shouldRequeue ? 'RECEIVED' : 'RECEIVED',
+        status: 'RECEIVED',
         isUpdatedLine: shouldRequeue,
       })),
     });
@@ -516,11 +600,7 @@ export async function updatePosOrder(
 
     return tx.order.findUniqueOrThrow({
       where: { id: orderId },
-      include: {
-        table: { select: { tableNumber: true } },
-        lines: { orderBy: { createdAt: 'asc' } },
-        statusEvents: { orderBy: { createdAt: 'asc' } },
-      },
+      include: STAFF_ORDER_INCLUDE,
     });
   });
 

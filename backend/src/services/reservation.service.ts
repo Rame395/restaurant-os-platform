@@ -393,6 +393,7 @@ export async function createReservation(
     date: created.date,
     time: created.time,
   });
+  realtimeBus.publish(ctx.tenant.id, 'public-floor', 'FLOOR_UPDATED', { date: created.date });
 
   return ReservationPassResponseSchema.parse({
     id: created.id,
@@ -527,6 +528,7 @@ export async function updateReservationByManageToken(
     ref: updated.ref,
     tableNumber: targetTable.tableNumber,
   });
+  realtimeBus.publish(ctx.tenant.id, 'public-floor', 'FLOOR_UPDATED', { date: updated.date });
 
   return ManageReservationResponseSchema.parse({
     ref: updated.ref,
@@ -584,6 +586,7 @@ export async function cancelReservationByManageToken(
     ref: cancelled.ref,
     tableNumber: existing.table.tableNumber,
   });
+  realtimeBus.publish(ctx.tenant.id, 'public-floor', 'FLOOR_UPDATED', { date: cancelled.date });
 
   return ManageReservationResponseSchema.parse({
     ref: cancelled.ref,
@@ -747,6 +750,7 @@ export async function seatReservation(
     reservationId: res.id,
     sessionId: session.id,
   });
+  realtimeBus.publish(ctx.tenant.id, 'public-floor', 'FLOOR_UPDATED', { date: res.date });
 
   return { sessionId: session.id };
 }
@@ -795,6 +799,7 @@ export async function seatWalkIn(
     tableNumber: table.tableNumber,
     sessionId: session.id,
   });
+  realtimeBus.publish(ctx.tenant.id, 'public-floor', 'FLOOR_UPDATED', {});
 
   return { sessionId: session.id };
 }
@@ -835,6 +840,7 @@ export async function clearTable(ctx: RequestContext, tableId: string): Promise<
     tableId: table.id,
     tableNumber: table.tableNumber,
   });
+  realtimeBus.publish(ctx.tenant.id, 'public-floor', 'FLOOR_UPDATED', {});
 }
 
 export async function moveTable(
@@ -891,6 +897,7 @@ export async function moveTable(
     fromTableId,
     targetTableId,
   });
+  realtimeBus.publish(ctx.tenant.id, 'public-floor', 'FLOOR_UPDATED', {});
 }
 
 export async function mergeTables(
@@ -953,6 +960,7 @@ export async function markReservationNoShow(
     reservationId: res.id,
     ref: res.ref,
   });
+  realtimeBus.publish(ctx.tenant.id, 'public-floor', 'FLOOR_UPDATED', { date: res.date });
 }
 
 /**
@@ -1001,6 +1009,7 @@ export async function processNoShowsForTenant(
       ref: r.ref,
     });
   }
+  realtimeBus.publish(ctx.tenant.id, 'public-floor', 'FLOOR_UPDATED', {});
 
   return overdue.length;
 }
