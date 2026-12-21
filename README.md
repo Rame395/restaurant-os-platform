@@ -112,6 +112,11 @@ curl.exe -H "X-Tenant-Slug: demo-bistro" http://localhost:4000/api/v1/health
 - **`/kitchen`** — Kitchen Display System (live SSE updates, 4 status columns, station filters, timers, Undo, Manager-PIN Void, `UPDATED` edit-after-send badge)
 - **`/floor`** — Live floor plan & table status
 
+## Customer Hall Display (Device Token Auth)
+
+- **`/display?token=sbk_disp_dev_shabankyo_hall_0001`** — 16:9 airport-style collection screen (Preparation / Ready — Please Collect columns, opt-in ready chime, auto-fade, idle offers showcase, and exponential-backoff SSE reconnect). Shows order numbers and first-name initial only.
+- Owners/Managers can issue or revoke device tokens via `GET/POST /api/v1/display/tokens` and `DELETE /api/v1/display/tokens/:id`.
+
 ---
 
 ## Scripts
