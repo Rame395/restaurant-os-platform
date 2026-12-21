@@ -111,6 +111,7 @@ curl.exe -H "X-Tenant-Slug: demo-bistro" http://localhost:4000/api/v1/health
 - **`/pos`** — POS Till (categories, dish grid, modifiers, discounts/promo, Hold/Recall, Send/Update to Kitchen, Cash/Card/Split/optional Stripe payment settlement, 80mm print receipt, and Daily Sales summary)
 - **`/kitchen`** — Kitchen Display System (live SSE updates, 4 status columns, station filters, timers, Undo, Manager-PIN Void, `UPDATED` edit-after-send badge)
 - **`/floor`** — Live floor plan & table status
+- **`/admin`** — Manager/Owner Admin Console (Menu CRUD & one-tap 86 toggle with live POS sync, Tables/Zones, Opening Hours & Special Days, Promos & Offers, Staff CRUD, Settings/Feature Flags/Display Tokens/GDPR, Daily/Weekly Reports + CSV Export, and Audit Log viewer)
 
 ## Customer Hall Display (Device Token Auth)
 
