@@ -10,3 +10,4 @@ export * from './schemas/contact.js';
 export * from './schemas/reservations.js';
 export * from './schemas/pos.js';
 export * from './schemas/payment.js';
+export * from './schemas/display.js';
