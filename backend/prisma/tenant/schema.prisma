@@ -355,8 +355,8 @@ model Reservation {
   customerId  String?
   date        String            // YYYY-MM-DD in tenant timezone
   time        String            // HH:mm in tenant timezone
-  slotStartAt DateTime
-  slotEndAt   DateTime
+  slotStartAt DateTime          @db.Timestamptz(3)
+  slotEndAt   DateTime          @db.Timestamptz(3)
   partySize   Int
   guestName   String
   guestPhone  String
