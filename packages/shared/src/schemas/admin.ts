@@ -1,0 +1,369 @@
+import { z } from 'zod';
+import {
+  AllergenSchema,
+  OfferTypeSchema,
+  PrepStationSchema,
+  StaffRoleSchema,
+  TableStatusSchema,
+} from '../enums.js';
+import {
+  FeatureFlagsSchema,
+  OpeningHoursItemSchema,
+  ThemeTokensSchema,
+} from './settings.js';
+
+/* ---------- Admin Menu ---------- */
+
+export const AdminMenuCategoryViewSchema = z.object({
+  id: z.string(),
+  key: z.string(),
+  name: z.string(),
+  sortOrder: z.number().int(),
+  isActive: z.boolean(),
+});
+export type AdminMenuCategoryView = z.infer<typeof AdminMenuCategoryViewSchema>;
+
+export const AdminMenuItemViewSchema = z.object({
+  id: z.string(),
+  slug: z.string(),
+  categoryId: z.string(),
+  categoryKey: z.string(),
+  categoryName: z.string(),
+  name: z.string(),
+  description: z.string().nullable(),
+  priceMinor: z.number().int().nullable(),
+  subgroup: z.string().nullable(),
+  hasProtein: z.boolean(),
+  hasBase: z.boolean(),
+  hasSpice: z.boolean(),
+  isAvailable: z.boolean(),
+  isSpecial: z.boolean(),
+  sortOrder: z.number().int(),
+  prepStation: PrepStationSchema,
+  allergens: z.array(AllergenSchema),
+});
+export type AdminMenuItemView = z.infer<typeof AdminMenuItemViewSchema>;
+
+export const AdminMenuResponseSchema = z.object({
+  categories: z.array(AdminMenuCategoryViewSchema),
+  items: z.array(AdminMenuItemViewSchema),
+});
+export type AdminMenuResponse = z.infer<typeof AdminMenuResponseSchema>;
+
+export const AdminMenuItemInputSchema = z.object({
+  categoryId: z.string().min(1),
+  name: z.string().trim().min(2).max(120),
+  description: z.string().trim().max(400).nullable().optional(),
+  priceMinor: z.number().int().nonnegative().nullable().optional(),
+  subgroup: z.string().trim().max(60).nullable().optional(),
+  hasProtein: z.boolean().default(false),
+  hasBase: z.boolean().default(false),
+  hasSpice: z.boolean().default(false),
+  isAvailable: z.boolean().default(true),
+  isSpecial: z.boolean().default(false),
+  prepStation: PrepStationSchema.default('WOK'),
+  allergens: z.array(AllergenSchema).default([]),
+});
+export type AdminMenuItemInput = z.infer<typeof AdminMenuItemInputSchema>;
+
+export const ToggleMenuAvailabilityRequestSchema = z.object({
+  isAvailable: z.boolean(),
+});
+export type ToggleMenuAvailabilityRequest = z.infer<typeof ToggleMenuAvailabilityRequestSchema>;
+
+/* ---------- Admin Tables & Zones ---------- */
+
+export const AdminZoneViewSchema = z.object({
+  id: z.string(),
+  key: z.string(),
+  name: z.string(),
+  sortOrder: z.number().int(),
+});
+export type AdminZoneView = z.infer<typeof AdminZoneViewSchema>;
+
+export const AdminZoneInputSchema = z.object({
+  key: z
+    .string()
+    .trim()
+    .regex(/^[a-z0-9-]+$/, 'Zone key must be lowercase alphanumeric/hyphen')
+    .min(2)
+    .max(40),
+  name: z.string().trim().min(2).max(80),
+  sortOrder: z.number().int().min(0).max(999).default(10),
+});
+export type AdminZoneInput = z.infer<typeof AdminZoneInputSchema>;
+
+export const AdminTableViewSchema = z.object({
+  id: z.string(),
+  tableNumber: z.number().int(),
+  seats: z.number().int(),
+  zoneId: z.string(),
+  zoneName: z.string(),
+  posX: z.number().int(),
+  posY: z.number().int(),
+  status: TableStatusSchema,
+  isActive: z.boolean(),
+});
+export type AdminTableView = z.infer<typeof AdminTableViewSchema>;
+
+export const AdminTableInputSchema = z.object({
+  tableNumber: z.number().int().min(1).max(999),
+  seats: z.number().int().min(1).max(30),
+  zoneId: z.string().min(1),
+  posX: z.number().int().min(0).max(100).default(0),
+  posY: z.number().int().min(0).max(100).default(0),
+  isActive: z.boolean().default(true),
+});
+export type AdminTableInput = z.infer<typeof AdminTableInputSchema>;
+
+export const AdminTablesResponseSchema = z.object({
+  zones: z.array(AdminZoneViewSchema),
+  tables: z.array(AdminTableViewSchema),
+});
+export type AdminTablesResponse = z.infer<typeof AdminTablesResponseSchema>;
+
+/* ---------- Opening Hours & Special Days ---------- */
+
+export const UpdateOpeningHoursRequestSchema = z.object({
+  hours: z.array(OpeningHoursItemSchema).length(7),
+});
+export type UpdateOpeningHoursRequest = z.infer<typeof UpdateOpeningHoursRequestSchema>;
+
+export const CreateSpecialDayRequestSchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  label: z.string().trim().min(2).max(120),
+  openTime: z.string().regex(/^\d{2}:\d{2}$/).nullable().optional(),
+  closeTime: z.string().regex(/^\d{2}:\d{2}$/).nullable().optional(),
+  isClosed: z.boolean().default(false),
+});
+export type CreateSpecialDayRequest = z.infer<typeof CreateSpecialDayRequestSchema>;
+
+export const AdminSpecialDayViewSchema = z.object({
+  id: z.string(),
+  date: z.string(),
+  label: z.string(),
+  openTime: z.string().nullable(),
+  closeTime: z.string().nullable(),
+  isClosed: z.boolean(),
+});
+export type AdminSpecialDayView = z.infer<typeof AdminSpecialDayViewSchema>;
+
+export const AdminHoursResponseSchema = z.object({
+  hours: z.array(OpeningHoursItemSchema),
+  specialDays: z.array(AdminSpecialDayViewSchema),
+});
+export type AdminHoursResponse = z.infer<typeof AdminHoursResponseSchema>;
+
+/* ---------- Promos & Offers ---------- */
+
+export const AdminPromoInputSchema = z.object({
+  code: z.string().trim().min(2).max(40),
+  description: z.string().trim().max(240).nullable().optional(),
+  percentOff: z.number().int().min(1).max(100).nullable().optional(),
+  amountOffMinor: z.number().int().positive().nullable().optional(),
+  minOrderMinor: z.number().int().nonnegative().nullable().optional(),
+  active: z.boolean().default(true),
+});
+export type AdminPromoInput = z.infer<typeof AdminPromoInputSchema>;
+
+export const AdminPromoViewSchema = z.object({
+  id: z.string(),
+  code: z.string(),
+  description: z.string().nullable(),
+  percentOff: z.number().int().nullable(),
+  amountOffMinor: z.number().int().nullable(),
+  minOrderMinor: z.number().int().nullable(),
+  active: z.boolean(),
+});
+export type AdminPromoView = z.infer<typeof AdminPromoViewSchema>;
+
+export const AdminPromosResponseSchema = z.object({
+  promos: z.array(AdminPromoViewSchema),
+});
+export type AdminPromosResponse = z.infer<typeof AdminPromosResponseSchema>;
+
+export const AdminOfferInputSchema = z.object({
+  type: OfferTypeSchema,
+  title: z.string().trim().min(2).max(120),
+  description: z.string().trim().min(4).max(400),
+  meta: z.string().trim().max(160).nullable().optional(),
+  promoCode: z.string().trim().max(40).nullable().optional(),
+  eventDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  eventTime: z.string().regex(/^\d{2}:\d{2}$/).nullable().optional(),
+  active: z.boolean().default(true),
+  sortOrder: z.number().int().min(0).max(999).default(10),
+});
+export type AdminOfferInput = z.infer<typeof AdminOfferInputSchema>;
+
+export const AdminOfferViewSchema = z.object({
+  id: z.string(),
+  slug: z.string(),
+  type: OfferTypeSchema,
+  title: z.string(),
+  description: z.string(),
+  meta: z.string().nullable(),
+  promoCode: z.string().nullable(),
+  eventDate: z.string().nullable(),
+  eventTime: z.string().nullable(),
+  active: z.boolean(),
+  sortOrder: z.number().int(),
+});
+export type AdminOfferView = z.infer<typeof AdminOfferViewSchema>;
+
+export const AdminOffersResponseSchema = z.object({
+  offers: z.array(AdminOfferViewSchema),
+});
+export type AdminOffersResponse = z.infer<typeof AdminOffersResponseSchema>;
+
+/* ---------- Staff CRUD ---------- */
+
+export const AdminStaffViewSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  email: z.string(),
+  role: StaffRoleSchema,
+  active: z.boolean(),
+  lastLoginAt: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type AdminStaffView = z.infer<typeof AdminStaffViewSchema>;
+
+export const CreateStaffRequestSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  email: z.string().trim().email().max(160),
+  role: StaffRoleSchema,
+  password: z.string().min(8).max(100),
+  pin: z.string().trim().regex(/^\d{4,8}$/, 'PIN must be 4 to 8 digits'),
+  active: z.boolean().default(true),
+});
+export type CreateStaffRequest = z.infer<typeof CreateStaffRequestSchema>;
+
+export const UpdateStaffRequestSchema = z.object({
+  name: z.string().trim().min(2).max(100).optional(),
+  role: StaffRoleSchema.optional(),
+  active: z.boolean().optional(),
+  password: z.string().min(8).max(100).optional(),
+  pin: z.string().trim().regex(/^\d{4,8}$/, 'PIN must be 4 to 8 digits').optional(),
+});
+export type UpdateStaffRequest = z.infer<typeof UpdateStaffRequestSchema>;
+
+export const AdminStaffListResponseSchema = z.object({
+  staff: z.array(AdminStaffViewSchema),
+});
+export type AdminStaffListResponse = z.infer<typeof AdminStaffListResponseSchema>;
+
+/* ---------- Admin Settings & Feature Flags ---------- */
+
+export const AdminSettingsResponseSchema = z.object({
+  name: z.string(),
+  tagline: z.string(),
+  addressLine1: z.string(),
+  cityPostcode: z.string(),
+  country: z.string(),
+  phone: z.string(),
+  email: z.string(),
+  vatNumber: z.string().nullable(),
+  currency: z.string(),
+  currencySymbol: z.string(),
+  vatRateBp: z.number().int(),
+  pricesIncludeVat: z.boolean(),
+  bookingMinutes: z.number().int(),
+  bookingSlotIntervalMin: z.number().int(),
+  bookingCutoffMin: z.number().int(),
+  noShowGraceMin: z.number().int(),
+  autoAcceptOnlineOrders: z.boolean(),
+  requireTableCleaning: z.boolean(),
+  kdsWarnMinutes: z.number().int(),
+  kdsLateMinutes: z.number().int(),
+  displayFadeMinutes: z.number().int(),
+  retentionDays: z.number().int(),
+  timezone: z.string(),
+  themeTokens: ThemeTokensSchema,
+  featureFlags: FeatureFlagsSchema,
+});
+export type AdminSettingsResponse = z.infer<typeof AdminSettingsResponseSchema>;
+
+export const UpdateAdminSettingsRequestSchema = z.object({
+  name: z.string().trim().min(1).max(120).optional(),
+  tagline: z.string().trim().min(1).max(200).optional(),
+  addressLine1: z.string().trim().min(1).max(160).optional(),
+  cityPostcode: z.string().trim().min(1).max(120).optional(),
+  phone: z.string().trim().min(5).max(40).optional(),
+  email: z.string().trim().email().max(160).optional(),
+  vatNumber: z.string().trim().max(40).nullable().optional(),
+  vatRateBp: z.number().int().min(0).max(5000).optional(),
+  bookingMinutes: z.number().int().min(30).max(360).optional(),
+  bookingCutoffMin: z.number().int().min(0).max(1440).optional(),
+  noShowGraceMin: z.number().int().min(5).max(120).optional(),
+  autoAcceptOnlineOrders: z.boolean().optional(),
+  requireTableCleaning: z.boolean().optional(),
+  kdsWarnMinutes: z.number().int().min(1).max(120).optional(),
+  kdsLateMinutes: z.number().int().min(2).max(180).optional(),
+  displayFadeMinutes: z.number().int().min(1).max(60).optional(),
+  retentionDays: z.number().int().min(30).max(3650).optional(),
+  themeTokens: ThemeTokensSchema.optional(),
+  featureFlags: FeatureFlagsSchema.optional(),
+});
+export type UpdateAdminSettingsRequest = z.infer<typeof UpdateAdminSettingsRequestSchema>;
+
+/* ---------- Reports & Audit Log ---------- */
+
+export const ReportPeriodSchema = z.enum(['daily', 'weekly']);
+export type ReportPeriod = z.infer<typeof ReportPeriodSchema>;
+
+export const ReportDayBreakdownSchema = z.object({
+  date: z.string(),
+  ordersCount: z.number().int(),
+  paidOrdersCount: z.number().int(),
+  revenueMinor: z.number().int(),
+  vatMinor: z.number().int(),
+});
+export type ReportDayBreakdown = z.infer<typeof ReportDayBreakdownSchema>;
+
+export const ReportTopDishSchema = z.object({
+  name: z.string(),
+  qty: z.number().int(),
+  revenueMinor: z.number().int(),
+});
+export type ReportTopDish = z.infer<typeof ReportTopDishSchema>;
+
+export const AdminReportResponseSchema = z.object({
+  period: ReportPeriodSchema,
+  startDate: z.string(),
+  endDate: z.string(),
+  currencySymbol: z.string(),
+  revenueMinor: z.number().int(),
+  vatMinor: z.number().int(),
+  ordersCount: z.number().int(),
+  paidOrdersCount: z.number().int(),
+  unpaidOrdersCount: z.number().int(),
+  unpaidMinor: z.number().int(),
+  cashMinor: z.number().int(),
+  cardMinor: z.number().int(),
+  splitMinor: z.number().int(),
+  stripeMinor: z.number().int(),
+  averageOrderMinor: z.number().int(),
+  visitsCount: z.number().int(),
+  averageVisitDurationMin: z.number().int(),
+  days: z.array(ReportDayBreakdownSchema),
+  topDishes: z.array(ReportTopDishSchema),
+});
+export type AdminReportResponse = z.infer<typeof AdminReportResponseSchema>;
+
+export const AuditLogItemSchema = z.object({
+  id: z.string(),
+  action: z.string(),
+  actorEmail: z.string().nullable(),
+  entityType: z.string().nullable(),
+  entityId: z.string().nullable(),
+  ip: z.string().nullable(),
+  details: z.record(z.string(), z.unknown()),
+  createdAt: z.string(),
+});
+export type AuditLogItem = z.infer<typeof AuditLogItemSchema>;
+
+export const AdminAuditLogResponseSchema = z.object({
+  logs: z.array(AuditLogItemSchema),
+  total: z.number().int(),
+});
+export type AdminAuditLogResponse = z.infer<typeof AdminAuditLogResponseSchema>;
