@@ -15,12 +15,14 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "pnpm --filter @shabankyo/shared test && pnpm --filter @shabankyo/backend test",
+    "test:e2e": "playwright test",
     "db:generate": "pnpm --filter @shabankyo/backend db:generate",
     "db:migrate": "pnpm --filter @shabankyo/backend db:migrate",
     "db:seed": "pnpm --filter @shabankyo/backend db:seed",
     "tenant:create": "pnpm --filter @shabankyo/backend tenant:create"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/node": "^22.14.0",
     "concurrently": "^9.1.2",
     "prettier": "^3.5.3",

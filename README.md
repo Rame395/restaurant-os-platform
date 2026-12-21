@@ -103,12 +103,22 @@ curl.exe -H "X-Tenant-Slug: demo-bistro" http://localhost:4000/api/v1/health
 
 ---
 
+## Staff Screens (Auth Required)
+
+- **`/staff/login`** — PIN & email/password login
+- **`/pos`** — POS Till (categories, dish grid, modifiers, discounts/promo, Hold/Recall, Send/Update to Kitchen)
+- **`/kitchen`** — Kitchen Display System (live SSE updates, 4 status columns, station filters, timers, Undo, Manager-PIN Void, `UPDATED` edit-after-send badge)
+- **`/floor`** — Live floor plan & table status
+
+---
+
 ## Scripts
 
 - `pnpm dev` — Start both backend (`:4000`) and frontend (`:3000`)
 - `pnpm build` — Build shared, backend, and frontend
 - `pnpm typecheck` — Run TypeScript strict type checking across all workspaces
-- `pnpm test` — Run unit tests
+- `pnpm test` — Run unit tests (`packages/shared` and `backend`)
+- `pnpm test:e2e` — Run Playwright end-to-end tests (`tests/e2e`, set `E2E_BASE_URL` / `E2E_API_URL` if running against custom ports)
 - `pnpm db:generate` — Generate Prisma clients for control and tenant schemas
 - `pnpm db:migrate` — Apply control and default tenant database migrations
 - `pnpm db:seed` — Seed control DB and default Shabankyo tenant DB
