@@ -8,6 +8,7 @@ import { loadEnv } from './config/env.js';
 import { AppError } from './lib/errors.js';
 import { registerAuthRoutes } from './routes/auth.routes.js';
 import { registerContactRoutes } from './routes/contact.routes.js';
+import { registerDisplayRoutes } from './routes/display.routes.js';
 import { registerFloorRoutes } from './routes/floor.routes.js';
 import { registerHealthRoutes } from './routes/health.routes.js';
 import { registerMenuRoutes } from './routes/menu.routes.js';
@@ -44,7 +45,13 @@ export async function buildApp(): Promise<FastifyInstance> {
     origin: allowedOrigins,
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Tenant-Host', 'X-Tenant-Slug'],
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'X-Tenant-Host',
+      'X-Tenant-Slug',
+      'X-Device-Token',
+    ],
   });
 
   await app.register(cookie);
@@ -103,6 +110,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await registerPosRoutes(app);
   await registerPaymentRoutes(app);
   await registerStripeWebhookRoutes(app);
+  await registerDisplayRoutes(app);
   await registerRealtimeRoutes(app);
 
   return app;

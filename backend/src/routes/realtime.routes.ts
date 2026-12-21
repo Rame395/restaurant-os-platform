@@ -3,9 +3,13 @@ import { z } from 'zod';
 import { loadEnv } from '../config/env.js';
 import { requireAuth } from '../middleware/auth.js';
 import { realtimeBus } from '../realtime/hub.js';
+import { verifyDeviceToken } from '../services/display.service.js';
 
 const StreamQuerySchema = z.object({
   channels: z.string().default('kitchen'),
+});
+const DisplayStreamQuerySchema = z.object({
+  token: z.string().optional(),
 });
 
 const ALLOWED_CHANNELS = new Set(['kitchen', 'floor', 'display', 'pos']);
@@ -81,5 +85,13 @@ export async function registerRealtimeRoutes(app: FastifyInstance): Promise<void
 
   app.get('/api/v1/realtime/public/floor', async (request, reply) => {
     openSseStream(request, reply, ['public-floor'], false);
+  });
+
+  app.get('/api/v1/realtime/display', async (request, reply) => {
+    const { token } = DisplayStreamQuerySchema.parse(request.query);
+    const headerVal = request.headers['x-device-token'];
+    const headerToken = Array.isArray(headerVal) ? headerVal[0] : headerVal;
+    await verifyDeviceToken(request.ctx, headerToken ?? token, 'HALL_DISPLAY');
+    openSseStream(request, reply, ['display'], false);
   });
 }

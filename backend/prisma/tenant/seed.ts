@@ -1,6 +1,10 @@
 import type { Allergen, OfferType, PrepStation, PrismaClient as TenantPrismaClient, StaffRole } from '../../src/generated/tenant-client/index.js';
 import { assertSafeToSeed } from '../../src/lib/safety.js';
 import { hashSecret } from '../../src/services/auth.service.js';
+import {
+  DEFAULT_DEV_DISPLAY_TOKEN,
+  hashDeviceToken,
+} from '../../src/services/display.service.js';
 
 export interface SeedTenantOptions {
   name?: string;
@@ -580,4 +584,17 @@ export async function seedTenantDatabase(
       },
     });
   }
+
+  // Default dev hall-display device token
+  const devDisplayHash = hashDeviceToken(DEFAULT_DEV_DISPLAY_TOKEN);
+  await db.deviceToken.upsert({
+    where: { tokenHash: devDisplayHash },
+    update: { active: true },
+    create: {
+      name: 'Main Hall TV',
+      purpose: 'HALL_DISPLAY',
+      tokenHash: devDisplayHash,
+      active: true,
+    },
+  });
 }

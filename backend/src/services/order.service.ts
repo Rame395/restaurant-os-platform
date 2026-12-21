@@ -281,6 +281,10 @@ export async function createOnlineOrder(
     source: createdOrder.source,
     type: createdOrder.type,
   });
+  realtimeBus.publish(ctx.tenant.id, 'display', 'ORDER_CREATED', {
+    orderId: createdOrder.id,
+    orderNumber: createdOrder.orderNumber,
+  });
   if (openedNewSession && resolvedTableId) {
     realtimeBus.publish(ctx.tenant.id, 'floor', 'TABLE_SEATED', {
       tableId: resolvedTableId,
