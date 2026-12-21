@@ -1,0 +1,613 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../src/generated/tenant-client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DEFAULT_TENANT_DATABASE_URL")
+}
+
+enum StaffRole {
+  OWNER
+  MANAGER
+  WAITER
+  KITCHEN
+  CASHIER
+}
+
+enum PrepStation {
+  WOK
+  FRYER
+  COLD
+  GRILL
+  DESSERT
+  PASS
+}
+
+enum Allergen {
+  CELERY
+  GLUTEN
+  CRUSTACEANS
+  EGGS
+  FISH
+  LUPIN
+  MILK
+  MOLLUSCS
+  MUSTARD
+  NUTS
+  PEANUTS
+  SESAME
+  SOYA
+  SULPHITES
+}
+
+enum TableStatus {
+  AVAILABLE
+  RESERVED
+  OCCUPIED
+  NEEDS_CLEANING
+}
+
+enum ReservationStatus {
+  CONFIRMED
+  SEATED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum ReservationSource {
+  ONLINE
+  STAFF
+  PHONE
+}
+
+enum OrderType {
+  DINE_IN
+  TAKEAWAY
+  COLLECTION
+  DELIVERY
+}
+
+enum OrderSource {
+  TILL
+  ONLINE
+  QR
+}
+
+enum OrderStatus {
+  RECEIVED
+  PREPARING
+  READY
+  SERVED
+  COLLECTED
+  COMPLETED
+  CANCELLED
+  VOIDED
+}
+
+enum OrderLineStatus {
+  RECEIVED
+  PREPARING
+  READY
+  SERVED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  SPLIT
+  STRIPE
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  REFUNDED
+  VOIDED
+}
+
+enum OfferType {
+  FOOD
+  EVENT
+  PROMO
+}
+
+enum TableSessionStatus {
+  OPEN
+  CLOSED
+}
+
+model Settings {
+  id                     String   @id @default("default")
+  name                   String
+  tagline                String
+  addressLine1           String
+  cityPostcode           String
+  country                String   @default("United Kingdom")
+  phone                  String
+  email                  String
+  vatNumber              String?
+  currency               String   @default("GBP")
+  currencySymbol         String   @default("£")
+  vatRateBp              Int      @default(2000)
+  pricesIncludeVat       Boolean  @default(true)
+  bookingMinutes         Int      @default(120)
+  bookingSlotIntervalMin Int      @default(30)
+  bookingCutoffMin       Int      @default(30)
+  noShowGraceMin         Int      @default(20)
+  autoAcceptOnlineOrders Boolean  @default(true)
+  requireTableCleaning   Boolean  @default(false)
+  kdsWarnMinutes         Int      @default(15)
+  kdsLateMinutes         Int      @default(25)
+  displayFadeMinutes     Int      @default(5)
+  retentionDays          Int      @default(365)
+  timezone               String   @default("Europe/London")
+  supportedLocales       String[] @default(["en", "ja", "zh", "th"])
+  themeTokens            Json
+  socialLinks            Json
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+}
+
+model FeatureFlags {
+  id             String   @id @default("default")
+  kds            Boolean  @default(true)
+  hallScreen     Boolean  @default(true)
+  onlineOrdering Boolean  @default(true)
+  reservations   Boolean  @default(true)
+  stripe         Boolean  @default(false)
+  threeHero      Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+model OpeningHours {
+  id        String   @id @default(cuid())
+  weekday   Int      @unique // 0 = Sunday .. 6 = Saturday (JS Date.getDay)
+  openTime  String   // "HH:mm"
+  closeTime String   // "HH:mm"
+  isClosed  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model SpecialDay {
+  id        String   @id @default(cuid())
+  date      DateTime @unique @db.Date
+  label     String
+  openTime  String?
+  closeTime String?
+  isClosed  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model MenuCategory {
+  id           String     @id @default(cuid())
+  key          String     @unique
+  name         String
+  noteKey      String?
+  sortOrder    Int        @default(0)
+  isActive     Boolean    @default(true)
+  translations Json       @default("{}")
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  items        MenuItem[]
+
+  @@index([sortOrder])
+}
+
+model MenuItem {
+  id             String                  @id @default(cuid())
+  slug           String                  @unique
+  categoryId     String
+  name           String
+  description    String?
+  priceMinor     Int?                    // null = "Ask us" price confirmed by staff
+  subgroup       String?
+  hasProtein     Boolean                 @default(false)
+  hasBase        Boolean                 @default(false)
+  hasSpice       Boolean                 @default(false)
+  isAvailable    Boolean                 @default(true)
+  isSpecial      Boolean                 @default(false)
+  sortOrder      Int                     @default(0)
+  imageUrl       String?
+  prepStation    PrepStation             @default(WOK)
+  allergens      Allergen[]              @default([])
+  translations   Json                    @default("{}")
+  createdAt      DateTime                @default(now())
+  updatedAt      DateTime                @updatedAt
+  category       MenuCategory            @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  modifierGroups MenuItemModifierGroup[]
+  orderLines     OrderLine[]
+
+  @@index([categoryId, sortOrder])
+  @@index([isSpecial])
+  @@index([isAvailable])
+}
+
+model ModifierGroup {
+  id            String                  @id @default(cuid())
+  key           String                  @unique // e.g. "protein", "base", "spice"
+  name          String
+  required      Boolean                 @default(false)
+  multiSelect   Boolean                 @default(false)
+  sortOrder     Int                     @default(0)
+  translations  Json                    @default("{}")
+  createdAt     DateTime                @default(now())
+  updatedAt     DateTime                @updatedAt
+  options       ModifierOption[]
+  menuItemLinks MenuItemModifierGroup[]
+}
+
+model ModifierOption {
+  id           String        @id @default(cuid())
+  groupId      String
+  key          String
+  label        String
+  priceMinor   Int           @default(0)
+  isDefault    Boolean       @default(false)
+  sortOrder    Int           @default(0)
+  translations Json          @default("{}")
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  group        ModifierGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, key])
+  @@index([groupId, sortOrder])
+}
+
+model MenuItemModifierGroup {
+  menuItemId      String
+  modifierGroupId String
+  sortOrder       Int           @default(0)
+  menuItem        MenuItem      @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  modifierGroup   ModifierGroup @relation(fields: [modifierGroupId], references: [id], onDelete: Cascade)
+
+  @@id([menuItemId, modifierGroupId])
+}
+
+model FloorZone {
+  id           String        @id @default(cuid())
+  key          String        @unique
+  name         String
+  sortOrder    Int           @default(0)
+  translations Json          @default("{}")
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  tables       DiningTable[]
+
+  @@index([sortOrder])
+}
+
+model DiningTable {
+  id            String         @id @default(cuid())
+  tableNumber   Int            @unique
+  seats         Int
+  zoneId        String
+  posX          Int            @default(0)
+  posY          Int            @default(0)
+  status        TableStatus    @default(AVAILABLE)
+  isActive      Boolean        @default(true)
+  mergedGroupId String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  zone          FloorZone      @relation(fields: [zoneId], references: [id], onDelete: Restrict)
+  reservations  Reservation[]
+  sessions      TableSession[]
+  orders        Order[]
+
+  @@index([zoneId])
+  @@index([status])
+}
+
+model Customer {
+  id               String        @id @default(cuid())
+  name             String
+  email            String        @unique
+  phone            String?
+  marketingConsent Boolean       @default(false)
+  consentAt        DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  reservations     Reservation[]
+  orders           Order[]
+  visitRecords     VisitRecord[]
+}
+
+model StaffUser {
+  id           String             @id @default(cuid())
+  name         String
+  email        String             @unique
+  role         StaffRole
+  passwordHash String
+  pinHash      String
+  active       Boolean            @default(true)
+  tokenVersion Int                @default(1)
+  lastLoginAt  DateTime?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  orders       Order[]
+  payments     Payment[]
+  statusEvents OrderStatusEvent[]
+  auditLogs    AuditLog[]
+}
+
+model DeviceToken {
+  id         String    @id @default(cuid())
+  name       String
+  purpose    String    @default("HALL_DISPLAY")
+  tokenHash  String    @unique
+  active     Boolean   @default(true)
+  lastSeenAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+}
+
+model Reservation {
+  id          String            @id @default(cuid())
+  ref         String            @unique
+  tableId     String
+  customerId  String?
+  date        String            // YYYY-MM-DD in tenant timezone
+  time        String            // HH:mm in tenant timezone
+  slotStartAt DateTime
+  slotEndAt   DateTime
+  partySize   Int
+  guestName   String
+  guestPhone  String
+  guestEmail  String
+  notes       String?
+  status      ReservationStatus @default(CONFIRMED)
+  source      ReservationSource @default(ONLINE)
+  manageToken String            @unique
+  seatedAt    DateTime?
+  completedAt DateTime?
+  cancelledAt DateTime?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  table        DiningTable   @relation(fields: [tableId], references: [id], onDelete: Restrict)
+  customer     Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  tableSession TableSession?
+  orders       Order[]
+
+  @@index([tableId, date, status])
+  @@index([slotStartAt, slotEndAt])
+  @@index([status, slotStartAt])
+}
+
+model TableSession {
+  id             String             @id @default(cuid())
+  tableId        String
+  reservationId  String?            @unique
+  status         TableSessionStatus @default(OPEN)
+  partySize      Int?
+  openedAt       DateTime           @default(now())
+  closedAt       DateTime?
+  totalPaidMinor Int                @default(0)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  table       DiningTable  @relation(fields: [tableId], references: [id], onDelete: Restrict)
+  reservation Reservation? @relation(fields: [reservationId], references: [id], onDelete: SetNull)
+  orders      Order[]
+  visitRecord VisitRecord?
+
+  @@index([tableId, status])
+}
+
+model VisitRecord {
+  id             String        @id @default(cuid())
+  tableSessionId String        @unique
+  tableNumber    Int
+  customerId     String?
+  guestName      String?
+  partySize      Int?
+  itemsCount     Int
+  totalMinor     Int
+  paymentMethods String[]
+  durationMin    Int
+  visitedAt      DateTime
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  tableSession TableSession @relation(fields: [tableSessionId], references: [id], onDelete: Cascade)
+  customer     Customer?    @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  @@index([visitedAt])
+}
+
+model OrderSequence {
+  id         String   @id @default("default")
+  lastNumber Int      @default(1042)
+  updatedAt  DateTime @updatedAt
+}
+
+model Order {
+  id                String      @id @default(cuid())
+  orderNumber       Int         @unique
+  publicToken       String      @unique
+  type              OrderType
+  source            OrderSource
+  status            OrderStatus @default(RECEIVED)
+  version           Int         @default(1)
+  isUpdated         Boolean     @default(false)
+  tableId           String?
+  tableSessionId    String?
+  reservationId     String?
+  customerId        String?
+  staffId           String?
+  guestName         String?
+  guestPhone        String?
+  deliveryAddress   String?
+  promoCode         String?
+  discountLabel     String?
+  serviceChargeBp   Int         @default(0)
+  subtotalMinor     Int         @default(0)
+  discountMinor     Int         @default(0)
+  netMinor          Int         @default(0)
+  serviceMinor      Int         @default(0)
+  vatMinor          Int         @default(0)
+  totalMinor        Int         @default(0)
+  isPaid            Boolean     @default(false)
+  paidAt            DateTime?
+  receivedAt        DateTime    @default(now())
+  preparingAt       DateTime?
+  readyAt           DateTime?
+  servedAt          DateTime?
+  completedAt       DateTime?
+  cancelledAt       DateTime?
+  cancelReason      String?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  table        DiningTable?       @relation(fields: [tableId], references: [id], onDelete: SetNull)
+  tableSession TableSession?      @relation(fields: [tableSessionId], references: [id], onDelete: SetNull)
+  reservation  Reservation?       @relation(fields: [reservationId], references: [id], onDelete: SetNull)
+  customer     Customer?          @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  staff        StaffUser?         @relation(fields: [staffId], references: [id], onDelete: SetNull)
+  lines        OrderLine[]
+  statusEvents OrderStatusEvent[]
+  payments     Payment[]
+
+  @@index([status, receivedAt])
+  @@index([tableSessionId])
+  @@index([createdAt])
+}
+
+model OrderLine {
+  id                String          @id @default(cuid())
+  orderId           String
+  menuItemId        String?
+  itemNameSnapshot  String
+  unitPriceMinor    Int
+  qty               Int
+  isAskPrice        Boolean         @default(false)
+  selectedModifiers Json            @default("[]")
+  allergensSnapshot Allergen[]      @default([])
+  kitchenNote       String?
+  prepStation       PrepStation     @default(WOK)
+  status            OrderLineStatus @default(RECEIVED)
+  isUpdatedLine     Boolean         @default(false)
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  order    Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItem MenuItem? @relation(fields: [menuItemId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+}
+
+model OrderStatusEvent {
+  id         String       @id @default(cuid())
+  orderId    String
+  fromStatus OrderStatus?
+  toStatus   OrderStatus
+  staffId    String?
+  reason     String?
+  createdAt  DateTime     @default(now())
+
+  order Order      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  staff StaffUser? @relation(fields: [staffId], references: [id], onDelete: SetNull)
+
+  @@index([orderId, createdAt])
+}
+
+model Payment {
+  id             String        @id @default(cuid())
+  orderId        String
+  method         PaymentMethod
+  status         PaymentStatus @default(SUCCEEDED)
+  amountMinor    Int
+  tenderedMinor  Int?
+  changeMinor    Int?
+  splitGuests    Int?
+  providerRef    String?
+  idempotencyKey String?       @unique
+  staffId        String?
+  paidAt         DateTime      @default(now())
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  order Order      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  staff StaffUser? @relation(fields: [staffId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@index([paidAt])
+}
+
+model HeldTicket {
+  id        String   @id @default(cuid())
+  label     String
+  payload   Json
+  staffId   String?
+  heldAt    DateTime @default(now())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Promo {
+  id             String    @id @default(cuid())
+  code           String    @unique
+  description    String?
+  percentOff     Int?
+  amountOffMinor Int?
+  minOrderMinor  Int?
+  active         Boolean   @default(true)
+  startsAt       DateTime?
+  endsAt         DateTime?
+  rules          Json      @default("{}")
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+}
+
+model Offer {
+  id             String    @id @default(cuid())
+  slug           String    @unique
+  type           OfferType
+  title          String
+  description    String
+  meta           String?
+  promoCode      String?
+  eventDate      DateTime? @db.Date
+  eventTime      String?
+  bookingPrefill Json?
+  active         Boolean   @default(true)
+  sortOrder      Int       @default(0)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([type, active, sortOrder])
+}
+
+model ContactEnquiry {
+  id        String   @id @default(cuid())
+  name      String
+  email     String
+  subject   String?
+  message   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  actorEmail String?
+  action     String
+  entityType String?
+  entityId   String?
+  ip         String?
+  details    Json     @default("{}")
+  createdAt  DateTime @default(now())
+
+  actor StaffUser? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([action, createdAt])
+  @@index([entityType, entityId])
+}

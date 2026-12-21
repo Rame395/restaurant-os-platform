@@ -1,0 +1,84 @@
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import {
+  AuthResponseSchema,
+  EmailLoginRequestSchema,
+  PinLoginRequestSchema,
+  StaffListResponseSchema,
+} from '@shabankyo/shared';
+import { loadEnv } from '../config/env.js';
+import { authenticateOptional, requireAuth } from '../middleware/auth.js';
+import {
+  listActiveStaffForPin,
+  loginWithEmail,
+  loginWithPin,
+  recordLogout,
+  SESSION_COOKIE_NAME,
+} from '../services/auth.service.js';
+
+function setSessionCookie(reply: FastifyReply, token: string): void {
+  const env = loadEnv();
+  reply.setCookie(SESSION_COOKIE_NAME, token, {
+    path: '/',
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: env.NODE_ENV === 'production',
+    maxAge: 60 * 60 * 12,
+  });
+}
+
+export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
+  app.get('/api/v1/auth/staff', async (request) => {
+    const staff = await listActiveStaffForPin(request.ctx);
+    return StaffListResponseSchema.parse({ staff });
+  });
+
+  app.post(
+    '/api/v1/auth/login',
+    {
+      config: {
+        rateLimit: {
+          max: 15,
+          timeWindow: '1 minute',
+        },
+      },
+    },
+    async (request, reply) => {
+      const body = EmailLoginRequestSchema.parse(request.body);
+      const { user, token } = await loginWithEmail(request.ctx, body);
+      setSessionCookie(reply, token);
+      return AuthResponseSchema.parse({ user });
+    },
+  );
+
+  app.post(
+    '/api/v1/auth/pin',
+    {
+      config: {
+        rateLimit: {
+          max: 15,
+          timeWindow: '1 minute',
+        },
+      },
+    },
+    async (request, reply) => {
+      const body = PinLoginRequestSchema.parse(request.body);
+      const { user, token } = await loginWithPin(request.ctx, body);
+      setSessionCookie(reply, token);
+      return AuthResponseSchema.parse({ user });
+    },
+  );
+
+  app.post(
+    '/api/v1/auth/logout',
+    { preHandler: [authenticateOptional] },
+    async (request, reply) => {
+      await recordLogout(request.ctx);
+      reply.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
+      return { ok: true };
+    },
+  );
+
+  app.get('/api/v1/auth/me', { preHandler: [requireAuth] }, async (request) => {
+    return AuthResponseSchema.parse({ user: request.ctx.user });
+  });
+}

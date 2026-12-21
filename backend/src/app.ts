@@ -1,0 +1,89 @@
+import Fastify, { type FastifyInstance } from 'fastify';
+import cookie from '@fastify/cookie';
+import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
+import rateLimit from '@fastify/rate-limit';
+import { ZodError } from 'zod';
+import { loadEnv } from './config/env.js';
+import { AppError } from './lib/errors.js';
+import { registerAuthRoutes } from './routes/auth.routes.js';
+import { registerHealthRoutes } from './routes/health.routes.js';
+import { registerSettingsRoutes } from './routes/settings.routes.js';
+import { getTenantDb } from './tenant/db-factory.js';
+import { resolveTenantForRequest } from './tenant/resolver.js';
+
+export async function buildApp(): Promise<FastifyInstance> {
+  const env = loadEnv();
+
+  const app = Fastify({
+    logger: {
+      level: env.LOG_LEVEL,
+    },
+    trustProxy: true,
+  });
+
+  await app.register(helmet, {
+    contentSecurityPolicy: false,
+  });
+
+  const allowedOrigins = env.CORS_ORIGIN.split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
+  await app.register(cors, {
+    origin: allowedOrigins,
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Tenant-Host', 'X-Tenant-Slug'],
+  });
+
+  await app.register(cookie);
+
+  await app.register(rateLimit, {
+    max: 300,
+    timeWindow: '1 minute',
+  });
+
+  app.addHook('onRequest', async (request) => {
+    if (!request.url.startsWith('/api/')) return;
+    const tenant = await resolveTenantForRequest(request);
+    const db = getTenantDb(tenant);
+    request.ctx = {
+      tenant,
+      db,
+      user: null,
+      requestId: request.id,
+      ip: request.ip,
+    };
+  });
+
+  app.setErrorHandler((error, request, reply) => {
+    if (error instanceof ZodError) {
+      return reply.status(400).send({
+        error: 'VALIDATION_ERROR',
+        message: 'Invalid request payload',
+        issues: error.issues,
+      });
+    }
+
+    if (error instanceof AppError) {
+      return reply.status(error.statusCode).send({
+        error: error.code,
+        message: error.message,
+        ...(error.details ? { details: error.details } : {}),
+      });
+    }
+
+    request.log.error(error);
+    return reply.status(500).send({
+      error: 'INTERNAL_SERVER_ERROR',
+      message: env.NODE_ENV === 'production' ? 'Internal server error' : String(error),
+    });
+  });
+
+  await registerHealthRoutes(app);
+  await registerSettingsRoutes(app);
+  await registerAuthRoutes(app);
+
+  return app;
+}

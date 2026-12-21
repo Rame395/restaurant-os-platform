@@ -1,0 +1,49 @@
+import 'dotenv/config';
+import { z } from 'zod';
+
+const EnvSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().positive().default(4000),
+  HOST: z.string().min(1).default('0.0.0.0'),
+  CONTROL_DATABASE_URL: z.string().url('CONTROL_DATABASE_URL must be a valid PostgreSQL URL'),
+  DEFAULT_TENANT_DATABASE_URL: z
+    .string()
+    .url('DEFAULT_TENANT_DATABASE_URL must be a valid PostgreSQL URL'),
+  DEFAULT_TENANT_SLUG: z
+    .string()
+    .regex(/^[a-z0-9-]+$/, 'DEFAULT_TENANT_SLUG must be lowercase alphanumeric/hyphen')
+    .default('shabankyo'),
+  JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
+  TENANT_ENCRYPTION_KEY: z
+    .string()
+    .regex(/^[0-9a-fA-F]{64}$/, 'TENANT_ENCRYPTION_KEY must be a 64-character hex string (32 bytes)'),
+  CORS_ORIGIN: z.string().min(1).default('http://localhost:3000'),
+  ALLOW_TENANT_SLUG_HEADER: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((v) => v === 'true'),
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+});
+
+export type BackendEnv = z.infer<typeof EnvSchema>;
+
+let cachedEnv: BackendEnv | null = null;
+
+export function loadEnv(): BackendEnv {
+  if (cachedEnv) return cachedEnv;
+
+  const parsed = EnvSchema.safeParse(process.env);
+  if (!parsed.success) {
+    const details = parsed.error.issues
+      .map((issue) => `  - ${issue.path.join('.')}: ${issue.message}`)
+      .join('\n');
+    throw new Error(`Invalid backend environment configuration:\n${details}`);
+  }
+
+  cachedEnv = parsed.data;
+  return cachedEnv;
+}
+
+export function resetEnvCacheForTest(): void {
+  cachedEnv = null;
+}

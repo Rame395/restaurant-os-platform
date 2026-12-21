@@ -1,0 +1,63 @@
+import {
+  FeatureFlagsSchema,
+  PublicSettingsResponseSchema,
+  ThemeTokensSchema,
+  type PublicSettingsResponse,
+} from '@shabankyo/shared';
+import { NotFoundError } from '../lib/errors.js';
+import type { RequestContext } from '../tenant/context.js';
+
+export async function getPublicSettings(ctx: RequestContext): Promise<PublicSettingsResponse> {
+  const [settings, flags, hours] = await Promise.all([
+    ctx.db.settings.findUnique({ where: { id: 'default' } }),
+    ctx.db.featureFlags.findUnique({ where: { id: 'default' } }),
+    ctx.db.openingHours.findMany({ orderBy: { weekday: 'asc' } }),
+  ]);
+
+  if (!settings || !flags) {
+    throw new NotFoundError('Tenant settings have not been seeded');
+  }
+
+  const themeTokens = ThemeTokensSchema.parse(settings.themeTokens);
+  const featureFlags = FeatureFlagsSchema.parse({
+    kds: flags.kds,
+    hallScreen: flags.hallScreen,
+    onlineOrdering: flags.onlineOrdering,
+    reservations: flags.reservations,
+    stripe: flags.stripe,
+    threeHero: flags.threeHero,
+  });
+
+  const socialLinksRaw = (settings.socialLinks ?? {}) as Record<string, unknown>;
+
+  return PublicSettingsResponseSchema.parse({
+    tenantSlug: ctx.tenant.slug,
+    name: settings.name,
+    tagline: settings.tagline,
+    addressLine1: settings.addressLine1,
+    cityPostcode: settings.cityPostcode,
+    country: settings.country,
+    phone: settings.phone,
+    email: settings.email,
+    currency: settings.currency,
+    currencySymbol: settings.currencySymbol,
+    vatRateBp: settings.vatRateBp,
+    pricesIncludeVat: settings.pricesIncludeVat,
+    bookingMinutes: settings.bookingMinutes,
+    timezone: settings.timezone,
+    supportedLocales: settings.supportedLocales,
+    themeTokens,
+    featureFlags,
+    openingHours: hours.map((h) => ({
+      weekday: h.weekday,
+      openTime: h.openTime,
+      closeTime: h.closeTime,
+      isClosed: h.isClosed,
+    })),
+    socialLinks: {
+      instagram: typeof socialLinksRaw.instagram === 'string' ? socialLinksRaw.instagram : null,
+      facebook: typeof socialLinksRaw.facebook === 'string' ? socialLinksRaw.facebook : null,
+      tiktok: typeof socialLinksRaw.tiktok === 'string' ? socialLinksRaw.tiktok : null,
+    },
+  });
+}
