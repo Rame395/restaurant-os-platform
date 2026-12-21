@@ -6,6 +6,7 @@ import rateLimit from '@fastify/rate-limit';
 import { ZodError } from 'zod';
 import { loadEnv } from './config/env.js';
 import { AppError } from './lib/errors.js';
+import { registerAdminRoutes } from './routes/admin.routes.js';
 import { registerAuthRoutes } from './routes/auth.routes.js';
 import { registerContactRoutes } from './routes/contact.routes.js';
 import { registerDisplayRoutes } from './routes/display.routes.js';
@@ -57,7 +58,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(cookie);
 
   await app.register(rateLimit, {
-    max: 300,
+    max: 1200,
     timeWindow: '1 minute',
   });
 
@@ -91,6 +92,14 @@ export async function buildApp(): Promise<FastifyInstance> {
       });
     }
 
+    if ((error as { statusCode?: number }).statusCode === 429) {
+      return reply.status(429).send({
+        error: 'RATE_LIMIT_EXCEEDED',
+        message:
+          error instanceof Error ? error.message : 'Too many requests, please try again shortly.',
+      });
+    }
+
     request.log.error(error);
     return reply.status(500).send({
       error: 'INTERNAL_SERVER_ERROR',
@@ -111,6 +120,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await registerPaymentRoutes(app);
   await registerStripeWebhookRoutes(app);
   await registerDisplayRoutes(app);
+  await registerAdminRoutes(app);
   await registerRealtimeRoutes(app);
 
   return app;

@@ -1,0 +1,236 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import {
+  AdminMenuItemInputSchema,
+  AdminOfferInputSchema,
+  AdminPromoInputSchema,
+  AdminTableInputSchema,
+  AdminZoneInputSchema,
+  CreateSpecialDayRequestSchema,
+  CreateStaffRequestSchema,
+  ReportPeriodSchema,
+  ToggleMenuAvailabilityRequestSchema,
+  UpdateAdminSettingsRequestSchema,
+  UpdateOpeningHoursRequestSchema,
+  UpdateStaffRequestSchema,
+} from '@shabankyo/shared';
+import { requireRole } from '../middleware/auth.js';
+import {
+  createDiningTable,
+  createFloorZone,
+  createMenuItem,
+  createOffer,
+  createPromo,
+  createSpecialDay,
+  createStaffMember,
+  deleteCustomerDataByEmail,
+  deleteDiningTable,
+  deleteMenuItem,
+  deleteOffer,
+  deletePromo,
+  deleteSpecialDay,
+  exportCustomerDataByEmail,
+  getAdminHours,
+  getAdminSettings,
+  listAdminMenu,
+  listAdminOffers,
+  listAdminPromos,
+  listAdminStaff,
+  listAdminTables,
+  toggleMenuItemAvailability,
+  updateAdminSettings,
+  updateDiningTable,
+  updateMenuItem,
+  updateOffer,
+  updateOpeningHours,
+  updatePromo,
+  updateStaffMember,
+} from '../services/admin.service.js';
+import {
+  exportReportCsv,
+  getAdminReport,
+  listAuditLogs,
+} from '../services/reports.service.js';
+
+const IdParamSchema = z.object({ id: z.string().min(1) });
+const ReportQuerySchema = z.object({
+  period: ReportPeriodSchema.default('daily'),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+});
+const AuditQuerySchema = z.object({
+  action: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+  offset: z.coerce.number().int().min(0).optional(),
+});
+const GdprEmailSchema = z.object({
+  email: z.string().trim().email(),
+});
+
+export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
+  const adminGuard = requireRole('OWNER', 'MANAGER');
+
+  /* Menu */
+  app.get('/api/v1/admin/menu', { preHandler: [adminGuard] }, async (request) => {
+    return listAdminMenu(request.ctx);
+  });
+  app.post('/api/v1/admin/menu/items', { preHandler: [adminGuard] }, async (request, reply) => {
+    const body = AdminMenuItemInputSchema.parse(request.body);
+    const created = await createMenuItem(request.ctx, body);
+    return reply.status(201).send(created);
+  });
+  app.put('/api/v1/admin/menu/items/:id', { preHandler: [adminGuard] }, async (request) => {
+    const { id } = IdParamSchema.parse(request.params);
+    const body = AdminMenuItemInputSchema.parse(request.body);
+    return updateMenuItem(request.ctx, id, body);
+  });
+  app.patch(
+    '/api/v1/admin/menu/items/:id/availability',
+    { preHandler: [adminGuard] },
+    async (request) => {
+      const { id } = IdParamSchema.parse(request.params);
+      const { isAvailable } = ToggleMenuAvailabilityRequestSchema.parse(request.body);
+      return toggleMenuItemAvailability(request.ctx, id, isAvailable);
+    },
+  );
+  app.delete('/api/v1/admin/menu/items/:id', { preHandler: [adminGuard] }, async (request) => {
+    const { id } = IdParamSchema.parse(request.params);
+    await deleteMenuItem(request.ctx, id);
+    return { ok: true };
+  });
+
+  /* Tables & Zones */
+  app.get('/api/v1/admin/tables', { preHandler: [adminGuard] }, async (request) => {
+    return listAdminTables(request.ctx);
+  });
+  app.post('/api/v1/admin/zones', { preHandler: [adminGuard] }, async (request, reply) => {
+    const body = AdminZoneInputSchema.parse(request.body);
+    const created = await createFloorZone(request.ctx, body);
+    return reply.status(201).send(created);
+  });
+  app.post('/api/v1/admin/tables', { preHandler: [adminGuard] }, async (request, reply) => {
+    const body = AdminTableInputSchema.parse(request.body);
+    const created = await createDiningTable(request.ctx, body);
+    return reply.status(201).send(created);
+  });
+  app.put('/api/v1/admin/tables/:id', { preHandler: [adminGuard] }, async (request) => {
+    const { id } = IdParamSchema.parse(request.params);
+    const body = AdminTableInputSchema.parse(request.body);
+    return updateDiningTable(request.ctx, id, body);
+  });
+  app.delete('/api/v1/admin/tables/:id', { preHandler: [adminGuard] }, async (request) => {
+    const { id } = IdParamSchema.parse(request.params);
+    await deleteDiningTable(request.ctx, id);
+    return { ok: true };
+  });
+
+  /* Opening Hours & Special Days */
+  app.get('/api/v1/admin/hours', { preHandler: [adminGuard] }, async (request) => {
+    return getAdminHours(request.ctx);
+  });
+  app.put('/api/v1/admin/hours', { preHandler: [adminGuard] }, async (request) => {
+    const body = UpdateOpeningHoursRequestSchema.parse(request.body);
+    return updateOpeningHours(request.ctx, body);
+  });
+  app.post('/api/v1/admin/special-days', { preHandler: [adminGuard] }, async (request, reply) => {
+    const body = CreateSpecialDayRequestSchema.parse(request.body);
+    await createSpecialDay(request.ctx, body);
+    return reply.status(201).send({ ok: true });
+  });
+  app.delete('/api/v1/admin/special-days/:id', { preHandler: [adminGuard] }, async (request) => {
+    const { id } = IdParamSchema.parse(request.params);
+    await deleteSpecialDay(request.ctx, id);
+    return { ok: true };
+  });
+
+  /* Promos & Offers */
+  app.get('/api/v1/admin/promos', { preHandler: [adminGuard] }, async (request) => {
+    return listAdminPromos(request.ctx);
+  });
+  app.post('/api/v1/admin/promos', { preHandler: [adminGuard] }, async (request, reply) => {
+    const body = AdminPromoInputSchema.parse(request.body);
+    const created = await createPromo(request.ctx, body);
+    return reply.status(201).send(created);
+  });
+  app.put('/api/v1/admin/promos/:id', { preHandler: [adminGuard] }, async (request) => {
+    const { id } = IdParamSchema.parse(request.params);
+    const body = AdminPromoInputSchema.parse(request.body);
+    return updatePromo(request.ctx, id, body);
+  });
+  app.delete('/api/v1/admin/promos/:id', { preHandler: [adminGuard] }, async (request) => {
+    const { id } = IdParamSchema.parse(request.params);
+    await deletePromo(request.ctx, id);
+    return { ok: true };
+  });
+
+  app.get('/api/v1/admin/offers', { preHandler: [adminGuard] }, async (request) => {
+    return listAdminOffers(request.ctx);
+  });
+  app.post('/api/v1/admin/offers', { preHandler: [adminGuard] }, async (request, reply) => {
+    const body = AdminOfferInputSchema.parse(request.body);
+    const created = await createOffer(request.ctx, body);
+    return reply.status(201).send(created);
+  });
+  app.put('/api/v1/admin/offers/:id', { preHandler: [adminGuard] }, async (request) => {
+    const { id } = IdParamSchema.parse(request.params);
+    const body = AdminOfferInputSchema.parse(request.body);
+    return updateOffer(request.ctx, id, body);
+  });
+  app.delete('/api/v1/admin/offers/:id', { preHandler: [adminGuard] }, async (request) => {
+    const { id } = IdParamSchema.parse(request.params);
+    await deleteOffer(request.ctx, id);
+    return { ok: true };
+  });
+
+  /* Staff */
+  app.get('/api/v1/admin/staff', { preHandler: [adminGuard] }, async (request) => {
+    return listAdminStaff(request.ctx);
+  });
+  app.post('/api/v1/admin/staff', { preHandler: [adminGuard] }, async (request, reply) => {
+    const body = CreateStaffRequestSchema.parse(request.body);
+    const created = await createStaffMember(request.ctx, body);
+    return reply.status(201).send(created);
+  });
+  app.put('/api/v1/admin/staff/:id', { preHandler: [adminGuard] }, async (request) => {
+    const { id } = IdParamSchema.parse(request.params);
+    const body = UpdateStaffRequestSchema.parse(request.body);
+    return updateStaffMember(request.ctx, id, body);
+  });
+
+  /* Settings */
+  app.get('/api/v1/admin/settings', { preHandler: [adminGuard] }, async (request) => {
+    return getAdminSettings(request.ctx);
+  });
+  app.put('/api/v1/admin/settings', { preHandler: [adminGuard] }, async (request) => {
+    const body = UpdateAdminSettingsRequestSchema.parse(request.body);
+    return updateAdminSettings(request.ctx, body);
+  });
+
+  /* Reports & Audit Log */
+  app.get('/api/v1/admin/reports', { preHandler: [adminGuard] }, async (request) => {
+    const query = ReportQuerySchema.parse(request.query);
+    return getAdminReport(request.ctx, query);
+  });
+  app.get('/api/v1/admin/reports/csv', { preHandler: [adminGuard] }, async (request, reply) => {
+    const query = ReportQuerySchema.parse(request.query);
+    const { filename, csv } = await exportReportCsv(request.ctx, query);
+    return reply
+      .header('Content-Type', 'text/csv; charset=utf-8')
+      .header('Content-Disposition', `attachment; filename="${filename}"`)
+      .send(csv);
+  });
+  app.get('/api/v1/admin/audit-logs', { preHandler: [adminGuard] }, async (request) => {
+    const query = AuditQuerySchema.parse(request.query);
+    return listAuditLogs(request.ctx, query);
+  });
+
+  /* UK GDPR */
+  app.get('/api/v1/admin/gdpr/export', { preHandler: [adminGuard] }, async (request) => {
+    const { email } = GdprEmailSchema.parse(request.query);
+    return exportCustomerDataByEmail(request.ctx, email);
+  });
+  app.post('/api/v1/admin/gdpr/delete', { preHandler: [adminGuard] }, async (request) => {
+    const { email } = GdprEmailSchema.parse(request.body);
+    await deleteCustomerDataByEmail(request.ctx, email);
+    return { ok: true };
+  });
+}
