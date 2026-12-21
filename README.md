@@ -1,0 +1,115 @@
+# Shabankyo Restaurant Platform (SaaS-Ready)
+
+Production-grade, database-per-tenant restaurant platform for **Shabankyo** ("A taste of Japan, Thailand and China"), built from the approved `/design/index.html` design system.
+
+## Architecture Overview
+
+- **`/frontend`** (`@shabankyo/frontend`): Next.js 16 (App Router), React 19, TypeScript (strict), Tailwind CSS v4 with flat-colour design tokens. Pure UI layer; communicates with `/backend` over HTTP/SSE.
+- **`/backend`** (`@shabankyo/backend`): Fastify + TypeScript REST API, Zod validation, Prisma 6 (control plane DB + per-tenant DB), Argon2id auth, httpOnly JWT cookies, and SSE realtime hub.
+- **`/packages/shared`** (`@shabankyo/shared`): Shared Zod schemas, enums, and integer-pence money/VAT calculation helpers.
+- **`/design/index.html`**: Approved static prototype (reference only).
+
+See [DECISIONS.md](./DECISIONS.md) for architecture decisions and rationale.
+
+---
+
+## Prerequisites
+
+- **Node.js** 22+ (tested on v24.14.0)
+- **pnpm** 10+ (tested on v11.9.0)
+- **PostgreSQL 16+** (via Docker Compose or local PostgreSQL installation)
+
+---
+
+## Quick Start (Local Development)
+
+### 1. Configure environment variables
+
+Copy the example env files (never commit `.env` files):
+
+```powershell
+Copy-Item backend\.env.example backend\.env
+Copy-Item frontend\.env.example frontend\.env.local
+```
+
+Update `backend/.env` with your local PostgreSQL credentials, a 32+ char `JWT_SECRET`, and a 64-hex-char `TENANT_ENCRYPTION_KEY`:
+
+```env
+CONTROL_DATABASE_URL="postgresql://postgres:YOUR_PASSWORD@localhost:5432/restaurant_control?schema=public"
+DEFAULT_TENANT_DATABASE_URL="postgresql://postgres:YOUR_PASSWORD@localhost:5432/restaurant_shabankyo?schema=public"
+DEFAULT_TENANT_SLUG="shabankyo"
+JWT_SECRET="replace-with-at-least-32-character-random-secret"
+TENANT_ENCRYPTION_KEY="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+CORS_ORIGIN="http://localhost:3000"
+ALLOW_TENANT_SLUG_HEADER="true"
+```
+
+### 2. Start PostgreSQL
+
+**Option A — Docker Compose** (creates `restaurant_control` and `restaurant_shabankyo` automatically):
+
+```powershell
+docker compose up -d
+```
+
+**Option B — Local PostgreSQL**: Ensure PostgreSQL is running on `localhost:5432` and both `restaurant_control` and `restaurant_shabankyo` databases exist.
+
+### 3. Install dependencies, generate Prisma clients, migrate & seed
+
+```powershell
+pnpm install
+pnpm db:generate
+pnpm db:migrate
+pnpm db:seed
+```
+
+### 4. Run frontend & backend together
+
+```powershell
+pnpm dev
+```
+
+- Frontend: http://localhost:3000
+- Backend API: http://localhost:4000
+- Health endpoint: http://localhost:4000/api/v1/health
+
+---
+
+## Provisioning a New Tenant (Multi-Tenant CLI)
+
+Create a dedicated PostgreSQL database, run tenant migrations, seed defaults, and register the tenant in `restaurant_control`:
+
+```powershell
+pnpm tenant:create -- --name "Demo Bistro" --slug demo-bistro
+```
+
+Test resolving the new tenant in development using the `X-Tenant-Slug` header:
+
+```powershell
+curl.exe -H "X-Tenant-Slug: demo-bistro" http://localhost:4000/api/v1/health
+```
+
+---
+
+## Development Staff Accounts (Seeded)
+
+| Role | Email | Password | PIN |
+|---|---|---|---|
+| OWNER | `owner@shabankyo.local` | `shabankyo-owner-dev` | `1111` |
+| MANAGER | `manager@shabankyo.local` | `shabankyo-manager-dev` | `2222` |
+| WAITER | `waiter@shabankyo.local` | `shabankyo-waiter-dev` | `3333` |
+| KITCHEN | `kitchen@shabankyo.local` | `shabankyo-kitchen-dev` | `4444` |
+| CASHIER | `cashier@shabankyo.local` | `shabankyo-cashier-dev` | `5555` |
+
+---
+
+## Scripts
+
+- `pnpm dev` — Start both backend (`:4000`) and frontend (`:3000`)
+- `pnpm build` — Build shared, backend, and frontend
+- `pnpm typecheck` — Run TypeScript strict type checking across all workspaces
+- `pnpm test` — Run unit tests
+- `pnpm db:generate` — Generate Prisma clients for control and tenant schemas
+- `pnpm db:migrate` — Apply control and default tenant database migrations
+- `pnpm db:seed` — Seed control DB and default Shabankyo tenant DB
+- `pnpm tenant:create` — Provision a new tenant database and register it
