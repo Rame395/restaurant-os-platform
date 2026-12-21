@@ -1,0 +1,2018 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shabankyo — A Taste of Japan, Thailand and China</title>
+<meta name="description" content="Shabankyo. A taste of Japan, Thailand and China. Freshly prepared food. Order online or book a table.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;600&family=Noto+Sans+SC:wght@400;600&family=Noto+Sans+Thai:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* =====================================================================
+   SHABANKYO — single-file restaurant app
+   1. Tokens   2. Base   3. Components   4. Public pages
+   5. Overlays (drawer / modals)   6. Staff: POS + Kitchen   7. Print
+   Rules: flat solid colours only. No gradients, blur, glows or shadows.
+   ===================================================================== */
+
+/* ---------- 1. Tokens ---------- */
+:root{
+  --canvas:#F9F6F0; --linen:#F1ECE1; --white:#FFFFFF;
+  --crimson:#9E1B1B; --crimson-d:#7F1515;
+  --ink:#1A1918; --stone:#66615A; --line:#DDD6C9;
+  --ok:#2E6F40; --res:#B4690E; --occ:#9E1B1B; --ready:#1D4ED8;
+  --ease:cubic-bezier(.22,1,.36,1);
+  --nav-h:68px;
+  --serif:'Fraunces','Noto Sans JP','Noto Sans SC','Noto Sans Thai',Georgia,serif;
+  --sans:'Plus Jakarta Sans','Noto Sans JP','Noto Sans SC','Noto Sans Thai',system-ui,sans-serif;
+}
+
+/* ---------- 2. Base ---------- */
+*,*::before,*::after{box-sizing:border-box}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--canvas);color:var(--ink);font-family:var(--sans);font-size:16px;line-height:1.55;-webkit-font-smoothing:antialiased}
+h1,h2,h3,h4,p{margin:0}
+a{color:inherit;text-decoration:none}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0}
+img{display:block;max-width:100%}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 24px}
+.ic{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.num{font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}
+
+/* ---------- 3. Components ---------- */
+.eyebrow{font-size:12px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--crimson)}
+.h2{font-family:var(--serif);font-weight:600;font-size:clamp(30px,4vw,48px);line-height:1.08;letter-spacing:-.01em}
+.h3{font-family:var(--serif);font-weight:600;font-size:22px;line-height:1.2}
+.lead{color:var(--stone);font-size:17px;max-width:56ch}
+.sec{padding:88px 0}
+.sec.alt{background:var(--linen)}
+.sec-head{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;margin-bottom:36px;flex-wrap:wrap}
+.sec-head .h2{margin-top:10px}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;height:46px;padding:0 22px;border-radius:4px;background:var(--crimson);color:#fff;font-weight:600;font-size:15px;border:1px solid var(--crimson);transition:background .25s var(--ease),color .25s var(--ease),border-color .25s var(--ease)}
+.btn:hover{background:var(--crimson-d);border-color:var(--crimson-d)}
+.btn.ghost{background:transparent;color:var(--ink);border-color:var(--ink)}
+.btn.ghost:hover{background:var(--ink);color:#fff}
+.btn.light{background:transparent;color:#fff;border-color:#fff}
+.btn.light:hover{background:#fff;color:var(--ink)}
+.btn.dark{background:var(--ink);border-color:var(--ink)}
+.btn.sm{height:38px;padding:0 14px;font-size:14px}
+.btn.block{width:100%}
+.btn:disabled{background:var(--line);border-color:var(--line);color:var(--stone);cursor:not-allowed}
+.link{display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:15px;border-bottom:1px solid var(--ink);padding-bottom:2px}
+.link .ic{width:16px;height:16px;transition:transform .35s var(--ease)}
+.link:hover .ic{transform:translateX(4px)}
+
+/* Photo placeholder frame — swap for real photography via PHOTOS map in the script */
+.ph{position:relative;aspect-ratio:4/3;overflow:hidden;background:var(--linen);border-radius:4px}
+.ph.wide{aspect-ratio:16/9}.ph.tall{aspect-ratio:4/5}.ph.sq{aspect-ratio:1}
+.ph.fill{position:absolute;inset:0;aspect-ratio:auto;border-radius:0}
+.ph-in{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:var(--stone);font-size:11px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;text-align:center;padding:12px;transition:transform 1.4s var(--ease),scale .7s var(--ease)}
+.ph-in img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.hov:hover .ph-in{scale:1.03}
+.sec.alt .ph,.ph.w{background:var(--white);border:1px solid var(--line)}
+
+.field{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600}
+.field input,.field select,.field textarea,.inp{height:46px;padding:0 14px;border:1px solid var(--line);border-radius:4px;background:var(--white);font-weight:400;font-size:15px;width:100%;transition:border-color .2s var(--ease)}
+.field textarea{height:auto;min-height:92px;padding:12px 14px;resize:vertical}
+.field input:focus,.field select:focus,.field textarea:focus,.inp:focus{outline:0;border-color:var(--ink)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.err{color:var(--crimson);font-size:14px;font-weight:500}
+.okmsg{color:var(--ok);font-size:14px;font-weight:600}
+
+/* Segmented control */
+.seg{display:flex;border:1px solid var(--line);border-radius:4px;overflow:hidden;background:var(--white)}
+.seg button{flex:1;height:42px;padding:0 10px;font-size:14px;font-weight:600;color:var(--stone);border-right:1px solid var(--line);transition:background .25s var(--ease),color .25s var(--ease)}
+.seg button:last-child{border-right:0}
+.seg button.active{background:var(--ink);color:#fff}
+
+/* Tabs with gliding underline */
+.tabs{position:relative;display:flex;gap:26px;overflow-x:auto;scrollbar-width:none;white-space:nowrap}
+.tabs::-webkit-scrollbar{display:none}
+.tabs button{height:52px;font-size:14px;font-weight:600;color:var(--stone);transition:color .25s var(--ease)}
+.tabs button.active,.tabs button:hover{color:var(--ink)}
+.tabs .ink{position:absolute;left:0;bottom:0;height:2px;width:0;background:var(--crimson);transition:transform .45s var(--ease),width .45s var(--ease)}
+
+/* Reveal on scroll */
+.rv{opacity:0;transform:translateY(16px);transition:opacity .7s var(--ease),transform .7s var(--ease)}
+.rv.on{opacity:1;transform:none}
+
+/* Route transition */
+.page{display:none}
+.page.show{display:block;animation:pageIn .5s var(--ease) both}
+@keyframes pageIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+
+
+/* ---------- Motion layer ---------- */
+.prog{position:fixed;top:0;left:0;right:0;height:3px;z-index:60;background:var(--crimson);transform-origin:left;transform:scaleX(var(--sp,0))}
+body.staff .prog{display:none}
+.ph-in svg.art{position:absolute;inset:0;width:100%;height:100%}
+.dishg{transition:transform 1.1s var(--ease)}
+.hov:hover .dishg{transform:rotate(14deg)}
+/* image frames wipe open and settle (the clip sits on the inner layer so the observer still sees the frame) */
+.ph.rv{opacity:1;transform:none;transition:background .6s var(--ease)}
+.ph.rv:not(.on),.rv:not(.on) .ph{background:transparent;border-color:transparent}
+.ph.rv .ph-in,.rv .ph .ph-in{clip-path:inset(0 0 100% 0);transform:scale(1.16);transition:clip-path 1.1s var(--ease),transform 1.5s var(--ease),scale .7s var(--ease)}
+.ph.rv.on .ph-in,.rv.on .ph .ph-in{clip-path:inset(0);transform:none}
+/* headings rise word by word */
+.sp .w{display:inline-block;overflow:hidden;vertical-align:bottom;padding:.28em 0 .16em;margin:-.28em 0 -.16em}
+.sp .w>span{display:inline-block;transform:translateY(125%) rotate(6deg);transform-origin:left bottom;transition:transform 1s var(--ease);transition-delay:calc(var(--i)*60ms)}
+.sp.on .w>span{transform:none}
+/* hero: drifting table, bowls that turn as you scroll, staggered entrance */
+.hero .ph{transform:translate3d(0,calc(var(--sy,0)*.26px),0)}
+.hero .dishg{transition:none;transform:rotate(calc(var(--sy,0)*.05deg))}
+.pop{animation:pop 1.2s var(--ease) both}
+@keyframes pop{from{opacity:0;transform:scale(.55) rotate(-50deg)}to{opacity:1;transform:none}}
+.hero .eyebrow,.hero p,.hero-cta{animation:pageIn .9s var(--ease) both}
+.hero .eyebrow{animation-delay:.1s}.hero p{animation-delay:.55s}.hero-cta{animation-delay:.75s}
+.hero-scrim{background:rgba(26,25,24,.3)}
+@media(max-width:900px){.hero-scrim{background:rgba(26,25,24,.74)}}
+/* buttons, cards, city strip */
+.btn{transition:background .25s var(--ease),color .25s var(--ease),border-color .25s var(--ease),transform .35s var(--ease)}
+.btn:hover{transform:translateY(-2px)}.btn:active{transform:scale(.97)}
+.btn .ic{transition:transform .5s var(--ease)}
+.offer{transition:transform .5s var(--ease),border-color .3s var(--ease),opacity .7s var(--ease)}
+.offer.on:hover{transform:translateY(-6px);border-color:var(--ink)}
+.city{position:relative;overflow:hidden;z-index:0}
+.city::before{content:"";position:absolute;inset:0;background:var(--crimson);transform:translateY(101%);transition:transform .6s var(--ease);z-index:-1}
+.city:hover::before{transform:none}
+.city h3,.city p,.city i{transition:color .4s var(--ease),transform .6s var(--ease)}
+.city:hover h3,.city:hover p,.city:hover i{color:#fff}
+.city:hover h3{transform:translateX(8px)}
+.dish h3{transition:color .3s var(--ease)}.dish:hover h3{color:var(--crimson)}
+.addbtn .ic{transition:transform .5s var(--ease)}.dish:hover .addbtn .ic{transform:rotate(90deg)}
+/* marquee band */
+.marquee{background:var(--crimson);color:#fff;overflow:hidden;padding:18px 0}
+.mq{display:flex;align-items:center;gap:34px;width:max-content;animation:mq 48s linear infinite;font-family:var(--serif);font-weight:600;font-size:clamp(22px,2.6vw,34px);white-space:nowrap}
+.mq i{width:9px;height:9px;border-radius:50%;background:#fff;flex:none}
+.marquee:hover .mq{animation-play-state:paused}
+@keyframes mq{to{transform:translateX(-50%)}}
+/* home story */
+.story-art{position:relative;padding:0 14% 16% 0}
+.story-art .a2{position:absolute;right:0;bottom:0;width:48%}
+.story-art .a2 .ph{border:10px solid var(--canvas);border-radius:0}
+.more{display:grid;grid-template-rows:0fr;transition:grid-template-rows .9s var(--ease)}
+.more>div{overflow:hidden;min-height:0}
+.more p{margin-top:16px;opacity:0;transform:translateY(14px);transition:opacity .7s var(--ease),transform .7s var(--ease)}
+.more.open{grid-template-rows:1fr}
+.more.open p{opacity:1;transform:none;transition-delay:.15s}.more.open p+p{transition-delay:.3s}
+.story-cta{display:flex;align-items:center;gap:24px;flex-wrap:wrap;margin-top:28px}
+.lbl-less,[aria-expanded=true] .lbl-more{display:none}[aria-expanded=true] .lbl-less{display:inline}
+[aria-expanded=true] .ic{transform:rotate(135deg)}
+.statrow{display:grid;grid-template-columns:repeat(3,1fr);margin-top:72px;border-top:1px solid var(--line)}
+.statrow div{padding:28px 24px 0 0}
+.statrow b{display:block;font-family:var(--serif);font-weight:600;font-size:clamp(48px,7vw,96px);line-height:1;color:var(--crimson)}
+.statrow span{display:block;margin-top:8px;color:var(--stone);font-size:14px;font-weight:600}
+@media(max-width:560px){.statrow{margin-top:48px}.statrow div{padding-right:10px}}
+@media(prefers-reduced-motion:reduce){.sp .w>span,.ph.rv .ph-in,.rv .ph .ph-in{transform:none;clip-path:none}.hero .ph,.hero .dishg{transform:none}}
+
+/* ---------- Navbar ---------- */
+.nav{position:sticky;top:0;z-index:50;height:var(--nav-h);background:var(--canvas);border-bottom:1px solid var(--line)}
+.nav .wrap{height:100%;display:flex;align-items:center;gap:28px;max-width:1400px}
+.brand{display:flex;align-items:center;gap:12px;flex:none}
+.brand svg{width:40px;height:40px;--lb:var(--crimson);--lf:#fff}
+.brand b{display:block;font-size:18px;font-weight:700;letter-spacing:.08em;line-height:1}
+.brand small{display:block;font-size:8.5px;font-weight:600;letter-spacing:.1em;color:var(--stone);margin-top:5px}
+.nav-links{display:flex;gap:26px;margin:0 auto}
+.nav-links a{position:relative;font-size:14px;font-weight:600;color:var(--stone);padding:8px 0;transition:color .25s var(--ease)}
+.nav-links a::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--crimson);transform:scaleX(0);transform-origin:left;transition:transform .45s var(--ease)}
+.nav-links a:hover,.nav-links a.active{color:var(--ink)}
+.nav-links a.active::after{transform:scaleX(1)}
+.nav-right{display:flex;align-items:center;gap:16px;flex:none}
+.lang{display:flex;border:1px solid var(--line);border-radius:4px;overflow:hidden}
+.lang button{height:32px;padding:0 9px;font-size:12px;font-weight:600;color:var(--stone);border-right:1px solid var(--line)}
+.lang button:last-child{border-right:0}
+.lang button.active{background:var(--ink);color:#fff}
+.staff-link{font-size:12px;color:var(--stone);border-bottom:1px solid var(--line)}
+.staff-link:hover{color:var(--ink);border-color:var(--ink)}
+.icon-btn{position:relative;width:42px;height:42px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:4px;background:var(--white)}
+.icon-btn:hover{border-color:var(--ink)}
+.bcount{position:absolute;top:-7px;right:-7px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:var(--crimson);color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.burger{display:none}
+.mnav{display:none;position:fixed;top:var(--nav-h);left:0;right:0;z-index:49;background:var(--canvas);border-bottom:1px solid var(--line);padding:8px 24px 24px}
+.mnav.open{display:block;animation:pageIn .35s var(--ease) both}
+.mnav a.m{display:block;padding:14px 0;border-bottom:1px solid var(--line);font-family:var(--serif);font-size:22px;font-weight:600}
+.mnav .lang{margin:20px 0 16px;width:max-content}
+@media(max-width:1180px){.nav-links,.nav-right .lang,.nav-right .staff-link{display:none}.burger{display:inline-flex}.nav-right{margin-left:auto}}
+@media(max-width:420px){.brand small{display:none}}
+
+/* ---------- 4. Public pages ---------- */
+/* Home hero */
+.hero{position:relative;min-height:min(82vh,820px);background:var(--ink);color:#fff;display:flex;align-items:flex-end;overflow:hidden}
+.hero .ph{background:var(--ink)}
+.hero .ph-in{color:#8B857C;justify-content:flex-start;align-items:flex-end;padding:24px}
+.hero-scrim{position:absolute;inset:0;background:rgba(26,25,24,.45)}
+.hero .wrap{position:relative;width:100%;padding-top:120px;padding-bottom:64px}
+.hero .eyebrow{color:#fff}
+.hero h1{font-family:var(--serif);font-weight:600;font-size:clamp(44px,7.4vw,104px);line-height:.98;letter-spacing:-.02em;margin:18px 0 20px;max-width:12ch}
+.hero p{font-size:18px;max-width:46ch;color:#E9E4DA}
+.hero-cta{display:flex;gap:12px;margin-top:32px;flex-wrap:wrap}
+.cities{display:grid;grid-template-columns:repeat(3,1fr);border-bottom:1px solid var(--line)}
+.city{padding:32px 28px;border-right:1px solid var(--line)}
+.city:last-child{border-right:0}
+.city i{font-style:normal;font-size:12px;font-weight:600;color:var(--crimson);letter-spacing:.14em}
+.city h3{font-family:var(--serif);font-size:30px;font-weight:600;margin:6px 0 6px}
+.city p{color:var(--stone);font-size:15px}
+@media(max-width:760px){.cities{grid-template-columns:1fr}.city{border-right:0;border-bottom:1px solid var(--line)}.city:last-child{border-bottom:0}.sec{padding:60px 0}}
+
+.cards3{display:grid;grid-template-columns:repeat(3,1fr);gap:24px}
+@media(max-width:980px){.cards3{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:560px){.cards3{grid-template-columns:1fr}}
+.special h3{margin-top:16px}
+.special .row{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.price{font-weight:700;color:var(--crimson);font-variant-numeric:tabular-nums}
+
+.split{display:grid;grid-template-columns:1fr 1fr;gap:64px;align-items:center}
+.split p+p{margin-top:16px}
+.split .h2{margin:10px 0 20px}
+@media(max-width:900px){.split{grid-template-columns:1fr;gap:32px}}
+
+.callout{background:var(--crimson);color:#fff;padding:56px 0}
+.callout .wrap{display:flex;justify-content:space-between;align-items:center;gap:28px;flex-wrap:wrap}
+.callout .h2{color:#fff}
+.callout p{color:#F3DADA;margin-top:8px}
+.callout .avail{display:inline-flex;align-items:center;gap:8px;margin-top:14px;font-weight:600;font-size:14px;border:1px solid #fff;border-radius:4px;padding:6px 12px}
+
+/* Footer */
+.foot{background:var(--ink);color:#D9D3C8;padding:64px 0 28px;font-size:14px}
+.foot-grid{display:grid;grid-template-columns:1.4fr 1fr 1.2fr 1fr;gap:40px}
+.foot h4{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#fff;margin-bottom:14px}
+.foot .brand svg{--lb:#fff;--lf:var(--crimson)}
+.foot .brand b{color:#fff}.foot .brand small{color:#A8A297}
+.foot p,.foot li{color:#B9B3A8}
+.foot ul{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+.foot a:hover{color:#fff}
+.foot .hours td{padding:3px 0;color:#B9B3A8}.foot .hours td:last-child{text-align:right}
+.social{display:flex;gap:10px}
+.social a{width:40px;height:40px;border:1px solid #4A4642;border-radius:4px;display:flex;align-items:center;justify-content:center}
+.social a:hover{border-color:#fff}
+.foot-base{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-top:48px;padding-top:20px;border-top:1px solid #3A3733;font-size:12px;color:#8B857C}
+@media(max-width:900px){.foot-grid{grid-template-columns:1fr 1fr}}
+@media(max-width:520px){.foot-grid{grid-template-columns:1fr}}
+
+/* Page header */
+.phead{padding:64px 0 40px;border-bottom:1px solid var(--line)}
+.phead h1{font-family:var(--serif);font-weight:600;font-size:clamp(40px,6vw,76px);line-height:1;letter-spacing:-.02em;margin:12px 0 14px}
+
+/* Menu */
+.mbar{position:sticky;top:var(--nav-h);z-index:20;background:var(--canvas);border-bottom:1px solid var(--line)}
+.mbar .wrap{display:flex;align-items:center;gap:20px}
+.mbar .tabs{flex:1}
+.search{position:relative;flex:none;width:230px}
+.search .ic{position:absolute;left:12px;top:50%;margin-top:-9px;width:18px;height:18px;color:var(--stone)}
+.search input{height:38px;width:100%;padding:0 12px 0 38px;border:1px solid var(--line);border-radius:4px;background:var(--white);font-size:14px}
+.search input:focus{outline:0;border-color:var(--ink)}
+@media(max-width:760px){.mbar .wrap{flex-direction:column-reverse;align-items:stretch;gap:0;padding-top:12px}.search{width:100%}}
+.mgroup{padding-top:48px}
+.mgroup-head{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:24px}
+.mgroup-head p{color:var(--stone);font-size:14px}
+.msub{grid-column:1/-1;font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--crimson);margin-top:8px}
+.dishes{display:grid;grid-template-columns:repeat(3,1fr);gap:28px 24px}
+@media(max-width:980px){.dishes{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:480px){.dishes{gap:22px 14px}}
+.dish{cursor:pointer;text-align:left;display:block;width:100%}
+.dish h3{font-family:var(--serif);font-weight:600;font-size:20px;line-height:1.2;margin-top:14px}
+.dish .hint{color:var(--stone);font-size:13px;margin-top:3px;min-height:20px}
+.dish .row{display:flex;justify-content:space-between;align-items:center;margin-top:8px}
+.dish .askp{color:var(--stone);font-weight:600;font-size:14px}
+.addbtn{width:36px;height:36px;border:1px solid var(--ink);border-radius:50%;display:inline-flex;align-items:center;justify-content:center;transition:background .25s var(--ease),color .25s var(--ease)}
+.addbtn .ic{width:16px;height:16px}
+.dish:hover .addbtn,.addbtn:hover{background:var(--ink);color:#fff}
+.empty{padding:64px 0;text-align:center;color:var(--stone)}
+
+/* Offers */
+.offer{background:var(--white);border:1px solid var(--line);border-radius:4px;padding:26px;display:flex;flex-direction:column;gap:12px}
+.offer .tag{align-self:flex-start;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;padding:4px 8px;border:1px solid var(--line);border-radius:3px;color:var(--stone)}
+.offer .tag.event{color:var(--ready);border-color:var(--ready)}
+.offer .tag.promo{color:var(--crimson);border-color:var(--crimson)}
+.offer .tag.food{color:var(--ok);border-color:var(--ok)}
+.offer p{color:var(--stone);font-size:15px}
+.offer .meta{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600}
+.offer .meta .ic{width:16px;height:16px}
+.offer .foot-row{margin-top:auto;padding-top:8px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.code{display:inline-flex;align-items:center;height:38px;padding:0 12px;border:1px dashed var(--ink);border-radius:4px;font-weight:700;letter-spacing:.08em;font-size:14px}
+
+/* Reservations */
+.res-grid{display:grid;grid-template-columns:1.15fr 1fr;gap:40px;align-items:start}
+@media(max-width:980px){.res-grid{grid-template-columns:1fr}}
+.panel{background:var(--white);border:1px solid var(--line);border-radius:4px;padding:26px}
+.panel>.h3{margin-bottom:16px}
+.legend{display:flex;gap:18px;flex-wrap:wrap;font-size:13px;font-weight:600;margin-bottom:18px}
+.legend span{display:inline-flex;align-items:center;gap:7px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--ok);flex:none}
+.dot.reserved{background:var(--res)}.dot.occupied{background:var(--occ)}.dot.selected{background:var(--ink)}
+.zone{font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--stone);margin:18px 0 8px}
+.zone:first-of-type{margin-top:0}
+.tables{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+@media(max-width:520px){.tables{grid-template-columns:repeat(2,1fr)}}
+.tbl{text-align:left;border:1px solid var(--line);border-top:4px solid var(--ok);border-radius:4px;background:var(--canvas);padding:12px;transition:border-color .25s var(--ease),background .25s var(--ease)}
+.tbl b{display:block;font-family:var(--serif);font-size:24px;font-weight:600;line-height:1}
+.tbl small{display:block;color:var(--stone);font-size:12px;margin-top:4px}
+.tbl em{display:flex;align-items:center;gap:6px;font-style:normal;font-size:11px;font-weight:700;margin-top:10px;color:var(--ok)}
+.tbl.available:hover{border-color:var(--ink);border-top-color:var(--ok)}
+.tbl.reserved{border-top-color:var(--res);cursor:not-allowed}.tbl.reserved em{color:var(--res)}
+.tbl.occupied{border-top-color:var(--occ);cursor:not-allowed}.tbl.occupied em{color:var(--occ)}
+.tbl.sel{background:var(--ink);border-color:var(--ink);color:#fff}.tbl.sel small,.tbl.sel em{color:#fff}
+.booked{list-style:none;margin:0;padding:0}
+.booked li{display:grid;grid-template-columns:64px 84px 1fr auto;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line);font-size:14px}
+.booked li:last-child{border-bottom:0}
+.booked b{font-variant-numeric:tabular-nums}
+.booked .now{font-size:11px;font-weight:700;color:var(--res);border:1px solid var(--res);border-radius:3px;padding:2px 6px}
+.form{display:grid;gap:14px}
+.selrow{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border:1px solid var(--line);border-radius:4px;background:var(--canvas);font-size:14px}
+.selrow b{font-family:var(--serif);font-size:18px}
+
+/* Story */
+.story-body{max-width:760px}
+.story-body p{font-size:19px;line-height:1.65}
+.story-body p+p{margin-top:22px}
+.story-body p:first-child{font-family:var(--serif);font-size:clamp(22px,2.6vw,30px);line-height:1.35;font-weight:600}
+.cityrow{display:grid;grid-template-columns:1fr 1fr;gap:56px;align-items:center;padding:44px 0;border-top:1px solid var(--line)}
+.cityrow:nth-child(even) .ph{order:2}
+.cityrow i{font-style:normal;font-size:12px;font-weight:600;color:var(--crimson);letter-spacing:.14em}
+.cityrow h3{font-family:var(--serif);font-size:clamp(34px,4vw,52px);font-weight:600;line-height:1;margin:8px 0 6px}
+.cityrow .tagl{font-weight:600;margin-bottom:12px}
+.cityrow p{color:var(--stone)}
+@media(max-width:820px){.cityrow{grid-template-columns:1fr;gap:24px}.cityrow:nth-child(even) .ph{order:0}}
+.principles{display:grid;grid-template-columns:repeat(3,1fr);gap:0;border:1px solid var(--line);background:var(--white);border-radius:4px;margin-top:36px}
+.principles div{padding:28px;border-right:1px solid var(--line)}
+.principles div:last-child{border-right:0}
+.principles p{color:var(--stone);font-size:15px;margin-top:8px}
+@media(max-width:760px){.principles{grid-template-columns:1fr}.principles div{border-right:0;border-bottom:1px solid var(--line)}.principles div:last-child{border-bottom:0}}
+.gallery{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.gallery .ph:nth-child(1){grid-column:span 2;grid-row:span 2;aspect-ratio:auto}
+.gallery .ph:nth-child(4){grid-column:span 2;aspect-ratio:auto}
+@media(max-width:760px){.gallery{grid-template-columns:repeat(2,1fr)}}
+
+/* Contact */
+.contact-grid{display:grid;grid-template-columns:1fr 1fr;gap:40px;align-items:start}
+@media(max-width:900px){.contact-grid{grid-template-columns:1fr}}
+.info{display:grid;gap:0}
+.info>div{display:flex;gap:14px;padding:18px 0;border-bottom:1px solid var(--line)}
+.info>div:first-child{padding-top:0}
+.info .ic{margin-top:3px;color:var(--crimson)}
+.info small{display:block;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--stone)}
+.info a{font-weight:600;border-bottom:1px solid var(--ink)}
+.hours{width:100%;border-collapse:collapse;font-size:15px}
+.hours td{padding:9px 0;border-bottom:1px solid var(--line)}
+.hours td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.hours tr.today td{font-weight:700}
+.map{position:relative;aspect-ratio:16/10;background:var(--linen);border:1px solid var(--line);border-radius:4px;overflow:hidden;margin-top:24px}
+.map svg.grid{position:absolute;inset:0;width:100%;height:100%}
+.map .pinlbl{position:absolute;left:50%;top:50%;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12px;font-weight:700;color:var(--crimson)}
+.map .pinlbl .ic{width:30px;height:30px}
+
+/* ---------- 5. Overlays ---------- */
+.ov{position:fixed;inset:0;z-index:100;visibility:hidden;transition:visibility 0s .45s}
+.ov.open{visibility:visible;transition-delay:0s}
+.ov-bg{position:absolute;inset:0;background:rgba(26,25,24,.55);opacity:0;transition:opacity .45s var(--ease)}
+.ov.open .ov-bg{opacity:1}
+.drawer{position:absolute;top:0;right:0;bottom:0;width:min(440px,100%);background:var(--canvas);display:flex;flex-direction:column;transform:translateX(100%);transition:transform .5s var(--ease)}
+.ov.open .drawer{transform:none}
+.modal{position:absolute;left:50%;top:50%;width:min(520px,calc(100% - 32px));max-height:calc(100% - 32px);background:var(--white);border-radius:6px;display:flex;flex-direction:column;opacity:0;transform:translate(-50%,-48%);transition:opacity .4s var(--ease),transform .4s var(--ease)}
+.modal.wide{width:min(820px,calc(100% - 32px))}
+.ov.open .modal{opacity:1;transform:translate(-50%,-50%)}
+.ov-head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:18px 22px;border-bottom:1px solid var(--line);flex:none}
+.ov-head h2{font-family:var(--serif);font-size:24px;font-weight:600}
+.ov-body{padding:22px;overflow:auto;flex:1}
+.ov-foot{padding:16px 22px;border-top:1px solid var(--line);flex:none;background:var(--white)}
+.xbtn{width:38px;height:38px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:4px}
+.xbtn:hover{border-color:var(--ink)}
+
+.optg{margin-bottom:20px}
+.optg>label,.optg>span{display:block;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--stone);margin-bottom:8px}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{height:42px;padding:0 16px;border:1px solid var(--line);border-radius:4px;font-size:14px;font-weight:600;background:var(--white);transition:all .2s var(--ease)}
+.chip small{font-weight:500;color:var(--stone);margin-left:4px}
+.chip.active{background:var(--ink);border-color:var(--ink);color:#fff}.chip.active small{color:#D9D3C8}
+.qty{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:4px;background:var(--white)}
+.qty button{width:36px;height:36px;display:flex;align-items:center;justify-content:center}
+.qty button .ic{width:14px;height:14px}
+.qty span{min-width:26px;text-align:center;font-weight:700;font-variant-numeric:tabular-nums}
+.dm-foot{display:flex;gap:12px;align-items:center}
+.dm-foot .btn{flex:1}
+
+.bline{display:grid;grid-template-columns:1fr auto;gap:6px 12px;padding:14px 0;border-bottom:1px solid var(--line)}
+.bline h4{font-size:15px;font-weight:600}
+.tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.tagm{font-size:11px;font-weight:600;padding:2px 7px;border:1px solid var(--line);border-radius:3px;color:var(--stone);background:var(--white)}
+.bnote{font-size:12px;color:var(--stone);font-style:italic;margin-top:4px}
+.bline .ctl{display:flex;align-items:center;gap:10px;grid-column:1/-1;justify-content:space-between}
+.rm{font-size:12px;color:var(--stone);border-bottom:1px solid var(--line)}
+.rm:hover{color:var(--crimson)}
+.sum{display:grid;gap:6px;font-size:14px}
+.sum div{display:flex;justify-content:space-between}
+.sum .tot{font-size:20px;font-weight:700;padding-top:8px;border-top:1px solid var(--line);margin-top:4px}
+.sum small{color:var(--stone);font-size:12px}
+.inline{display:flex;gap:8px}
+.inline .inp{flex:1;height:42px}
+.bk-sec{margin-top:20px;display:grid;gap:12px}
+.done{text-align:center;padding:40px 10px}
+.done .tick{width:56px;height:56px;border-radius:50%;background:var(--ok);color:#fff;display:inline-flex;align-items:center;justify-content:center;margin-bottom:16px}
+.done .big{font-family:var(--serif);font-size:44px;font-weight:600;margin:6px 0}
+
+/* Booking pass */
+.pass{border:1px solid var(--ink);border-radius:6px;overflow:hidden}
+.pass-top{background:var(--crimson);color:#fff;padding:20px 22px;display:flex;justify-content:space-between;align-items:center}
+.pass-top svg{width:36px;height:36px;--lb:#fff;--lf:var(--crimson)}
+.pass-top b{letter-spacing:.1em}
+.pass-mid{padding:22px;display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.pass small{display:block;font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--stone)}
+.pass-mid b{font-family:var(--serif);font-size:22px;font-weight:600}
+.pass-bot{border-top:1px dashed var(--ink);padding:16px 22px;display:flex;justify-content:space-between;align-items:center}
+.pass-bot b{font-size:18px;letter-spacing:.14em}
+
+.toast{position:fixed;left:50%;bottom:24px;z-index:200;transform:translate(-50%,20px);background:var(--ink);color:#fff;padding:12px 18px;border-radius:4px;font-size:14px;font-weight:600;opacity:0;pointer-events:none;transition:opacity .35s var(--ease),transform .35s var(--ease)}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+
+/* ---------- 6. Staff: shared bar ---------- */
+.staffbar{display:none;height:56px;background:var(--ink);color:#fff;align-items:center;gap:18px;padding:0 16px;position:sticky;top:0;z-index:50}
+.staffbar svg.logo{width:32px;height:32px;--lb:#fff;--lf:var(--crimson)}
+.staffbar b{letter-spacing:.08em;font-size:14px}
+.staffbar nav{display:flex;gap:4px;margin-left:8px}
+.staffbar nav a,.sbtn{height:36px;padding:0 14px;display:inline-flex;align-items:center;gap:8px;border-radius:4px;font-size:13px;font-weight:600;color:#D9D3C8;border:1px solid transparent}
+.staffbar nav a.active{background:#fff;color:var(--ink)}
+.sbtn{border-color:#4A4642}.sbtn:hover{border-color:#fff;color:#fff}
+.sbtn i{font-style:normal;background:var(--crimson);color:#fff;border-radius:9px;min-width:18px;height:18px;padding:0 5px;font-size:11px;display:inline-flex;align-items:center;justify-content:center}
+.staffbar .sp{margin-left:auto;display:flex;gap:8px}
+body.staff .nav,body.staff .foot,body.staff .mnav{display:none}
+body.staff .staffbar{display:flex}
+body.staff{background:var(--linen)}
+@media(max-width:640px){.staffbar b,.sbtn span{display:none}}
+
+/* POS */
+.pos{display:grid;grid-template-columns:65fr 35fr;height:calc(100vh - 56px);height:calc(100dvh - 56px)}
+.pos-left{display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.pos-top{display:flex;align-items:center;gap:16px;padding:0 14px;background:var(--white);border-bottom:1px solid var(--line);flex:none}
+.pos-top .tabs{flex:1;gap:20px}
+.pos-top .search{width:200px}
+.pos-grid{flex:1;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:8px;padding:12px;align-content:start}
+.pbtn{min-height:86px;background:var(--white);border:1px solid var(--line);border-radius:4px;padding:12px;text-align:left;display:flex;flex-direction:column;justify-content:space-between;gap:8px;transition:border-color .15s var(--ease),background .15s var(--ease)}
+.pbtn:hover{border-color:var(--ink)}.pbtn:active{background:var(--linen)}
+.pbtn b{font-size:14px;font-weight:600;line-height:1.25}
+.pbtn span{font-size:14px;font-weight:700;color:var(--crimson);font-variant-numeric:tabular-nums}
+.pbtn span.ask{color:var(--stone);font-weight:600}
+.tk{background:var(--white);border-left:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden;min-width:0}
+.tk-head{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line);flex:none}
+.tk-head h2{font-family:var(--serif);font-size:22px;font-weight:600}
+.tk-head h2 span{font-family:var(--sans);font-size:13px;color:var(--stone);font-weight:600;margin-left:6px}
+.tk-scroll{flex:1;overflow:auto;padding:14px 16px;display:flex;flex-direction:column;gap:14px}
+.tk-scroll>*{flex:none}
+.tk-lbl{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--stone);margin-bottom:6px;display:block}
+.tk-lines{border-top:1px solid var(--line);border-bottom:1px solid var(--line);min-height:90px}
+.tk-empty{padding:28px 0;text-align:center;color:var(--stone);font-size:14px}
+.tl{display:grid;grid-template-columns:1fr auto auto auto;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.tl:last-child{border-bottom:0}
+.tl b{font-size:14px;font-weight:600}
+.tl .p{font-weight:700;font-size:14px;min-width:58px;text-align:right;font-variant-numeric:tabular-nums}
+.tl .qty button{width:32px;height:32px}
+.tl .del{width:32px;height:32px;display:flex;align-items:center;justify-content:center;color:var(--stone);border:1px solid var(--line);border-radius:4px}
+.tl .del:hover{color:var(--crimson);border-color:var(--crimson)}
+.tl .del .ic{width:15px;height:15px}
+.tl input.lp{width:70px;height:32px;border:1px solid var(--res);border-radius:4px;padding:0 6px;text-align:right;font-size:13px}
+.tk .seg button{height:44px}
+.tk .seg.sm button{height:38px;font-size:13px}
+.tk .inp{height:40px;font-size:14px}
+.cashq{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-bottom:8px}
+.cashq button{height:44px;border:1px solid var(--line);border-radius:4px;font-weight:700;font-size:14px;background:var(--canvas)}
+.cashq button:hover{border-color:var(--ink)}
+.change{display:flex;justify-content:space-between;align-items:center;margin-top:8px;padding:10px 12px;background:var(--linen);border-radius:4px;font-weight:700}
+.change b{font-size:20px;font-variant-numeric:tabular-nums}
+.tk-actions{flex:none;padding:12px 16px;border-top:1px solid var(--line);display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;background:var(--white)}
+.tk-actions .btn{height:50px;padding:0 6px;font-size:14px;white-space:nowrap}
+@media(max-width:1180px){.tk-actions .btn{font-size:12.5px;gap:6px}}
+.tk-actions .pay{grid-column:1/-1;height:56px;font-size:16px;background:var(--ok);border-color:var(--ok)}
+.tk-actions .pay:hover{background:#245833;border-color:#245833}
+@media(max-width:860px){.pos{grid-template-columns:1fr;height:auto}.pos-grid{max-height:52vh}.tk{border-left:0;border-top:1px solid var(--line)}.pos-top{flex-direction:column-reverse;align-items:stretch;gap:0;padding-top:10px}.pos-top .search{width:100%}}
+
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:22px}
+.stat{border:1px solid var(--line);border-radius:4px;padding:14px;background:var(--canvas)}
+.stat small{display:block;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--stone)}
+.stat b{font-family:var(--serif);font-size:26px;font-weight:600;font-variant-numeric:tabular-nums}
+@media(max-width:640px){.stats{grid-template-columns:1fr 1fr}}
+.hist{width:100%;border-collapse:collapse;font-size:13px}
+.hist th{text-align:left;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--stone);padding:8px 6px;border-bottom:1px solid var(--ink)}
+.hist td{padding:10px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
+.hist .r{text-align:right;font-variant-numeric:tabular-nums}
+.pill{font-size:11px;font-weight:700;padding:2px 7px;border-radius:3px;border:1px solid var(--line);white-space:nowrap}
+.pill.paid{color:var(--ok);border-color:var(--ok)}.pill.unpaid{color:var(--res);border-color:var(--res)}
+.mini{height:30px;padding:0 10px;border:1px solid var(--line);border-radius:4px;font-size:12px;font-weight:600}
+.mini:hover{border-color:var(--ink)}
+
+/* Kitchen display */
+.kwrap{background:var(--ink);min-height:calc(100vh - 56px);padding:14px;overflow-x:auto;border-top:1px solid #3A3733}
+.kds{display:grid;grid-template-columns:repeat(4,minmax(260px,1fr));gap:12px;min-width:1080px}
+.kcol-h{display:flex;justify-content:space-between;align-items:center;color:#fff;font-size:13px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;padding:12px 2px;border-top:4px solid var(--res);margin-bottom:10px}
+.kcol[data-s=prep] .kcol-h{border-color:#fff}.kcol[data-s=ready] .kcol-h{border-color:var(--ready)}.kcol[data-s=done] .kcol-h{border-color:var(--ok)}
+.kcol-h i{font-style:normal;background:#fff;color:var(--ink);border-radius:3px;min-width:26px;text-align:center;padding:1px 6px}
+.kt{background:var(--white);border-radius:4px;margin-bottom:10px;overflow:hidden;animation:pageIn .45s var(--ease) both}
+.kt-h{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line)}
+.kt-h b{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+.kt-time{font-size:13px;font-weight:700;padding:3px 8px;border-radius:3px;background:var(--linen);font-variant-numeric:tabular-nums}
+.kt-time.warn{background:var(--res);color:#fff}.kt-time.late{background:var(--occ);color:#fff}
+.kt-tags{display:flex;gap:6px;flex-wrap:wrap;padding:10px 12px 0}
+.kt-tag{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:3px 7px;border-radius:3px;background:var(--ink);color:#fff}
+.kt-tag.src{background:var(--white);color:var(--stone);border:1px solid var(--line)}
+.kt ul{list-style:none;margin:0;padding:10px 12px;display:grid;gap:9px}
+.kt li{display:grid;grid-template-columns:30px 1fr;font-size:15px;font-weight:600;line-height:1.3}
+.kt li span.q{font-weight:700;font-variant-numeric:tabular-nums}
+.kt li em{display:block;font-style:normal;font-size:13px;font-weight:600;color:var(--crimson)}
+.kt li small{display:block;font-size:12px;color:var(--stone);font-style:italic;font-weight:500}
+.kt-f{display:flex;gap:6px;padding:0 12px 12px}
+.kt-f .go{flex:1;height:42px;background:var(--ink);color:#fff;border-radius:4px;font-size:14px;font-weight:700}
+.kt-f .go:hover{background:var(--crimson)}
+.kt-f .back{height:42px;padding:0 12px;border:1px solid var(--line);border-radius:4px;font-size:12px;font-weight:600;color:var(--stone)}
+.kcol[data-s=done] .kt{opacity:.62}
+.k-empty{color:#8B857C;font-size:13px;padding:8px 2px}
+
+/* ---------- 7. Receipt (80mm) + print ---------- */
+.rc{width:302px;margin:0 auto;background:#fff;color:#000;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;line-height:1.45;padding:14px 12px;border:1px solid var(--line)}
+.rc h3{text-align:center;font-size:18px;letter-spacing:.14em;font-weight:700}
+.rc .c{text-align:center}
+.rc hr{border:0;border-top:1px dashed #000;margin:8px 0}
+.rc .r{display:flex;justify-content:space-between;gap:10px}
+.rc .m{padding-left:14px;font-size:11px}
+.rc .t{font-size:15px;font-weight:700}
+@media print{
+  @page{size:80mm auto;margin:3mm}
+  body{background:#fff}
+  body>*:not(#rcModal){display:none!important}
+  #rcModal{position:static;visibility:visible}
+  #rcModal .ov-bg,#rcModal .ov-head,#rcModal .ov-foot{display:none}
+  #rcModal .modal{position:static;transform:none;opacity:1;width:auto;max-height:none}
+  #rcModal .ov-body{padding:0;overflow:visible}
+  .rc{border:0;width:72mm;padding:0}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.rv{opacity:1;transform:none}}
+</style>
+</head>
+<body>
+
+<!-- ============ SVG sprite: logo + thin-stroke icons ============ -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="logo" viewBox="0 0 48 48">
+    <rect width="48" height="48" rx="10" style="fill:var(--lb,#9E1B1B)"/>
+    <g fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="stroke:var(--lf,#fff)">
+      <path d="M9 27h30c0 6-6 10-15 10S9 33 9 27z"/><path d="M18 40h12"/>
+      <path d="M14 27c0-4 3-6.5 6.500-6.500 2 0 3.200 1 4 2.200 1-1.200 2.800-1.800 4.600-1.200 2.300.8 3.400 3 3.400 5.500"/>
+      <path d="M22.500 22 35 8.500M27 22.500 39.500 12"/>
+    </g>
+  </symbol>
+  <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5 8h14l-1 12H6L5 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.500"/><path d="m16 16 4.500 4.500"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l1.500-2h7L17 8h3v11H4V8z"/><circle cx="12" cy="13" r="3.200"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><path d="M6 4h3l1.500 4-2 1.500a11 11 0 0 0 6 6l1.500-2 4 1.500v3a2 2 0 0 1-2 2A15 15 0 0 1 4 6a2 2 0 0 1 2-2z"/></symbol>
+  <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3.500" y="6" width="17" height="12" rx="1"/><path d="m4 7 8 6 8-6"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6.500-5.800-6.500-11a6.500 6.500 0 0 1 13 0c0 5.200-6.500 11-6.500 11z"/><circle cx="12" cy="10" r="2.300"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="11" rx="1"/><path d="M5 16V5h11"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.500 4.500 4.500L19 7.500"/></symbol>
+  <symbol id="i-print" viewBox="0 0 24 24"><path d="M7 9V4h10v5M7 17H4v-7h16v7h-3"/><path d="M7 14h10v6H7z"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.500h4V7M7 7l1 12.500h8L17 7"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V4M4 20h16M8.500 16v-5M13 16V8M17.500 16v-3"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.500 5v14M15.500 5v14"/></symbol>
+  <symbol id="i-ig" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="12" cy="12" r="3.600"/><path d="M16.800 7.200h.01"/></symbol>
+  <symbol id="i-fb" viewBox="0 0 24 24"><path d="M14 8.500V7a1.500 1.500 0 0 1 1.500-1.500H17V3h-2a4 4 0 0 0-4 4v1.500H9V11h2v10h3V11h2.500l.500-2.500H14z"/></symbol>
+  <symbol id="i-tt" viewBox="0 0 24 24"><path d="M14 4v10.500a3.500 3.500 0 1 1-3.500-3.500"/><path d="M14 4c.3 2.500 2 4.200 4.500 4.500"/></symbol>
+</svg>
+
+<div class="prog" aria-hidden="true"></div>
+
+<!-- ============ Public navbar ============ -->
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="#/" aria-label="Shabankyo home">
+      <svg><use href="#logo"/></svg>
+      <span><b>SHABANKYO</b><small>A TASTE OF JAPAN, THAILAND AND CHINA</small></span>
+    </a>
+    <nav class="nav-links" aria-label="Main">
+      <a href="#/" data-nav="/" data-i18n="nav_home"></a>
+      <a href="#/menu" data-nav="/menu" data-i18n="nav_menu"></a>
+      <a href="#/offers" data-nav="/offers" data-i18n="nav_offers"></a>
+      <a href="#/reservations" data-nav="/reservations" data-i18n="nav_res"></a>
+      <a href="#/story" data-nav="/story" data-i18n="nav_story"></a>
+      <a href="#/contact" data-nav="/contact" data-i18n="nav_contact"></a>
+    </nav>
+    <div class="nav-right">
+      <div class="lang" role="group" aria-label="Language">
+        <button data-act="lang" data-lang="en">EN</button><button data-act="lang" data-lang="ja">日本語</button><button data-act="lang" data-lang="zh">中文</button><button data-act="lang" data-lang="th">ไทย</button>
+      </div>
+      <a class="staff-link" href="#/pos" data-i18n="staff"></a>
+      <button class="icon-btn" data-act="openBasket" aria-label="Basket"><svg class="ic"><use href="#i-bag"/></svg><span class="bcount" hidden>0</span></button>
+      <button class="icon-btn burger" data-act="toggleNav" aria-label="Menu"><svg class="ic"><use href="#i-menu"/></svg></button>
+    </div>
+  </div>
+</header>
+<div class="mnav" id="mnav">
+  <a class="m" href="#/" data-i18n="nav_home"></a>
+  <a class="m" href="#/menu" data-i18n="nav_menu"></a>
+  <a class="m" href="#/offers" data-i18n="nav_offers"></a>
+  <a class="m" href="#/reservations" data-i18n="nav_res"></a>
+  <a class="m" href="#/story" data-i18n="nav_story"></a>
+  <a class="m" href="#/contact" data-i18n="nav_contact"></a>
+  <div class="lang" role="group" aria-label="Language">
+    <button data-act="lang" data-lang="en">EN</button><button data-act="lang" data-lang="ja">日本語</button><button data-act="lang" data-lang="zh">中文</button><button data-act="lang" data-lang="th">ไทย</button>
+  </div>
+  <a class="staff-link" href="#/pos" data-i18n="staff"></a>
+</div>
+
+<!-- ============ Staff bar (POS + Kitchen) ============ -->
+<header class="staffbar">
+  <svg class="logo"><use href="#logo"/></svg><b>SHABANKYO STAFF</b>
+  <nav><a href="#/pos" data-nav="/pos">Till</a><a href="#/kitchen" data-nav="/kitchen">Kitchen</a></nav>
+  <div class="sp">
+    <button class="sbtn" data-act="openHeld"><svg class="ic"><use href="#i-pause"/></svg><span>Held</span><i id="heldCount">0</i></button>
+    <button class="sbtn" data-act="openSales"><svg class="ic"><use href="#i-chart"/></svg><span>Daily sales</span></button>
+    <a class="sbtn" href="#/"><span>Exit to site</span><svg class="ic"><use href="#i-arrow"/></svg></a>
+  </div>
+</header>
+
+<main id="app">
+
+<!-- ============ #/ HOME ============ -->
+<section class="page" data-route="/">
+  <div class="hero">
+    <div class="ph fill" data-ph="hero" data-label="Hero photograph · 2400 × 1350"></div>
+    <div class="hero-scrim"></div>
+    <div class="wrap">
+      <span class="eyebrow" data-i18n="hero_eyebrow"></span>
+      <h1 data-i18n="hero_title"></h1>
+      <p data-i18n="hero_sub"></p>
+      <div class="hero-cta">
+        <a class="btn" href="#/menu" data-i18n="cta_order"></a>
+        <a class="btn light" href="#/reservations" data-i18n="cta_book"></a>
+      </div>
+    </div>
+  </div>
+  <div class="cities">
+    <div class="city rv"><i>01</i><h3 data-i18n="city_sh"></h3><p data-i18n="city_sh_t"></p></div>
+    <div class="city rv"><i>02</i><h3 data-i18n="city_bk"></h3><p data-i18n="city_bk_t"></p></div>
+    <div class="city rv"><i>03</i><h3 data-i18n="city_tk"></h3><p data-i18n="city_tk_t"></p></div>
+  </div>
+
+  <div class="marquee" aria-hidden="true"></div>
+
+  <div class="sec"><div class="wrap">
+    <div class="sec-head">
+      <div><span class="eyebrow" data-i18n="specials_sub"></span><h2 class="h2" data-i18n="h_specials"></h2></div>
+      <a class="link" href="#/menu"><span data-i18n="view_menu"></span><svg class="ic"><use href="#i-arrow"/></svg></a>
+    </div>
+    <div class="cards3" id="homeSpecials"></div>
+  </div></div>
+
+  <div class="sec alt"><div class="wrap">
+    <div class="sec-head">
+      <div><span class="eyebrow" data-i18n="offers_sub"></span><h2 class="h2" data-i18n="h_offers"></h2></div>
+      <a class="link" href="#/offers"><span data-i18n="see_offers"></span><svg class="ic"><use href="#i-arrow"/></svg></a>
+    </div>
+    <div class="cards3" id="homeOffers"></div>
+  </div></div>
+
+  <div class="sec story-home"><div class="wrap">
+    <div class="split">
+      <div class="story-art">
+        <div data-par="0.06"><div class="ph tall hov rv" data-ph="story-home" data-label="Kitchen photograph"></div></div>
+        <div class="a2" data-par="-0.14"><div class="ph sq hov rv" data-ph="story-home2" data-label="Dish photograph"></div></div>
+      </div>
+      <div>
+        <span class="eyebrow rv" data-i18n="h_story"></span>
+        <h2 class="h2" data-i18n="story_title"></h2>
+        <p class="lead rv" data-i18n="story_p1"></p>
+        <div class="more" id="storyMore"><div><p class="lead" data-i18n="story_p2"></p><p class="lead" data-i18n="story_p3"></p></div></div>
+        <div class="story-cta rv">
+          <button class="btn ghost" data-act="storyMore" aria-expanded="false" aria-controls="storyMore"><span class="lbl-more" data-i18n="read_more"></span><span class="lbl-less" data-i18n="read_less"></span><svg class="ic"><use href="#i-plus"/></svg></button>
+          <a class="link" href="#/story"><span data-i18n="full_story"></span><svg class="ic"><use href="#i-arrow"/></svg></a>
+        </div>
+      </div>
+    </div>
+    <div class="statrow">
+      <div class="rv"><b class="num" data-count="3">0</b><span data-i18n="stat_cities"></span></div>
+      <div class="rv"><b class="num" id="statDishes" data-count="0">0</b><span data-i18n="stat_dishes"></span></div>
+      <div class="rv"><b class="num" data-count="12">0</b><span data-i18n="stat_tables"></span></div>
+    </div>
+  </div></div>
+
+  <div class="callout"><div class="wrap">
+    <div>
+      <h2 class="h2" data-i18n="h_book"></h2>
+      <p data-i18n="book_sub"></p>
+      <span class="avail" id="homeAvail"></span>
+    </div>
+    <a class="btn light" href="#/reservations" data-i18n="cta_book"></a>
+  </div></div>
+</section>
+
+<!-- ============ #/menu ============ -->
+<section class="page" data-route="/menu">
+  <div class="phead"><div class="wrap">
+    <span class="eyebrow" data-i18n="f_tag"></span>
+    <h1 data-i18n="h_menu"></h1>
+    <p class="lead" data-i18n="menu_sub"></p>
+  </div></div>
+  <div class="mbar"><div class="wrap">
+    <div class="tabs" id="catBar"></div>
+    <label class="search"><svg class="ic"><use href="#i-search"/></svg><input id="menuSearch" type="search" data-in="menuSearch" data-i18n-ph="search_ph" aria-label="Search dishes"></label>
+  </div></div>
+  <div class="wrap" id="menuList" style="padding-bottom:96px"></div>
+</section>
+
+<!-- ============ #/offers ============ -->
+<section class="page" data-route="/offers">
+  <div class="phead"><div class="wrap">
+    <span class="eyebrow" data-i18n="offers_sub"></span>
+    <h1 data-i18n="h_offers"></h1>
+  </div></div>
+  <div class="mbar"><div class="wrap"><div class="tabs" id="offerTabs"></div></div></div>
+  <div class="sec" style="padding-top:40px"><div class="wrap"><div class="cards3" id="offerList"></div></div></div>
+</section>
+
+<!-- ============ #/reservations ============ -->
+<section class="page" data-route="/reservations">
+  <div class="phead"><div class="wrap">
+    <span class="eyebrow" data-i18n="cta_book"></span>
+    <h1 data-i18n="h_res"></h1>
+    <p class="lead" data-i18n="res_sub"></p>
+  </div></div>
+  <div class="sec" style="padding-top:40px"><div class="wrap res-grid">
+    <div style="display:grid;gap:24px">
+      <div class="panel">
+        <h2 class="h3" data-i18n="floor"></h2>
+        <div class="legend">
+          <span><i class="dot"></i><span data-i18n="st_available"></span></span>
+          <span><i class="dot reserved"></i><span data-i18n="st_reserved"></span></span>
+          <span><i class="dot occupied"></i><span data-i18n="st_occupied"></span></span>
+          <span><i class="dot selected"></i><span data-i18n="st_selected"></span></span>
+        </div>
+        <div id="floor"></div>
+      </div>
+      <div class="panel">
+        <h2 class="h3"><span data-i18n="upcoming"></span> <span id="bookedFor" style="color:var(--stone);font-family:var(--sans);font-size:14px;font-weight:600"></span></h2>
+        <ul class="booked" id="bookedList"></ul>
+      </div>
+    </div>
+    <form class="panel form" id="resForm" novalidate>
+      <h2 class="h3" data-i18n="cta_book"></h2>
+      <div class="grid2">
+        <label class="field"><span data-i18n="date"></span><input type="date" id="rDate" data-in="res"></label>
+        <label class="field"><span data-i18n="time"></span><select id="rTime" data-in="res"></select></label>
+      </div>
+      <label class="field"><span data-i18n="party"></span><select id="rParty" data-in="res"></select></label>
+      <div class="selrow"><span data-i18n="selected_table"></span><b id="rSel">—</b></div>
+      <label class="field"><span data-i18n="name"></span><input id="rName" autocomplete="name"></label>
+      <div class="grid2">
+        <label class="field"><span data-i18n="phone"></span><input id="rPhone" type="tel" autocomplete="tel"></label>
+        <label class="field"><span data-i18n="email"></span><input id="rEmail" type="email" autocomplete="email"></label>
+      </div>
+      <label class="field"><span data-i18n="notes_res"></span><textarea id="rNotes"></textarea></label>
+      <p class="err" id="rErr" hidden></p>
+      <button class="btn block" type="submit" data-i18n="confirm_booking"></button>
+    </form>
+  </div></div>
+</section>
+
+<!-- ============ #/story ============ -->
+<section class="page" data-route="/story">
+  <div class="phead"><div class="wrap">
+    <span class="eyebrow" data-i18n="h_story"></span>
+    <h1 data-i18n="story_title"></h1>
+  </div></div>
+  <div class="sec"><div class="wrap">
+    <div class="story-body rv">
+      <p data-i18n="story_p1"></p><p data-i18n="story_p2"></p><p data-i18n="story_p3"></p>
+    </div>
+  </div></div>
+  <div class="sec alt"><div class="wrap">
+    <h2 class="h2" style="margin-bottom:36px" data-i18n="h_cities"></h2>
+    <div>
+      <div class="cityrow rv"><div class="ph hov" data-ph="city-shanghai" data-label="Shanghai · wok station"></div><div><i>01</i><h3 data-i18n="city_sh"></h3><p class="tagl" data-i18n="city_sh_t"></p><p data-i18n="sh_long"></p></div></div>
+      <div class="cityrow rv"><div class="ph hov" data-ph="city-bangkok" data-label="Bangkok · curry and herbs"></div><div><i>02</i><h3 data-i18n="city_bk"></h3><p class="tagl" data-i18n="city_bk_t"></p><p data-i18n="bk_long"></p></div></div>
+      <div class="cityrow rv"><div class="ph hov" data-ph="city-tokyo" data-label="Tokyo · broth and noodles"></div><div><i>03</i><h3 data-i18n="city_tk"></h3><p class="tagl" data-i18n="city_tk_t"></p><p data-i18n="tk_long"></p></div></div>
+    </div>
+  </div></div>
+  <div class="sec"><div class="wrap">
+    <span class="eyebrow" data-i18n="phil_eyebrow"></span>
+    <h2 class="h2" style="margin:10px 0 14px" data-i18n="h_phil"></h2>
+    <p class="lead" data-i18n="phil_p"></p>
+    <div class="principles rv">
+      <div><h3 class="h3" data-i18n="pr1_t"></h3><p data-i18n="pr1_p"></p></div>
+      <div><h3 class="h3" data-i18n="pr2_t"></h3><p data-i18n="pr2_p"></p></div>
+      <div><h3 class="h3" data-i18n="pr3_t"></h3><p data-i18n="pr3_p"></p></div>
+    </div>
+  </div></div>
+  <div class="sec alt"><div class="wrap">
+    <h2 class="h2" style="margin-bottom:28px" data-i18n="h_gallery"></h2>
+    <div class="gallery">
+      <div class="ph hov rv" data-ph="g1" data-label="Gallery 01"></div><div class="ph hov rv" data-ph="g2" data-label="Gallery 02"></div>
+      <div class="ph hov rv" data-ph="g3" data-label="Gallery 03"></div><div class="ph hov rv" data-ph="g4" data-label="Gallery 04"></div>
+      <div class="ph hov rv" data-ph="g5" data-label="Gallery 05"></div><div class="ph hov rv" data-ph="g6" data-label="Gallery 06"></div>
+    </div>
+  </div></div>
+</section>
+
+<!-- ============ #/contact ============ -->
+<section class="page" data-route="/contact">
+  <div class="phead"><div class="wrap">
+    <span class="eyebrow" data-i18n="nav_contact"></span>
+    <h1 data-i18n="h_contact"></h1>
+  </div></div>
+  <div class="sec" style="padding-top:40px"><div class="wrap contact-grid">
+    <div>
+      <div class="info">
+        <!-- PLACEHOLDER contact details: replace before launch -->
+        <div><svg class="ic"><use href="#i-pin"/></svg><div><small data-i18n="addr"></small>[Street address]<br>[Town / City], [Postcode]<br>United Kingdom</div></div>
+        <div><svg class="ic"><use href="#i-phone"/></svg><div><small data-i18n="call"></small><a href="tel:+441632960123">01632 960 123</a></div></div>
+        <div><svg class="ic"><use href="#i-mail"/></svg><div><small data-i18n="email"></small><a href="mailto:hello@yourdomain.co.uk">hello@yourdomain.co.uk</a></div></div>
+      </div>
+      <h2 class="h3" style="margin:32px 0 10px" data-i18n="f_hours"></h2>
+      <table class="hours"></table>
+      <div class="map" aria-label="Map placeholder">
+        <svg class="grid" viewBox="0 0 400 250" preserveAspectRatio="xMidYMid slice" fill="none" stroke="#DDD6C9" stroke-width="1.500">
+          <path d="M-10 70h420M-10 150h420M-10 215h420M70-10v270M165-10v270M250-10v270M335-10v270"/>
+          <path d="M-10 20 420 240" stroke="#FFFFFF" stroke-width="10"/><path d="M-10 20 420 240"/>
+        </svg>
+        <div class="pinlbl"><svg class="ic"><use href="#i-pin"/></svg>SHABANKYO</div>
+      </div>
+    </div>
+    <form class="panel form" id="enqForm" novalidate>
+      <h2 class="h3" data-i18n="h_enquiry"></h2>
+      <div class="grid2">
+        <label class="field"><span data-i18n="name"></span><input id="cName" autocomplete="name"></label>
+        <label class="field"><span data-i18n="email"></span><input id="cEmail" type="email" autocomplete="email"></label>
+      </div>
+      <label class="field"><span data-i18n="subject"></span><input id="cSubject"></label>
+      <label class="field"><span data-i18n="message"></span><textarea id="cMsg" style="min-height:150px"></textarea></label>
+      <p class="err" id="cErr" hidden></p><p class="okmsg" id="cOk" hidden></p>
+      <button class="btn block" type="submit" data-i18n="send"></button>
+    </form>
+  </div></div>
+</section>
+
+<!-- ============ #/pos — STAFF TILL ============ -->
+<section class="page" data-route="/pos">
+  <div class="pos">
+    <div class="pos-left">
+      <div class="pos-top">
+        <div class="tabs" id="posTabs"></div>
+        <label class="search"><svg class="ic"><use href="#i-search"/></svg><input id="posSearch" type="search" data-in="posSearch" placeholder="Search" aria-label="Search dishes"></label>
+      </div>
+      <div class="pos-grid" id="posGrid"></div>
+    </div>
+    <aside class="tk">
+      <div class="tk-head"><h2>Ticket<span id="tkNo"></span></h2><button class="mini" data-act="tkClear">Clear</button></div>
+      <div class="tk-scroll">
+        <div class="seg" id="tkType">
+          <button data-act="tkSet" data-k="type" data-v="dine">Dine-In</button><button data-act="tkSet" data-k="type" data-v="takeaway">Takeaway</button><button data-act="tkSet" data-k="type" data-v="delivery">Delivery</button>
+        </div>
+        <div id="tkTableWrap"><span class="tk-lbl">Table</span><select class="inp" id="tkTable" data-in="tkTable"></select></div>
+        <div class="tk-lines" id="tkLines"></div>
+        <div>
+          <span class="tk-lbl">Discount</span>
+          <div class="seg sm" id="tkPct">
+            <button data-act="tkSet" data-k="pct" data-v="0">None</button><button data-act="tkSet" data-k="pct" data-v="5">5%</button><button data-act="tkSet" data-k="pct" data-v="10">10%</button><button data-act="tkSet" data-k="pct" data-v="20">20%</button>
+          </div>
+          <div class="inline" style="margin-top:8px">
+            <input class="inp" id="tkPromo" placeholder="Promo code" autocapitalize="characters">
+            <button class="btn dark sm" data-act="tkPromo" style="height:40px">Apply</button>
+            <input class="inp" id="tkAmt" type="number" min="0" step="0.50" inputmode="decimal" placeholder="£ off" data-in="tkAmt" style="flex:0 0 84px">
+          </div>
+        </div>
+        <div>
+          <span class="tk-lbl">Service charge / tip</span>
+          <div class="seg sm" id="tkSvc">
+            <button data-act="tkSet" data-k="svc" data-v="0">0%</button><button data-act="tkSet" data-k="svc" data-v="10">10%</button><button data-act="tkSet" data-k="svc" data-v="12.5">12.5%</button>
+          </div>
+        </div>
+        <div class="sum" id="tkTotals"></div>
+        <div>
+          <span class="tk-lbl">Payment</span>
+          <div class="seg" id="tkPay">
+            <button data-act="tkSet" data-k="pay" data-v="cash">Cash</button><button data-act="tkSet" data-k="pay" data-v="card">Card</button><button data-act="tkSet" data-k="pay" data-v="split">Split bill</button>
+          </div>
+          <div id="payCash" style="margin-top:10px">
+            <div class="cashq">
+              <button data-act="tkCash" data-v="10">£10</button><button data-act="tkCash" data-v="20">£20</button><button data-act="tkCash" data-v="50">£50</button><button data-act="tkCash" data-v="exact">Exact</button><button data-act="tkCash" data-v="clear">Clear</button>
+            </div>
+            <input class="inp" id="tkTender" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Cash tendered £" data-in="tkTender">
+            <div class="change"><span>Change due</span><b id="tkChange">£0.00</b></div>
+          </div>
+          <p id="payCard" style="margin-top:10px;font-size:14px;color:var(--stone)">Take payment on the card terminal, then complete the sale here.</p>
+          <div id="paySplit" style="margin-top:10px">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <span style="font-size:14px;font-weight:600">Guests</span>
+              <span class="qty"><button data-act="tkGuests" data-v="-1" aria-label="Fewer"><svg class="ic"><use href="#i-minus"/></svg></button><span id="tkGuests">2</span><button data-act="tkGuests" data-v="1" aria-label="More"><svg class="ic"><use href="#i-plus"/></svg></button></span>
+            </div>
+            <div class="change"><span>Each guest pays</span><b id="tkPer">£0.00</b></div>
+          </div>
+        </div>
+      </div>
+      <div class="tk-actions">
+        <button class="btn" data-act="tkSend">Send to Kitchen</button>
+        <button class="btn ghost" data-act="tkHold">Hold Order</button>
+        <button class="btn ghost" data-act="tkPrint"><svg class="ic"><use href="#i-print"/></svg>Receipt</button>
+        <button class="btn pay" data-act="tkPayNow" id="tkPayBtn">Complete payment</button>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<!-- ============ #/kitchen — KDS ============ -->
+<section class="page" data-route="/kitchen">
+  <div class="kwrap"><div class="kds" id="kds"></div></div>
+</section>
+
+</main>
+
+<!-- ============ Footer ============ -->
+<footer class="foot">
+  <div class="wrap">
+    <div class="foot-grid">
+      <div>
+        <a class="brand" href="#/"><svg><use href="#logo"/></svg><span><b>SHABANKYO</b><small>A TASTE OF JAPAN, THAILAND AND CHINA</small></span></a>
+        <p style="margin-top:18px;max-width:30ch" data-i18n="hero_sub"></p>
+      </div>
+      <div>
+        <h4 data-i18n="f_visit"></h4>
+        <!-- PLACEHOLDER address / phone / email -->
+        <ul><li>[Street address]</li><li>[Town / City], [Postcode]</li><li><a href="tel:+441632960123">01632 960 123</a></li><li><a href="mailto:hello@yourdomain.co.uk">hello@yourdomain.co.uk</a></li></ul>
+      </div>
+      <div><h4 data-i18n="f_hours"></h4><table class="hours"></table></div>
+      <div>
+        <h4 data-i18n="f_follow"></h4>
+        <div class="social">
+          <a href="#/" aria-label="Instagram"><svg class="ic"><use href="#i-ig"/></svg></a>
+          <a href="#/" aria-label="Facebook"><svg class="ic"><use href="#i-fb"/></svg></a>
+          <a href="#/" aria-label="TikTok"><svg class="ic"><use href="#i-tt"/></svg></a>
+        </div>
+        <p style="margin-top:22px"><a class="staff-link" href="#/pos" style="color:#8B857C;border-color:#4A4642" data-i18n="staff"></a></p>
+      </div>
+    </div>
+    <div class="foot-base"><span>© <span id="yr"></span> SHABANKYO</span><span>SHABANKYO / <span data-i18n="f_tag"></span></span></div>
+  </div>
+</footer>
+
+<!-- ============ Overlays ============ -->
+<div class="ov" id="basket"><div class="ov-bg" data-act="close"></div>
+  <aside class="drawer" role="dialog" aria-modal="true" aria-label="Basket">
+    <div class="ov-head"><h2 data-i18n="h_basket"></h2><button class="xbtn" data-act="close" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
+    <div class="ov-body" id="bkBody"></div>
+    <div class="ov-foot" id="bkFoot"></div>
+  </aside>
+</div>
+
+<div class="ov" id="dishModal"><div class="ov-bg" data-act="close"></div>
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="ov-head"><h2 id="dmTitle"></h2><button class="xbtn" data-act="close" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
+    <div class="ov-body" id="dmBody"></div>
+    <div class="ov-foot dm-foot" id="dmFoot"></div>
+  </div>
+</div>
+
+<div class="ov" id="passModal"><div class="ov-bg" data-act="close"></div>
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="ov-head"><h2 data-i18n="booking_confirmed"></h2><button class="xbtn" data-act="close" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
+    <div class="ov-body" id="passBody"></div>
+  </div>
+</div>
+
+<div class="ov" id="salesModal"><div class="ov-bg" data-act="close"></div>
+  <div class="modal wide" role="dialog" aria-modal="true">
+    <div class="ov-head"><h2>Daily sales summary</h2><button class="xbtn" data-act="close" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
+    <div class="ov-body" id="salesBody"></div>
+  </div>
+</div>
+
+<div class="ov" id="heldModal"><div class="ov-bg" data-act="close"></div>
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="ov-head"><h2>Held orders</h2><button class="xbtn" data-act="close" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
+    <div class="ov-body" id="heldBody"></div>
+  </div>
+</div>
+
+<div class="ov" id="rcModal"><div class="ov-bg" data-act="close"></div>
+  <div class="modal" role="dialog" aria-modal="true" style="width:min(380px,calc(100% - 32px))">
+    <div class="ov-head"><h2>Receipt</h2><button class="xbtn" data-act="close" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
+    <div class="ov-body" id="rcBody" style="background:var(--linen)"></div>
+    <div class="ov-foot"><button class="btn dark block" data-act="print"><svg class="ic"><use href="#i-print"/></svg>Print receipt</button></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status"></div>
+<noscript><p style="padding:24px">Shabankyo needs JavaScript switched on to show the menu and take bookings.</p></noscript>
+<script>
+/* =====================================================================
+   SHABANKYO — application script
+   A. Config & menu data      B. Translations      C. Helpers & storage
+   D. Router                  E. Public pages      F. Basket & dish modal
+   G. Reservations            H. POS / till        I. Kitchen display
+   J. Receipt                 K. Events & boot
+   ===================================================================== */
+
+/* ---------- A. Config & menu data ---------- */
+
+// Real photography: map a dish id or frame key to an image URL and the
+// placeholder frame is replaced automatically, e.g. {'pad-thai':'img/pad-thai.jpg', hero:'img/hero.jpg'}
+const PHOTOS = {};
+
+const PROMOS = { SHABANKYO10: 10, STUDENT15: 15 };   // code -> % off
+const VAT_RATE = 0.20;                                // prices include VAT
+const BOOKING_MINUTES = 120;                          // a booking holds a table for 2 hours
+
+const CATS = ['wait','starters','shanghai','bangkok','tokyo','specials','noodles','rice','soups','sides','desserts'];
+const CAT_EN = {wait:'While You Wait',starters:'Starters',shanghai:'From Shanghai',bangkok:'From Bangkok',tokyo:'From Tokyo',specials:'Shabankyo Specials',noodles:'Noodles',rice:'Fried Rice',soups:'Soups',sides:'Sides & Sharers',desserts:'Desserts'};
+
+const MENU = [];
+const slug = s => s.toLowerCase().replace(/&/g,'and').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+// price null = "Ask us". Flags: protein (chicken/prawn/tofu), base (rice/noodle upgrade), spice (fiery chilli)
+const add = (cat, name, price, o = {}) => MENU.push({ id: slug(name), cat, name, price, ...o });
+const P = { protein: true }, B = { base: true }, PB = { protein: true, base: true };
+
+add('wait','Prawn Crackers',3.99);
+add('starters','Salt & Pepper Squid',5.99);
+add('starters','Chicken Wings',5.99,{spice:true});
+add('starters','Chicken Momo',5.99);
+add('starters','Vegetable Momo',4.99);
+add('starters','Chicken Satay',5.50);
+add('starters','Papaya Salad',5.99);
+add('starters','Chicken Goodie Parcel',5.50);
+add('starters','Golden Dynamite Chicken',4.99);
+add('starters','Crispy Prawn Bites',5.99);
+add('starters','Bang Bang Cauliflower',4.99);
+add('starters','Vegetable Spring Roll',4.99);
+add('starters','Edamame Beans',4.99);
+add('shanghai','Honey Garlic',9.99,PB);
+add('shanghai','Chilli Chicken',9.99,B);
+add('shanghai','Crispy Chilli Tofu',8.99,B);
+add('shanghai','Sweet & Sour',9.99,PB);
+add('shanghai','Manchurian',9.99,PB);
+add('shanghai','Schezwan',9.99,PB);
+add('bangkok','Thai Red Curry',9.99,{...B,sub:'curries'});
+add('bangkok','Thai Green Curry',9.99,{...B,sub:'curries'});
+add('bangkok','Massaman Curry',9.99,{...B,sub:'curries'});
+add('bangkok','Thai Forest Curry',9.99,{...B,sub:'curries'});
+add('bangkok','Thai Kra Pao',9.99,{...PB,sub:'stir'});
+add('bangkok','Cashew Stir Fry',9.99,{...PB,sub:'stir'});
+add('bangkok','Crispy Coated Glazed Chicken',9.99,{...B,sub:'stir'});
+add('bangkok','Crispy Seafood Stir-Fry',12.99,{...B,sub:'stir'});
+add('tokyo','Donburi',9.99);
+add('tokyo','Katsu',9.99);
+add('tokyo','Teriyaki',9.99);
+add('tokyo','Tori Yasai Itame',9.99);
+add('specials','Three Flavour Fish',13.99);
+add('specials','Tamarind Duck Confit',14.99);
+add('specials','Lamb Shanks',18.99);
+add('noodles','Pad Thai',9.99);
+add('noodles','Pad See Ew',9.99);
+add('noodles','Yakisoba',9.99);
+add('noodles','Chicken & Mushroom Yaki Udon',9.99);
+add('noodles','Chow Mein',9.99);
+add('rice','Thai Fried Rice',8.99,P);
+add('rice','Japanese Fried Rice',8.99,P);
+add('rice','Chinese Fried Rice',8.99,P);
+add('soups','Tom Yum Soup',9.99);
+add('soups','Chicken Miso Ramen',9.99);
+['Rice','Egg Fried Rice','Chips','Salt & Pepper Chips','Salt & Pepper Spiced Bag','Curry Sauce','Sweet & Sour Sauce'].forEach(n => add('sides', n, null));
+add('desserts','Cheesecake',4.99);
+['Mochi Balls','Chocolate Cake','Matilda Cake','Ice Cream'].forEach(n => add('desserts', n, null));
+const BY_ID = Object.fromEntries(MENU.map(m => [m.id, m]));
+
+// Tables 1–12
+const TABLES = [
+  {id:1,seats:2,zone:'window'},{id:2,seats:2,zone:'window'},
+  {id:3,seats:2,zone:'main'},{id:4,seats:2,zone:'main'},{id:5,seats:4,zone:'main'},{id:6,seats:4,zone:'main'},{id:7,seats:4,zone:'main'},{id:8,seats:4,zone:'main'},
+  {id:9,seats:6,zone:'booth'},{id:10,seats:6,zone:'booth'},
+  {id:11,seats:4,zone:'patio'},{id:12,seats:4,zone:'patio'}
+];
+const ZONES = ['window','main','booth','patio'];
+
+// PLACEHOLDER opening hours, indexed by JS weekday (0 = Sunday)
+const HOURS = [['12:00','21:30'],['12:00','22:00'],['12:00','22:00'],['12:00','22:00'],['12:00','22:00'],['12:00','23:00'],['12:00','23:00']];
+const SLOTS = []; for (let m = 12*60; m <= 21*60+30; m += 30) SLOTS.push(String(Math.floor(m/60)).padStart(2,'0') + ':' + String(m%60).padStart(2,'0'));
+
+/* ---------- B. Translations ---------- */
+const I18N = {
+en:{
+  read_more:'Read more',read_less:'Show less',full_story:'The full story',stat_cities:'Cities on one menu',stat_dishes:'Dishes to choose from',stat_tables:'Tables on the floor',
+  nav_home:'Home',nav_menu:'Menu',nav_offers:'Offers',nav_res:'Reservations',nav_story:'Our Story',nav_contact:'Contact',staff:'Staff Portal',
+  hero_eyebrow:'Shanghai · Bangkok · Tokyo',hero_title:'Three cities. One table.',hero_sub:'A taste of Japan, Thailand and China. Freshly prepared, and yours to eat your way.',
+  cta_order:'Order Now',cta_book:'Book a Table',
+  city_sh:'Shanghai',city_bk:'Bangkok',city_tk:'Tokyo',
+  city_sh_t:'Savoury depth and the smoky heat of the wok.',city_bk_t:'Sweet, sour, salty and spicy, held in balance.',city_tk_t:'Rich broths and comforting rice and noodle bowls.',
+  h_specials:'Shabankyo Specials',specials_sub:'From the pass',view_menu:'View full menu',
+  h_offers:'Offers & Events',offers_sub:'What\'s on',see_offers:'See all offers',
+  h_story:'Our Story',story_title:'Shanghai, Bangkok, Tokyo.',read_story:'Read our story',
+  story_p1:'Shabankyo takes its name from Shanghai, Bangkok and Tokyo, three cities that inspire the way we cook. Each has its own food culture, from the savoury depth of Shanghai cooking and the balance of sweet, sour, salty and spicy flavours in Bangkok to the rich broths and comforting rice & noodles dishes of Tokyo. We wanted to bring those different flavours together on one menu and give you the freedom to eat your way.',
+  story_p2:'Our menu celebrates Chinese, Thai and Japanese cooking. You might come in craving the smoky heat of a Chinese wok dish, the fragrance of a Thai curry or the comfort of a Japanese noodle bowl. You can stick with the flavours you love, try a dish from a city you’ve always wanted to visit, or order a few plates from all three to share.',
+  story_p3:'That’s what we love about a meal at Shabankyo. Everyone can find something they’re in the mood for, and the dish someone else orders might become your new favourite.',
+  h_book:'Book a table',book_sub:'See which tables are free and reserve in under a minute.',tables_free:'{n} of 12 tables free tonight at {t}',
+  f_visit:'Visit',f_hours:'Opening hours',f_follow:'Follow',f_tag:'Freshly prepared food',
+  h_menu:'Menu',menu_sub:'Order for the table, for collection or for delivery.',search_ph:'Search dishes',
+  cat_all:'All',cat_wait:'While You Wait',cat_starters:'Starters',cat_shanghai:'From Shanghai',cat_bangkok:'From Bangkok',cat_tokyo:'From Tokyo',cat_specials:'Shabankyo Specials',cat_noodles:'Noodles',cat_rice:'Fried Rice',cat_soups:'Soups',cat_sides:'Sides & Sharers',cat_desserts:'Desserts',
+  note_base:'Steamed rice included. Egg fried rice or noodles +£1.',note_protein:'Choose chicken, prawn or tofu.',note_ask:'Ask us for today\'s price.',
+  sub_curries:'Thai Curries',sub_stir:'Thai Stir-Fries',ask:'Ask us',hint_protein:'Chicken, prawn or tofu',hint_spice:'Fiery chilli option available',no_results:'No dishes match your search.',photo:'Photo',
+  opt_protein:'Protein',opt_base:'Base',opt_spice:'Spice',opt_notes:'Kitchen notes',notes_ph:'Allergies, no coriander, sauce on the side…',
+  chicken:'Chicken',prawn:'Prawn',tofu:'Tofu',steamed:'Steamed rice',included:'Included',efr:'Egg fried rice',noodles:'Noodles',regular:'Regular',fiery:'Fiery chilli',
+  add_basket:'Add to basket',ask_note:'Our team will confirm the price for this item when you order.',
+  h_basket:'Your order',dinein:'Dine-In',collection:'Collection',delivery:'Delivery',table:'Table',table_any:'Tell staff on arrival',
+  name:'Name',phone:'Phone',email:'Email',address:'Delivery address',promo:'Promo code',apply:'Apply',
+  subtotal:'Subtotal',discount:'Discount',total:'Total',vat_note:'Prices include VAT at 20%',vat_incl:'VAT included',
+  checkout:'Place order',empty:'Your basket is empty.',browse:'Browse the menu',pay_note:'Pay at the restaurant or on delivery.',
+  order_sent:'Order sent to the kitchen',order_no:'Order number',close:'Close',remove:'Remove',
+  promo_ok:'Code applied',promo_bad:'Code not recognised',added:'Added to basket',need_details:'Please add your name and contact details.',
+  tab_all:'All',tab_food:'Food Offers',tab_events:'Events',tab_promos:'Promos',copy:'Copy code',copied:'Copied',book_event:'Book for This Event',
+  h_res:'Reservations',res_sub:'Pick a table on the floor plan, then tell us who\'s coming.',floor:'Floor plan',
+  st_available:'Available',st_reserved:'Booked / Reserved',st_occupied:'Occupied',st_selected:'Selected',seats:'seats',
+  z_window:'Window',z_main:'Main floor',z_booth:'Booths',z_patio:'Patio',
+  date:'Date',time:'Time',party:'Party size',guests:'guests',notes_res:'Dietary / occasion notes',confirm_booking:'Confirm booking',
+  upcoming:'Upcoming Booked Tables',none_booked:'No tables booked for this date yet.',selected_table:'Selected table',this_time:'This slot',
+  booking_confirmed:'Booking confirmed',ref:'Reference',pass_note:'Show this pass when you arrive.',
+  err_table:'Select an available table on the floor plan.',err_required:'Please add your name, phone and a valid email.',err_small:'That table seats fewer than your party.',err_taken:'That table has just been taken for this time.',
+  h_cities:'Three cities, three ways of cooking',
+  sh_long:'Shanghai gives our kitchen its wok. Dishes are tossed fast over a fierce flame so the sauce clings and the edges catch: honey and garlic glazes, sweet and sour, and the deeper heat of Manchurian and Schezwan.',
+  bk_long:'Bangkok is about balance. Curries are built on fragrant pastes and coconut, stir-fries are finished with basil, cashew and chilli, and every plate is tuned between sweet, sour, salty and spicy.',
+  tk_long:'Tokyo brings comfort. Warming broths for ramen, crisp katsu, glossy teriyaki and rice bowls made to be eaten to the last grain.',
+  phil_eyebrow:'Kitchen philosophy',h_phil:'Freshly prepared food',phil_p:'Freshly prepared is a promise, not a slogan. Your dish is cooked when you ask for it, whether you are at the table, collecting or ordering in.',
+  pr1_t:'Cooked to order',pr1_p:'Nothing waits under a lamp. The wok is lit when your ticket lands.',
+  pr2_t:'Made to share',pr2_p:'Order across all three cities and put it in the middle of the table.',
+  pr3_t:'Yours to change',pr3_p:'Chicken, prawn or tofu. Rice or noodles. Mild or fiery. You decide.',
+  h_gallery:'From the kitchen',
+  h_contact:'Visit & Contact',addr:'Address',call:'Call us',h_enquiry:'Send an enquiry',subject:'Subject',message:'Message',send:'Send enquiry',
+  sent_ok:'Thank you. Your enquiry has been received.',err_enq:'Please add your name, a valid email and a message.'
+},
+ja:{
+  read_more:'もっと読む',read_less:'閉じる',full_story:'物語の全文',stat_cities:'ひとつのメニューに集う街',stat_dishes:'選べる料理',stat_tables:'テーブル数',
+  nav_home:'ホーム',nav_menu:'メニュー',nav_offers:'オファー',nav_res:'ご予約',nav_story:'私たちの物語',nav_contact:'アクセス',staff:'スタッフ用',
+  hero_eyebrow:'上海 · バンコク · 東京',hero_title:'三つの街を、ひとつの食卓に。',hero_sub:'日本・タイ・中国の味を、できたてで。お好きなスタイルでお楽しみください。',
+  cta_order:'注文する',cta_book:'席を予約',
+  city_sh:'上海',city_bk:'バンコク',city_tk:'東京',
+  city_sh_t:'奥深い旨みと、中華鍋の香ばしい火力。',city_bk_t:'甘味・酸味・塩味・辛味の絶妙なバランス。',city_tk_t:'コク深いスープと、ほっとするご飯と麺。',
+  h_specials:'シャバンキョー スペシャル',specials_sub:'自慢の一皿',view_menu:'メニューをすべて見る',
+  h_offers:'オファー＆イベント',offers_sub:'開催中',see_offers:'すべてのオファーを見る',
+  h_story:'私たちの物語',story_title:'上海、バンコク、東京。',read_story:'物語を読む',
+  story_p1:'Shabankyo（シャバンキョー）の名は、私たちの料理の原点である三つの街、上海・バンコク・東京に由来します。上海料理の奥深い旨み、甘味・酸味・塩味・辛味が調和するバンコクの味、そして東京のコク深いスープと、ほっとするご飯や麺料理。それぞれに独自の食文化があります。その多彩な味をひとつのメニューに集め、お好きなスタイルで自由に楽しんでいただきたいと考えました。',
+  story_p2:'メニューは中国・タイ・日本の料理を讃えるものです。中華鍋で仕上げる香ばしい辛さ、タイカレーの豊かな香り、日本の麺料理のやさしい味わい。お気に入りの味を選ぶのも、いつか訪れたい街の一皿に挑戦するのも、三つの街の料理をいくつか頼んで分け合うのも自由です。',
+  story_p3:'それこそが、Shabankyoでの食事の魅力です。誰もがその日の気分に合う一皿を見つけられ、誰かが頼んだ料理が、あなたの新しいお気に入りになるかもしれません。',
+  h_book:'テーブルを予約',book_sub:'空席を確認して、1分以内にご予約いただけます。',tables_free:'今夜 {t}：12卓中 {n}卓が空席',
+  f_visit:'店舗情報',f_hours:'営業時間',f_follow:'フォロー',f_tag:'できたての料理',
+  h_menu:'メニュー',menu_sub:'店内、お持ち帰り、デリバリーでご注文いただけます。',search_ph:'料理を検索',
+  cat_all:'すべて',cat_wait:'お待ちの間に',cat_starters:'前菜',cat_shanghai:'上海から',cat_bangkok:'バンコクから',cat_tokyo:'東京から',cat_specials:'スペシャル',cat_noodles:'麺類',cat_rice:'チャーハン',cat_soups:'スープ',cat_sides:'サイド＆シェア',cat_desserts:'デザート',
+  note_base:'白ご飯付き。卵チャーハンまたは麺に変更 +£1。',note_protein:'チキン・エビ・豆腐から選べます。',note_ask:'本日の価格はスタッフにお尋ねください。',
+  sub_curries:'タイカレー',sub_stir:'タイ炒め物',ask:'お尋ねください',hint_protein:'チキン・エビ・豆腐',hint_spice:'激辛チリも選べます',no_results:'該当する料理がありません。',photo:'写真',
+  opt_protein:'具材',opt_base:'ベース',opt_spice:'辛さ',opt_notes:'キッチンへのメモ',notes_ph:'アレルギー、パクチー抜き、ソース別添えなど',
+  chicken:'チキン',prawn:'エビ',tofu:'豆腐',steamed:'白ご飯',included:'込み',efr:'卵チャーハン',noodles:'麺',regular:'普通',fiery:'激辛チリ',
+  add_basket:'カートに追加',ask_note:'この商品の価格はご注文時にスタッフが確認いたします。',
+  h_basket:'ご注文',dinein:'店内',collection:'お持ち帰り',delivery:'デリバリー',table:'テーブル',table_any:'ご来店時にスタッフへ',
+  name:'お名前',phone:'電話番号',email:'メール',address:'お届け先住所',promo:'プロモコード',apply:'適用',
+  subtotal:'小計',discount:'割引',total:'合計',vat_note:'価格にはVAT（20%）が含まれます',vat_incl:'VAT込み',
+  checkout:'注文を確定',empty:'カートは空です。',browse:'メニューを見る',pay_note:'お支払いは店舗またはお届け時に。',
+  order_sent:'ご注文をキッチンに送信しました',order_no:'注文番号',close:'閉じる',remove:'削除',
+  promo_ok:'コードを適用しました',promo_bad:'コードが無効です',added:'カートに追加しました',need_details:'お名前と連絡先をご入力ください。',
+  tab_all:'すべて',tab_food:'フードオファー',tab_events:'イベント',tab_promos:'プロモ',copy:'コードをコピー',copied:'コピーしました',book_event:'このイベントを予約',
+  h_res:'ご予約',res_sub:'フロアマップからテーブルを選び、お客様情報をご入力ください。',floor:'フロアマップ',
+  st_available:'空席',st_reserved:'予約済み',st_occupied:'使用中',st_selected:'選択中',seats:'席',
+  z_window:'窓際',z_main:'メインフロア',z_booth:'ボックス席',z_patio:'テラス',
+  date:'日付',time:'時間',party:'人数',guests:'名',notes_res:'食事制限・記念日など',confirm_booking:'予約を確定',
+  upcoming:'予約済みテーブル',none_booked:'この日の予約はまだありません。',selected_table:'選択中のテーブル',this_time:'この時間帯',
+  booking_confirmed:'ご予約が確定しました',ref:'予約番号',pass_note:'ご来店時にこの画面をお見せください。',
+  err_table:'フロアマップから空席のテーブルをお選びください。',err_required:'お名前、電話番号、有効なメールアドレスをご入力ください。',err_small:'このテーブルは人数分の席がありません。',err_taken:'このテーブルは先に予約されました。',
+  h_cities:'三つの街、三つの料理法',
+  sh_long:'上海は私たちの厨房に中華鍋をもたらしました。強火で一気にあおり、ソースを絡めて香ばしく仕上げます。ハニーガーリック、甘酢、そしてマンチュリアンやシェズワンの深い辛さ。',
+  bk_long:'バンコクはバランスの料理。香り高いペーストとココナッツで作るカレー、バジルやカシューナッツ、唐辛子で仕上げる炒め物。どの一皿も甘・酸・塩・辛の調和を大切にしています。',
+  tk_long:'東京は安らぎを運びます。体が温まるラーメンのスープ、サクサクのカツ、つややかな照り焼き、最後の一粒まで食べたくなる丼。',
+  phil_eyebrow:'キッチンの哲学',h_phil:'できたての料理',phil_p:'「できたて」は合言葉ではなく約束です。店内でも、お持ち帰りでも、デリバリーでも、ご注文をいただいてから調理します。',
+  pr1_t:'注文を受けてから調理',pr1_p:'作り置きはしません。伝票が届いてから鍋に火を入れます。',
+  pr2_t:'分け合って楽しむ',pr2_p:'三つの街の料理を頼んで、テーブルの真ん中へ。',
+  pr3_t:'お好みに合わせて',pr3_p:'チキン・エビ・豆腐。ご飯か麺か。マイルドか激辛か。お選びください。',
+  h_gallery:'キッチンから',
+  h_contact:'アクセス・お問い合わせ',addr:'住所',call:'お電話',h_enquiry:'お問い合わせ',subject:'件名',message:'メッセージ',send:'送信する',
+  sent_ok:'ありがとうございます。お問い合わせを受け付けました。',err_enq:'お名前、有効なメールアドレス、メッセージをご入力ください。'
+},
+zh:{
+  read_more:'阅读更多',read_less:'收起',full_story:'完整故事',stat_cities:'一份菜单上的城市',stat_dishes:'可选菜品',stat_tables:'餐桌',
+  nav_home:'首页',nav_menu:'菜单',nav_offers:'优惠活动',nav_res:'预订',nav_story:'我们的故事',nav_contact:'联系我们',staff:'员工入口',
+  hero_eyebrow:'上海 · 曼谷 · 东京',hero_title:'三座城市，一张餐桌。',hero_sub:'日本、泰国与中国的风味。新鲜现做，随心享用。',
+  cta_order:'立即点餐',cta_book:'预订餐桌',
+  city_sh:'上海',city_bk:'曼谷',city_tk:'东京',
+  city_sh_t:'浓郁鲜香，镬气十足。',city_bk_t:'酸、甜、咸、辣，平衡之味。',city_tk_t:'醇厚汤头与暖心的饭面。',
+  h_specials:'Shabankyo 招牌特色',specials_sub:'主厨推荐',view_menu:'查看完整菜单',
+  h_offers:'优惠与活动',offers_sub:'近期活动',see_offers:'查看全部优惠',
+  h_story:'我们的故事',story_title:'上海、曼谷、东京。',read_story:'阅读我们的故事',
+  story_p1:'Shabankyo 的名字取自上海、曼谷和东京，这三座城市启发了我们的烹饪方式。每座城市都有自己的饮食文化：上海菜的浓郁鲜香，曼谷酸、甜、咸、辣的平衡之味，以及东京醇厚的汤头与暖心的米饭和面食。我们希望把这些不同的风味汇聚在一份菜单上，让您随心所欲地享用。',
+  story_p2:'我们的菜单礼赞中餐、泰餐与日餐。您也许想念中式爆炒的烟火镬气，泰式咖喱的芬芳，或是一碗日式汤面的慰藉。您可以坚持自己钟爱的口味，尝试一道来自向往已久的城市的菜肴，或是从三地各点几道一同分享。',
+  story_p3:'这正是我们喜爱 Shabankyo 一餐的原因。每个人都能找到合心意的菜，而别人点的那道菜，也许会成为您的新宠。',
+  h_book:'预订餐桌',book_sub:'查看空桌情况，一分钟内完成预订。',tables_free:'今晚 {t}：12 张餐桌中有 {n} 张空桌',
+  f_visit:'到店',f_hours:'营业时间',f_follow:'关注我们',f_tag:'新鲜现做',
+  h_menu:'菜单',menu_sub:'堂食、自取或外送，均可下单。',search_ph:'搜索菜品',
+  cat_all:'全部',cat_wait:'餐前小食',cat_starters:'前菜',cat_shanghai:'来自上海',cat_bangkok:'来自曼谷',cat_tokyo:'来自东京',cat_specials:'招牌特色',cat_noodles:'面食',cat_rice:'炒饭',cat_soups:'汤品',cat_sides:'配菜与分享',cat_desserts:'甜品',
+  note_base:'含白米饭。换蛋炒饭或面条 +£1。',note_protein:'可选鸡肉、虾或豆腐。',note_ask:'今日价格请向店员询问。',
+  sub_curries:'泰式咖喱',sub_stir:'泰式小炒',ask:'请询价',hint_protein:'鸡肉、虾或豆腐',hint_spice:'可选特辣',no_results:'没有符合搜索的菜品。',photo:'图片',
+  opt_protein:'主料',opt_base:'主食',opt_spice:'辣度',opt_notes:'厨房备注',notes_ph:'过敏、不要香菜、酱汁分开……',
+  chicken:'鸡肉',prawn:'虾',tofu:'豆腐',steamed:'白米饭',included:'已含',efr:'蛋炒饭',noodles:'面条',regular:'正常',fiery:'特辣',
+  add_basket:'加入购物篮',ask_note:'此菜品价格将在您下单时由店员确认。',
+  h_basket:'您的订单',dinein:'堂食',collection:'自取',delivery:'外送',table:'桌号',table_any:'到店后告知店员',
+  name:'姓名',phone:'电话',email:'邮箱',address:'送餐地址',promo:'优惠码',apply:'使用',
+  subtotal:'小计',discount:'折扣',total:'合计',vat_note:'价格已含 20% 增值税',vat_incl:'含增值税',
+  checkout:'提交订单',empty:'购物篮是空的。',browse:'浏览菜单',pay_note:'到店或送达时付款。',
+  order_sent:'订单已发送至厨房',order_no:'订单号',close:'关闭',remove:'移除',
+  promo_ok:'优惠码已使用',promo_bad:'优惠码无效',added:'已加入购物篮',need_details:'请填写姓名和联系方式。',
+  tab_all:'全部',tab_food:'美食优惠',tab_events:'活动',tab_promos:'促销',copy:'复制优惠码',copied:'已复制',book_event:'预订此活动',
+  h_res:'预订',res_sub:'在平面图上选择餐桌，然后填写您的信息。',floor:'餐厅平面图',
+  st_available:'空闲',st_reserved:'已预订',st_occupied:'使用中',st_selected:'已选',seats:'座',
+  z_window:'靠窗',z_main:'大厅',z_booth:'卡座',z_patio:'露台',
+  date:'日期',time:'时间',party:'人数',guests:'位',notes_res:'饮食要求 / 特殊场合',confirm_booking:'确认预订',
+  upcoming:'已预订餐桌',none_booked:'该日期暂无预订。',selected_table:'已选餐桌',this_time:'该时段',
+  booking_confirmed:'预订成功',ref:'预订编号',pass_note:'到店时请出示此凭证。',
+  err_table:'请在平面图上选择一张空闲餐桌。',err_required:'请填写姓名、电话和有效邮箱。',err_small:'该餐桌座位数少于用餐人数。',err_taken:'该餐桌此时段刚被预订。',
+  h_cities:'三座城市，三种烹饪之道',
+  sh_long:'上海为我们的厨房带来了炒锅。猛火快炒，让酱汁紧裹食材、边缘微焦：蜜汁蒜香、糖醋，以及满洲风味与川味的浓烈辣劲。',
+  bk_long:'曼谷讲究平衡。咖喱以芬芳的酱料和椰浆为底，小炒以罗勒、腰果和辣椒收尾，每一道都在酸、甜、咸、辣之间调和。',
+  tk_long:'东京带来慰藉。暖身的拉面汤头、酥脆的炸猪排、油亮的照烧，还有让人吃到最后一粒米的盖饭。',
+  phil_eyebrow:'厨房理念',h_phil:'新鲜现做',phil_p:'“新鲜现做”是承诺，不是口号。无论堂食、自取还是外送，您的菜肴都在下单后才开始烹制。',
+  pr1_t:'现点现做',pr1_p:'不提前备好保温。订单一到，才起锅开火。',
+  pr2_t:'适合分享',pr2_p:'三座城市的菜各点几道，摆在餐桌中央。',
+  pr3_t:'随您调整',pr3_p:'鸡肉、虾或豆腐；米饭或面条；微辣或特辣。由您决定。',
+  h_gallery:'来自厨房',
+  h_contact:'到店与联系',addr:'地址',call:'致电',h_enquiry:'发送咨询',subject:'主题',message:'留言',send:'发送',
+  sent_ok:'谢谢。我们已收到您的咨询。',err_enq:'请填写姓名、有效邮箱和留言。'
+},
+th:{
+  read_more:'อ่านเพิ่มเติม',read_less:'ย่อ',full_story:'เรื่องราวฉบับเต็ม',stat_cities:'เมืองในเมนูเดียว',stat_dishes:'เมนูให้เลือก',stat_tables:'โต๊ะในร้าน',
+  nav_home:'หน้าแรก',nav_menu:'เมนู',nav_offers:'โปรโมชั่น',nav_res:'จองโต๊ะ',nav_story:'เรื่องราวของเรา',nav_contact:'ติดต่อ',staff:'สำหรับพนักงาน',
+  hero_eyebrow:'เซี่ยงไฮ้ · กรุงเทพฯ · โตเกียว',hero_title:'สามเมือง หนึ่งโต๊ะอาหาร',hero_sub:'รสชาติจากญี่ปุ่น ไทย และจีน ปรุงสดใหม่ ให้คุณอร่อยได้ในแบบของคุณ',
+  cta_order:'สั่งอาหาร',cta_book:'จองโต๊ะ',
+  city_sh:'เซี่ยงไฮ้',city_bk:'กรุงเทพฯ',city_tk:'โตเกียว',
+  city_sh_t:'รสกลมกล่อมลึกซึ้งและกลิ่นหอมกระทะร้อน',city_bk_t:'เปรี้ยว หวาน เค็ม เผ็ด อย่างลงตัว',city_tk_t:'น้ำซุปเข้มข้น กับข้าวและเส้นที่อุ่นใจ',
+  h_specials:'เมนูพิเศษ Shabankyo',specials_sub:'จานเด่นของร้าน',view_menu:'ดูเมนูทั้งหมด',
+  h_offers:'โปรโมชั่นและกิจกรรม',offers_sub:'มีอะไรใหม่',see_offers:'ดูโปรโมชั่นทั้งหมด',
+  h_story:'เรื่องราวของเรา',story_title:'เซี่ยงไฮ้ กรุงเทพฯ โตเกียว',read_story:'อ่านเรื่องราวของเรา',
+  story_p1:'Shabankyo ได้ชื่อมาจากเซี่ยงไฮ้ กรุงเทพฯ และโตเกียว สามเมืองที่เป็นแรงบันดาลใจในการปรุงอาหารของเรา แต่ละเมืองมีวัฒนธรรมอาหารเป็นของตัวเอง ตั้งแต่รสกลมกล่อมลึกซึ้งของอาหารเซี่ยงไฮ้ ความสมดุลของรสหวาน เปรี้ยว เค็ม และเผ็ดแบบกรุงเทพฯ ไปจนถึงน้ำซุปเข้มข้นและเมนูข้าวกับเส้นที่อบอุ่นใจของโตเกียว เราอยากนำรสชาติที่แตกต่างเหล่านี้มารวมไว้ในเมนูเดียว และให้คุณมีอิสระที่จะอร่อยในแบบของคุณ',
+  story_p2:'เมนูของเราเชิดชูอาหารจีน ไทย และญี่ปุ่น คุณอาจมาพร้อมความอยากกลิ่นหอมควันกระทะของอาหารจีน ความหอมของแกงไทย หรือความอุ่นใจของก๋วยเตี๋ยวญี่ปุ่นสักชาม คุณจะเลือกรสชาติที่คุ้นเคย ลองจานจากเมืองที่อยากไปเยือนมานาน หรือสั่งหลายจานจากทั้งสามเมืองมาแบ่งกันก็ได้',
+  story_p3:'นั่นคือสิ่งที่เรารักในมื้ออาหารที่ Shabankyo ทุกคนจะได้พบจานที่ตรงใจ และจานที่อีกคนสั่งอาจกลายเป็นเมนูโปรดจานใหม่ของคุณ',
+  h_book:'จองโต๊ะ',book_sub:'ดูโต๊ะว่างและจองได้ภายในหนึ่งนาที',tables_free:'คืนนี้ {t} น. ว่าง {n} จาก 12 โต๊ะ',
+  f_visit:'ที่ตั้งร้าน',f_hours:'เวลาเปิดทำการ',f_follow:'ติดตามเรา',f_tag:'อาหารปรุงสดใหม่',
+  h_menu:'เมนู',menu_sub:'สั่งทานที่ร้าน รับเอง หรือจัดส่ง',search_ph:'ค้นหาเมนู',
+  cat_all:'ทั้งหมด',cat_wait:'ทานเล่นระหว่างรอ',cat_starters:'อาหารเรียกน้ำย่อย',cat_shanghai:'จากเซี่ยงไฮ้',cat_bangkok:'จากกรุงเทพฯ',cat_tokyo:'จากโตเกียว',cat_specials:'เมนูพิเศษ',cat_noodles:'เมนูเส้น',cat_rice:'ข้าวผัด',cat_soups:'ซุป',cat_sides:'เครื่องเคียงและจานแชร์',cat_desserts:'ของหวาน',
+  note_base:'เสิร์ฟพร้อมข้าวสวย เปลี่ยนเป็นข้าวผัดไข่หรือเส้น +£1',note_protein:'เลือกไก่ กุ้ง หรือเต้าหู้',note_ask:'สอบถามราคาวันนี้ได้ที่พนักงาน',
+  sub_curries:'แกงไทย',sub_stir:'ผัดไทย',ask:'สอบถามราคา',hint_protein:'ไก่ กุ้ง หรือเต้าหู้',hint_spice:'เลือกเผ็ดจัดได้',no_results:'ไม่พบเมนูที่ค้นหา',photo:'รูปภาพ',
+  opt_protein:'เนื้อสัตว์',opt_base:'ข้าว / เส้น',opt_spice:'ความเผ็ด',opt_notes:'หมายเหตุถึงครัว',notes_ph:'แพ้อาหาร ไม่ใส่ผักชี แยกซอส…',
+  chicken:'ไก่',prawn:'กุ้ง',tofu:'เต้าหู้',steamed:'ข้าวสวย',included:'รวมแล้ว',efr:'ข้าวผัดไข่',noodles:'เส้น',regular:'ปกติ',fiery:'เผ็ดจัด',
+  add_basket:'เพิ่มลงตะกร้า',ask_note:'พนักงานจะยืนยันราคารายการนี้เมื่อคุณสั่ง',
+  h_basket:'รายการสั่งของคุณ',dinein:'ทานที่ร้าน',collection:'รับเอง',delivery:'จัดส่ง',table:'โต๊ะ',table_any:'แจ้งพนักงานเมื่อมาถึง',
+  name:'ชื่อ',phone:'โทรศัพท์',email:'อีเมล',address:'ที่อยู่จัดส่ง',promo:'โค้ดส่วนลด',apply:'ใช้โค้ด',
+  subtotal:'ยอดรวมย่อย',discount:'ส่วนลด',total:'ยอดรวม',vat_note:'ราคารวม VAT 20% แล้ว',vat_incl:'รวม VAT',
+  checkout:'ยืนยันการสั่ง',empty:'ตะกร้าของคุณว่างอยู่',browse:'ดูเมนู',pay_note:'ชำระเงินที่ร้านหรือเมื่อได้รับอาหาร',
+  order_sent:'ส่งออเดอร์เข้าครัวแล้ว',order_no:'หมายเลขออเดอร์',close:'ปิด',remove:'ลบ',
+  promo_ok:'ใช้โค้ดแล้ว',promo_bad:'โค้ดไม่ถูกต้อง',added:'เพิ่มลงตะกร้าแล้ว',need_details:'กรุณากรอกชื่อและข้อมูลติดต่อ',
+  tab_all:'ทั้งหมด',tab_food:'โปรอาหาร',tab_events:'กิจกรรม',tab_promos:'โปรโมชั่น',copy:'คัดลอกโค้ด',copied:'คัดลอกแล้ว',book_event:'จองสำหรับกิจกรรมนี้',
+  h_res:'จองโต๊ะ',res_sub:'เลือกโต๊ะจากผังร้าน แล้วกรอกข้อมูลของคุณ',floor:'ผังร้าน',
+  st_available:'ว่าง',st_reserved:'จองแล้ว',st_occupied:'มีลูกค้า',st_selected:'เลือกอยู่',seats:'ที่นั่ง',
+  z_window:'ริมหน้าต่าง',z_main:'โซนหลัก',z_booth:'บูธ',z_patio:'ลานด้านนอก',
+  date:'วันที่',time:'เวลา',party:'จำนวนคน',guests:'ท่าน',notes_res:'ข้อจำกัดด้านอาหาร / โอกาสพิเศษ',confirm_booking:'ยืนยันการจอง',
+  upcoming:'โต๊ะที่จองแล้ว',none_booked:'ยังไม่มีการจองในวันนี้',selected_table:'โต๊ะที่เลือก',this_time:'ช่วงเวลานี้',
+  booking_confirmed:'ยืนยันการจองแล้ว',ref:'รหัสการจอง',pass_note:'แสดงบัตรนี้เมื่อมาถึงร้าน',
+  err_table:'กรุณาเลือกโต๊ะว่างจากผังร้าน',err_required:'กรุณากรอกชื่อ โทรศัพท์ และอีเมลที่ถูกต้อง',err_small:'โต๊ะนี้มีที่นั่งน้อยกว่าจำนวนคน',err_taken:'โต๊ะนี้เพิ่งถูกจองในเวลานี้',
+  h_cities:'สามเมือง สามวิถีการปรุง',
+  sh_long:'เซี่ยงไฮ้มอบกระทะเหล็กให้ครัวของเรา ผัดเร็วบนไฟแรงจนซอสเคลือบและขอบหอมไหม้กำลังดี ทั้งซอสน้ำผึ้งกระเทียม เปรี้ยวหวาน และความเผ็ดลึกของแมนจูเรียนกับเสฉวน',
+  bk_long:'กรุงเทพฯ คือเรื่องของความสมดุล แกงปรุงจากเครื่องแกงหอมและกะทิ ผัดปิดท้ายด้วยกะเพรา เม็ดมะม่วงหิมพานต์ และพริก ทุกจานปรับให้ลงตัวระหว่างหวาน เปรี้ยว เค็ม และเผ็ด',
+  tk_long:'โตเกียวนำความอุ่นใจมาให้ น้ำซุปราเมนอุ่นๆ คัตสึกรอบ เทริยากิเงาวาว และข้าวหน้าต่างๆ ที่อร่อยจนเม็ดสุดท้าย',
+  phil_eyebrow:'ปรัชญาของครัว',h_phil:'อาหารปรุงสดใหม่',phil_p:'“ปรุงสดใหม่” คือคำสัญญา ไม่ใช่แค่คำขวัญ อาหารของคุณจะถูกปรุงเมื่อคุณสั่ง ไม่ว่าจะทานที่ร้าน รับเอง หรือสั่งกลับบ้าน',
+  pr1_t:'ปรุงเมื่อสั่ง',pr1_p:'ไม่มีการทำทิ้งไว้ เราติดไฟเมื่อออเดอร์ของคุณมาถึง',
+  pr2_t:'ทำมาเพื่อแบ่งปัน',pr2_p:'สั่งจากทั้งสามเมืองแล้ววางไว้กลางโต๊ะ',
+  pr3_t:'ปรับได้ตามใจ',pr3_p:'ไก่ กุ้ง หรือเต้าหู้ ข้าวหรือเส้น เผ็ดน้อยหรือเผ็ดจัด คุณเลือกได้',
+  h_gallery:'จากครัวของเรา',
+  h_contact:'ที่ตั้งและติดต่อ',addr:'ที่อยู่',call:'โทรหาเรา',h_enquiry:'ส่งข้อความถึงเรา',subject:'หัวข้อ',message:'ข้อความ',send:'ส่งข้อความ',
+  sent_ok:'ขอบคุณ เราได้รับข้อความของคุณแล้ว',err_enq:'กรุณากรอกชื่อ อีเมลที่ถูกต้อง และข้อความ'
+}};
+const LOCALE = { en:'en-GB', ja:'ja-JP', zh:'zh-CN', th:'th-TH-u-ca-gregory' };
+
+// PLACEHOLDER offers and events — sample content, replace with real promotions.
+// Event dates are generated relative to today so the page never looks stale.
+function nextDow(dow, weeks = 0) { const d = new Date(); d.setHours(12,0,0,0); d.setDate(d.getDate() + ((dow - d.getDay() + 7) % 7 || 7) + weeks*7); return ymd(d); }
+const OFFERS = () => [
+  {id:'midweek',type:'food',title:'Midweek Set Menu',desc:'Any starter with any Shanghai, Bangkok or Tokyo main. A proper lunch without the weekend wait.',meta:'Mon – Thu · 12:00 – 17:00 · £13.50 per person'},
+  {id:'tasting',type:'event',title:'Three Cities Tasting Night',desc:'Six small plates that travel from Shanghai to Bangkok to Tokyo, served course by course for the whole table.',date:nextDow(4,1),time:'19:00'},
+  {id:'ten',type:'promo',title:'10% off your order',desc:'Use this code in the basket when you order online, or quote it at the till.',code:'SHABANKYO10',meta:'Online and in restaurant'},
+  {id:'happy',type:'food',title:'Happy Hour Small Plates',desc:'Three starters to share for £14. Squid, satay, momo, spring rolls: build your own trio.',meta:'Every day · 15:00 – 18:00'},
+  {id:'live',type:'event',title:'Live Acoustic Friday',desc:'An unplugged set in the main room from 7.30pm. Booking recommended for tables near the window.',date:nextDow(5),time:'19:30'},
+  {id:'student',type:'promo',title:'Student deal: 15% off',desc:'Show a valid student ID at the till, or use the code when you order for collection.',code:'STUDENT15',meta:'Sun – Thu · valid student ID required'},
+  {id:'winter',type:'event',title:'Seasonal Tasting: Broths & Curries',desc:'A warming set menu of soups, ramen and slow curries, with a welcome drink on arrival.',date:nextDow(3,2),time:'18:30'},
+  {id:'group',type:'food',title:'Group Feast for 6',desc:'A sharing spread across all three cities for booths of six. Ask about set pricing when you book.',meta:'Book a booth (Tables 9 – 10)',book:{party:6,notes:'Group Feast'}}
+];
+
+/* ---------- C. Helpers & storage ---------- */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const r2 = n => Math.round((+n || 0) * 100) / 100;
+const money = n => '£' + r2(n).toFixed(2);
+const ic = n => `<svg class="ic" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+function ymd(d) { return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
+const today = () => ymd(new Date());
+const tmin = t => { const [h, m] = t.split(':').map(Number); return h*60 + m; };
+const hhmm = (d = new Date()) => String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,6);
+
+// localStorage wrapper: falls back to memory if storage is blocked
+const mem = {};
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); if (v != null) return JSON.parse(v); } catch (e) {} return k in mem ? mem[k] : d; },
+  set(k, v) { mem[k] = v; try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+};
+const getOrders = () => store.get('sbk_orders', []);
+const saveOrders = o => { store.set('sbk_orders', o); refreshLive(); };
+const getRes = () => store.get('sbk_reservations', []);
+const saveRes = r => { store.set('sbk_reservations', r); refreshLive(); };
+
+let lang = store.get('sbk_lang', 'en'); if (!I18N[lang]) lang = 'en';
+const t = (k, v) => { let s = I18N[lang][k] ?? I18N.en[k] ?? k; if (v) for (const x in v) s = s.replace('{' + x + '}', v[x]); return s; };
+const fmtDate = (d, o = { weekday:'short', day:'numeric', month:'short' }) => new Date(d + 'T12:00:00').toLocaleDateString(LOCALE[lang], o);
+
+let toastTimer;
+function toast(msg) { const el = $('#toast'); el.textContent = msg; el.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('on'), 2200); }
+const openOv = id => $('#' + id).classList.add('open');
+const closeOv = id => $('#' + id).classList.remove('open');
+
+// Photo frame: shows the real image when PHOTOS has one, otherwise a labelled neutral frame
+function ph(label, key, cls = '') {
+  const src = PHOTOS[key], art = src ? '' : artFor(key, label);
+  return `<div class="ph ${cls}"><div class="ph-in">${src ? `<img src="${esc(src)}" alt="${esc(label)}" loading="lazy">` : art || ic('camera') + `<span>${esc(label)}</span>`}</div></div>`;
+}
+function fillStaticPhotos() {
+  $$('[data-ph]').forEach(el => { const src = PHOTOS[el.dataset.ph], art = src ? '' : artFor(el.dataset.ph, el.dataset.label);
+    el.innerHTML = `<div class="ph-in">${src ? `<img src="${esc(src)}" alt="${esc(el.dataset.label)}">` : art || ic('camera') + `<span>${esc(el.dataset.label)}</span>`}</div>`; });
+}
+
+// Staggered reveal on scroll
+const io = 'IntersectionObserver' in window ? new IntersectionObserver(entries => {
+  entries.filter(e => e.isIntersecting).forEach((e, i) => { e.target.style.transitionDelay = (i * 70) + 'ms'; e.target.classList.add('on'); if (e.target.dataset.count) countUp(e.target); io.unobserve(e.target); });
+}, { threshold: 0.08 }) : null;
+function observe() { $$('.rv:not(.on),.sp:not(.on),[data-count]:not(.on)').forEach(el => io ? io.observe(el) : el.classList.add('on')); }
+function countUp(el) { const to = +el.dataset.count, t0 = performance.now(), ease = x => 1 - Math.pow(1 - x, 4);
+  const step = now => { const p = Math.min(1, (now - t0) / 1600); el.textContent = Math.round(to * ease(p)); if (p < 1) requestAnimationFrame(step); }; requestAnimationFrame(step); }
+// Split a heading into words so each one can rise into place (Intl.Segmenter handles Thai, Japanese and Chinese)
+function splitWords(el) {
+  const txt = el.textContent; let parts;
+  try { parts = [...new Intl.Segmenter(lang, { granularity: 'word' }).segment(txt)].map(s => s.segment); } catch (e) { parts = txt.split(/(\s+)/); }
+  const out = []; parts.forEach(p => { if (!p) return; const sp = /^\s+$/.test(p), prev = out[out.length - 1];
+    if (!sp && prev && !/^\s+$/.test(prev) && /^[^\p{L}\p{N}]+$/u.test(p)) out[out.length - 1] += p; else out.push(p); });
+  let i = 0; el.innerHTML = out.map(p => /^\s+$/.test(p) ? ' ' : `<span class="w"><span style="--i:${i++}">${esc(p)}</span></span>`).join(''); el.classList.add('sp');
+}
+// Scroll-linked motion: progress bar, hero drift, rotating bowls and parallax frames (one rAF per scroll frame)
+let ticking = false;
+function onScroll() { if (ticking) return; ticking = true; requestAnimationFrame(() => { ticking = false;
+  const root = document.documentElement, max = root.scrollHeight - innerHeight;
+  root.style.setProperty('--sy', scrollY.toFixed(1)); root.style.setProperty('--sp', max > 0 ? (scrollY / max).toFixed(4) : 0);
+  $$('.page.show [data-par]').forEach(el => { const b = el.getBoundingClientRect(); if (b.bottom < -200 || b.top > innerHeight + 200) return;
+    el.style.transform = `translate3d(0,${((b.top + b.height / 2 - innerHeight / 2) * -parseFloat(el.dataset.par)).toFixed(1)}px,0)`; }); }); }
+function renderMarquee() { const run = [t('city_sh'), t('city_bk'), t('city_tk'), t('f_tag')].map(x => `<span>${esc(x)}</span><i></i>`).join('').repeat(4);
+  $$('.marquee').forEach(m => m.innerHTML = `<div class="mq">${run}${run}</div>`); }
+
+// Gliding underline for .tabs
+function moveInk(bar) {
+  if (!bar) return; let ink = $('.ink', bar); const a = $('button.active', bar);
+  if (!ink) { ink = document.createElement('span'); ink.className = 'ink'; bar.appendChild(ink); }
+  if (a) { ink.style.width = a.offsetWidth + 'px'; ink.style.transform = `translateX(${a.offsetLeft}px)`; }
+}
+
+// Shared money maths. Menu prices include VAT; service is charged on the discounted total.
+function totals(lines, { promo = '', pct = 0, amt = 0, service = 0 } = {}) {
+  const sub = r2(lines.reduce((s, l) => s + l.price * l.qty, 0));
+  const disc = Math.min(sub, r2(sub * ((PROMOS[promo] || 0) + (+pct || 0)) / 100 + (+amt || 0)));
+  const net = r2(sub - disc), svc = r2(net * service / 100);
+  return { sub, disc, net, svc, total: r2(net + svc), vat: r2(net * VAT_RATE / (1 + VAT_RATE)) };
+}
+
+// Build an order line from a menu item + chosen options (mods kept in English for the kitchen)
+function mkLine(it, o = {}) {
+  const mods = [];
+  if (o.protein) mods.push(o.protein);
+  if (it.base) mods.push(o.base === 'efr' ? '+ Egg Fried Rice' : o.base === 'noodles' ? '+ Noodles' : 'Steamed Rice');
+  if (o.spice) mods.push('Fiery Chilli');
+  const ask = it.price == null && !(o.price > 0);
+  const price = r2((it.price == null ? (+o.price || 0) : it.price) + (it.base && o.base && o.base !== 'steamed' ? 1 : 0));
+  return { key: [it.id, o.protein, o.base, o.spice, o.note, price].join('|'), id: it.id, name: it.name, price, qty: o.qty || 1, mods, note: (o.note || '').trim(), ask };
+}
+function addLine(lines, line) { const ex = lines.find(l => l.key === line.key); if (ex) ex.qty += line.qty; else lines.push(line); }
+const linesHtmlTags = l => (l.mods.length ? `<div class="tags">${l.mods.map(m => `<span class="tagm">${esc(m)}</span>`).join('')}</div>` : '') + (l.note ? `<div class="bnote">“${esc(l.note)}”</div>` : '');
+
+function createOrder(o) {
+  const orders = getOrders(); const no = store.get('sbk_seq', 1042) + 1; store.set('sbk_seq', no);
+  const order = { id: 'o' + uid(), no, day: today(), created: Date.now(), status: 'new', paid: false, pay: null, ...o };
+  orders.push(order); saveOrders(orders); return order;
+}
+
+
+/* ---------- A2. Illustrated artwork (stand-in until real photography) ----------
+   Flat vector dishes drawn in code. Any key present in PHOTOS replaces its illustration. */
+const K = { ink:'#1A1918', linen:'#F1ECE1', cream:'#F9F6F0', crim:'#9E1B1B', wood:'#B98A5A', leaf:'#5E9B4B', dleaf:'#2E6F40', chili:'#C8321E',
+  gold:'#D99A3A', gold2:'#C77F24', glaze:'#A85A1E', brown:'#7A4A2A', dark:'#4A2C1E', rice:'#FBF8EF', prawn:'#F0957A', tofu:'#F2E3B8',
+  yolk:'#F6C445', noodle:'#E8C777', nut:'#D2A56A', carrot:'#E8862E', pink:'#F2B8C0', pine:'#F3D35A' };
+function rng(seed) { let h = 2166136261; for (const c of seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  return () => { h += 0x6D2B79F5; let t = Math.imul(h ^ h >>> 15, 1 | h); t ^= t + Math.imul(t ^ t >>> 7, 61 | t); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const rr = (r, a, b) => a + r() * (b - a), n1 = n => n.toFixed(1);
+function pts(r, n, rad, min = 18, ox = 0, oy = 0) { const out = []; let g = 0;
+  while (out.length < n && g++ < 500) { const a = r() * 6.283, d = Math.sqrt(r()) * rad, x = Math.cos(a) * d + ox, y = Math.sin(a) * d + oy;
+    if (out.every(p => Math.hypot(p[0] - x, p[1] - y) >= min)) out.push([x, y]); } return out; }
+const at = (r, x, y) => `transform="translate(${n1(x)} ${n1(y)}) rotate(${n1(rr(r, 0, 180))})"`;
+const D = {
+  chunks: (r, cols, n = 9, rad = 56, ox = 0, oy = 0) => pts(r, n, rad, 21, ox, oy).map(([x, y], i) => `<rect x="-12" y="-9" width="24" height="18" rx="5" fill="${cols[i % cols.length]}" ${at(r, x, y)}/>`).join(''),
+  nug: (r, cols, n = 8, rx = 17, ry = 11, rad = 56, ox = 0, oy = 0) => pts(r, n, rad, rx * 1.5, ox, oy).map(([x, y], i) => `<ellipse rx="${rx}" ry="${ry}" fill="${cols[i % cols.length]}" ${at(r, x, y)}/>`).join(''),
+  balls: (r, cols, n = 6, br = 15, rad = 50) => pts(r, n, rad, br * 2.05).map(([x, y], i) => `<circle cx="${n1(x)}" cy="${n1(y)}" r="${br}" fill="${cols[i % cols.length]}"/>`).join(''),
+  rings: (r, col, n = 9) => pts(r, n, 58, 27).map(([x, y]) => `<circle cx="${n1(x)}" cy="${n1(y)}" r="10" fill="none" stroke="${col}" stroke-width="7"/>`).join(''),
+  noodles: (r, cols, sw = 7, n = 12) => Array.from({ length: n }, (_, i) => `<ellipse cx="${n1(rr(r, -14, 14))}" cy="${n1(rr(r, -14, 14))}" rx="${n1(rr(r, 28, 62))}" ry="${n1(rr(r, 16, 48))}" fill="none" stroke="${cols[i % cols.length]}" stroke-width="${sw}" transform="rotate(${n1(rr(r, 0, 180))})"/>`).join(''),
+  rice: (r, col, flecks = [], rad = 60, ox = 0, oy = 0) => `<circle cx="${ox}" cy="${oy}" r="${rad}" fill="${col}"/>` + pts(r, flecks.length ? 30 : 0, rad - 8, 9, ox, oy).map(([x, y], i) => `<circle cx="${n1(x)}" cy="${n1(y)}" r="3" fill="${flecks[i % flecks.length]}"/>`).join(''),
+  dumplings: col => [0, 60, 120, 180, 240, 300].map(a => `<g transform="rotate(${a}) translate(0 -50)"><path d="M-21 9A21 21 0 0 1 21 9Z" fill="${col}"/><path d="M-10 -3v7M0 -7v11M10 -3v7" stroke="#D5C59A" stroke-width="2" stroke-linecap="round"/></g>`).join(''),
+  skewers: () => [-32, 0, 32].map(y => `<g transform="rotate(-14) translate(0 ${y})"><path d="M-74 0H76" stroke="${K.wood}" stroke-width="3" stroke-linecap="round"/>${[-46, -22, 2, 26].map((x, i) => `<rect x="${x}" y="-9" width="20" height="18" rx="5" fill="${i % 2 ? K.gold2 : K.gold}"/>`).join('')}</g>`).join(''),
+  rolls: () => [[-18, -34], [10, -8], [-14, 18], [16, 44]].map(([x, y]) => `<g transform="translate(${x} ${y}) rotate(-22)"><rect x="-32" y="-10" width="64" height="20" rx="10" fill="${K.gold}"/><path d="M-20 -8v16M20 -8v16" stroke="${K.gold2}" stroke-width="2"/></g>`).join(''),
+  strips: (r, cols, n = 36) => pts(r, n, 60, 5).map(([x, y], i) => `<rect x="-16" y="-2.200" width="32" height="4.400" rx="2" fill="${cols[i % cols.length]}" ${at(r, x, y)}/>`).join(''),
+  chips: (r, n = 15) => pts(r, n, 54, 11).map(([x, y], i) => `<rect x="-19" y="-5" width="38" height="10" rx="2" fill="${i % 2 ? '#DDA636' : '#E9B949'}" ${at(r, x, y)}/>`).join(''),
+  slice: (col, top) => `<g transform="rotate(-12)"><path d="M-50 30 50 0-50-30Z" fill="${col}"/><path d="M-50 30v-60" stroke="${top}" stroke-width="12"/><circle cx="-30" cy="0" r="6" fill="${top}"/></g>`,
+  fish: col => `<g transform="rotate(-18)"><path d="M48 0l28-22v44z" fill="${col}"/><path d="M-64 0C-42-31 30-31 54 0 30 31-42 31-64 0Z" fill="${col}"/><circle cx="-46" cy="-5" r="3.500" fill="${K.ink}"/><path d="M-14-16 -4 16M8-17 18 15M30-12 36 10" stroke="${K.glaze}" stroke-width="3" stroke-linecap="round"/></g>`,
+  leg: col => `<path d="M14-12 60-46" stroke="#FBF8EF" stroke-width="10" stroke-linecap="round"/><circle cx="62" cy="-48" r="9" fill="#FBF8EF"/><ellipse cx="-12" cy="8" rx="46" ry="31" fill="${col}" transform="rotate(-24 -12 8)"/>`,
+  pool: (col, rx = 66, ry = 56, ox = 0, oy = 0) => `<ellipse cx="${ox}" cy="${oy}" rx="${rx}" ry="${ry}" fill="${col}"/>`,
+  egg: (x, y) => `<ellipse cx="${x}" cy="${y}" rx="16" ry="20" fill="#fff"/><circle cx="${x}" cy="${y + 2}" r="9" fill="${K.yolk}"/>`,
+  fried: (x, y) => `<circle cx="${x}" cy="${y}" r="21" fill="#fff"/><circle cx="${x + 14}" cy="${y + 10}" r="13" fill="#fff"/><circle cx="${x - 2}" cy="${y - 2}" r="9" fill="${K.yolk}"/>`,
+  nori: (x, y, a = 0) => `<rect x="${x - 15}" y="${y - 21}" width="30" height="42" rx="2" fill="#22331F" transform="rotate(${a} ${x} ${y})"/>`,
+  lime: (x, y, a = 0) => `<g transform="translate(${x} ${y}) rotate(${a})"><path d="M-15 0A15 15 0 0 1 15 0Z" fill="#7FA83A"/><path d="M-11 0A11 11 0 0 1 11 0Z" fill="#D7E8A0"/></g>`,
+  dip: (col, x, y) => `<circle cx="${x}" cy="${y}" r="21" fill="#fff" stroke="#E3DCCD" stroke-width="2"/><circle cx="${x}" cy="${y}" r="15" fill="${col}"/>`,
+  herb: (r, n = 7, rad = 58) => pts(r, n, rad, 12).map(([x, y]) => `<ellipse rx="7.500" ry="3.600" fill="${K.leaf}" ${at(r, x, y)}/>`).join(''),
+  chili: (r, n = 6, rad = 58) => pts(r, n, rad, 12).map(([x, y]) => `<rect x="-5.500" y="-1.800" width="11" height="3.600" rx="1.800" fill="${K.chili}" ${at(r, x, y)}/>`).join(''),
+  sesame: (r, n = 16, rad = 56) => pts(r, n, rad, 8).map(([x, y]) => `<ellipse rx="2.800" ry="1.500" fill="#F4E7C3" ${at(r, x, y)}/>`).join(''),
+  spring: (r, n = 9, rad = 58) => pts(r, n, rad, 10).map(([x, y]) => `<circle cx="${n1(x)}" cy="${n1(y)}" r="3.200" fill="none" stroke="${K.leaf}" stroke-width="2.200"/>`).join(''),
+  nuts: (r, n = 8, rad = 54) => pts(r, n, rad, 13).map(([x, y]) => `<ellipse rx="6.500" ry="4" fill="${K.nut}" ${at(r, x, y)}/>`).join('')
+};
+const VES = {
+  bowl: s => `<circle r="100" fill="#fff"/><circle r="86" fill="${s || '#F3EEE3'}"/>`,
+  dbowl: s => `<circle r="100" fill="#2B2826"/><circle r="86" fill="${s || '#F3EEE3'}"/>`,
+  plate: () => `<circle r="104" fill="#fff"/><circle r="80" fill="none" stroke="#E9E3D6" stroke-width="2"/>`
+};
+// plate with a saucy stir-fry on one side and a dome of steamed rice on the other
+const mainPlate = (r, pool, cols, extra = '') => VES.plate() + D.pool(pool, 52, 60, -28, 4) + D.chunks(r, cols, 8, 42, -28, 4) + D.rice(r, K.rice, [], 34, 50, -6) + extra;
+const curry = (r, col, cols, extra = '') => VES.bowl(col) + D.chunks(r, cols, 6, 50) + D.herb(r, 6) + D.chili(r, 4) + extra;
+const DISH = {
+  'prawn-crackers': r => VES.bowl() + D.nug(r, ['#FBF1E4', '#F6DFCB', '#FFF6EC'], 9, 24, 17, 54),
+  'salt-and-pepper-squid': r => VES.plate() + D.rings(r, K.gold) + D.chili(r, 7) + D.spring(r, 8),
+  'chicken-wings': r => VES.plate() + D.nug(r, [K.glaze, '#B96A24'], 7, 24, 14, 54) + D.sesame(r) + D.spring(r, 6),
+  'chicken-momo': r => VES.plate() + D.dumplings(K.tofu) + D.dip(K.chili, 0, 0),
+  'vegetable-momo': r => VES.plate() + D.dumplings('#DDE8C8') + D.dip('#C9772E', 0, 0),
+  'chicken-satay': r => VES.plate() + D.skewers() + D.dip(K.nut, 52, 56),
+  'papaya-salad': r => VES.bowl() + D.strips(r, ['#D9E6B0', '#E8F0CC', K.carrot, '#C7DB8E']) + D.chili(r, 6) + D.nuts(r, 7) + D.lime(48, 44, 30),
+  'chicken-goodie-parcel': r => VES.plate() + D.nug(r, [K.gold, K.gold2], 5, 20, 18, 44) + D.dip(K.chili, 50, 54),
+  'golden-dynamite-chicken': r => VES.bowl() + D.nug(r, [K.gold, K.gold2], 9, 17, 13) + D.nug(r, ['#E8632B'], 6, 6, 3, 56) + D.spring(r, 7),
+  'crispy-prawn-bites': r => VES.plate() + D.nug(r, [K.gold, K.prawn], 8, 19, 11, 50) + D.dip('#E8632B', 54, 54),
+  'bang-bang-cauliflower': r => VES.bowl() + D.balls(r, ['#F3E2B5', '#EFD79C'], 7, 16) + D.nug(r, ['#E8632B'], 8, 7, 3, 54) + D.sesame(r, 14) + D.spring(r, 6),
+  'vegetable-spring-roll': r => VES.plate() + D.rolls() + D.dip(K.chili, 56, 50),
+  'edamame-beans': r => VES.bowl() + D.nug(r, [K.leaf, '#6FAE56', '#4F8A3E'], 13, 22, 7, 58) + D.sesame(r, 10),
+  'honey-garlic': r => mainPlate(r, '#E0A23C', [K.gold2, '#B9741F']) + D.sesame(r, 12, 40) + D.spring(r, 5, 40),
+  'chilli-chicken': r => mainPlate(r, '#B8402A', [K.glaze, K.leaf, K.glaze, K.chili]) + D.chili(r, 6, 40),
+  'crispy-chilli-tofu': r => mainPlate(r, '#C4472D', [K.tofu, '#EAD59E']) + D.chili(r, 7, 44) + D.spring(r, 5, 40),
+  'sweet-and-sour': r => mainPlate(r, '#D9532B', [K.gold, K.leaf, K.pine, K.chili]),
+  'manchurian': r => VES.plate() + D.pool(K.brown, 52, 60, -28, 4) + D.balls(r, ['#5A3420', '#6B3F26'], 5, 14, 34).replace(/cx="/g, 'transform="translate(-28 4)" cx="') + D.rice(r, K.rice, [], 34, 50, -6) + D.spring(r, 6, 40),
+  'schezwan': r => mainPlate(r, '#A32A1C', [K.glaze, '#8E4A1A', K.chili]) + D.chili(r, 9, 46),
+  'thai-red-curry': r => curry(r, '#C4472D', [K.tofu, K.chili, K.leaf]),
+  'thai-green-curry': r => curry(r, '#8DAA4F', [K.tofu, '#DDE8C8', K.dleaf]),
+  'massaman-curry': r => curry(r, '#C98A3C', [K.tofu, K.brown]) + D.nuts(r, 7),
+  'thai-forest-curry': r => curry(r, '#A65A2E', [K.leaf, K.tofu, K.dleaf]) + D.strips(r, [K.leaf], 8),
+  'thai-kra-pao': r => VES.plate() + D.pool('#5A3420', 52, 60, -28, 4) + D.nug(r, [K.brown, '#8E5A36'], 9, 9, 6, 40, -28, 4) + D.rice(r, K.rice, [], 34, 50, -6) + D.fried(50, -8) + D.herb(r, 8, 44) + D.chili(r, 5, 40),
+  'cashew-stir-fry': r => mainPlate(r, '#B9741F', [K.gold, K.leaf, K.chili]) + D.nuts(r, 9, 44),
+  'crispy-coated-glazed-chicken': r => VES.plate() + D.nug(r, [K.glaze, '#B96A24'], 7, 20, 14, 40, -28, 4) + D.rice(r, K.rice, [], 34, 50, -6) + D.sesame(r, 16, 46),
+  'crispy-seafood-stir-fry': r => VES.plate() + D.pool('#D9A441', 54, 62, -28, 4) + D.rings(r, K.gold, 5).replace(/<circle/g, '<circle transform="translate(-28 4) scale(.7)"') + D.nug(r, [K.prawn], 5, 14, 8, 40, -28, 4) + D.rice(r, K.rice, [], 34, 50, -6) + D.herb(r, 6, 44),
+  'donburi': r => VES.dbowl(K.rice) + D.pool(K.glaze, 60, 36, 0, -26) + D.nug(r, ['#8E4A1A', K.glaze], 5, 18, 10, 34, 0, -28) + D.egg(-20, 34) + D.spring(r, 8, 50) + D.sesame(r, 10, 40),
+  'katsu': r => VES.plate() + D.pool('#B9741F', 46, 54, -34, 10) + [-30, -16, -2, 12, 26].map(x => `<rect x="${x - 20}" y="-36" width="12" height="62" rx="5" fill="${K.gold}" transform="rotate(-12)"/>`).join('') + D.rice(r, K.rice, [], 32, 54, -4) + D.strips(r, [K.leaf, '#C7DB8E'], 8).replace(/translate\(/g, 'translate(30 60) scale(.3) translate('),
+  'teriyaki': r => VES.plate() + [-34, -18, -2, 14].map(x => `<rect x="${x - 26}" y="-34" width="13" height="60" rx="6" fill="${K.dark}" transform="rotate(18)"/>`).join('') + D.rice(r, K.rice, [], 34, 48, 4) + D.sesame(r, 14, 50) + D.spring(r, 5, 44),
+  'tori-yasai-itame': r => VES.plate() + D.chunks(r, [K.tofu, K.leaf, '#EAD59E', K.dleaf], 11, 58) + D.strips(r, [K.carrot], 9),
+  'three-flavour-fish': r => `<ellipse rx="112" ry="88" fill="#fff"/>` + D.pool('#D9532B', 84, 58) + D.fish(K.gold) + D.chili(r, 8, 60) + D.herb(r, 7, 60),
+  'tamarind-duck-confit': r => VES.plate() + D.pool('#5A2A1A', 66, 54) + D.leg('#8E4A1A') + D.herb(r, 6, 50) + D.sesame(r, 8, 44),
+  'lamb-shanks': r => VES.bowl('#7A4A2A') + D.leg('#5A3420') + D.balls(r, [K.tofu], 3, 11, 60) + D.herb(r, 6),
+  'pad-thai': r => VES.plate() + D.noodles(r, ['#E0A458', '#D38F3E']) + D.nug(r, [K.prawn], 4, 13, 8, 40) + D.nuts(r, 8, 46) + D.spring(r, 6, 46) + D.lime(60, 46, 35),
+  'pad-see-ew': r => VES.plate() + D.noodles(r, ['#8B5A2B', '#74481F'], 11, 9) + D.nug(r, [K.dleaf, K.leaf], 6, 16, 7, 46) + D.chunks(r, [K.tofu], 3, 36),
+  'yakisoba': r => VES.plate() + D.noodles(r, ['#C98A3C', '#B5762B']) + D.strips(r, [K.pink, K.dleaf, K.carrot], 12),
+  'chicken-and-mushroom-yaki-udon': r => VES.dbowl() + D.noodles(r, ['#F0DFB6', '#E6D09B'], 10, 9) + D.nug(r, [K.brown, K.tofu], 7, 12, 8, 44) + D.spring(r, 7, 46),
+  'chow-mein': r => VES.plate() + D.noodles(r, [K.noodle, '#D9B25C']) + D.strips(r, [K.leaf, K.carrot, K.dleaf], 12),
+  'thai-fried-rice': r => VES.plate() + D.rice(r, '#F1D9A0', [K.chili, K.leaf, K.yolk], 66) + D.lime(54, 50, 30) + D.herb(r, 4, 40),
+  'japanese-fried-rice': r => VES.dbowl() + D.rice(r, '#F3E6C4', [K.yolk, K.leaf, K.pink], 70) + D.nori(34, -26, 20),
+  'chinese-fried-rice': r => VES.bowl() + D.rice(r, '#EBCB8B', [K.leaf, K.yolk, K.prawn], 70) + D.spring(r, 6, 46),
+  'tom-yum-soup': r => VES.dbowl('#D9622B') + D.nug(r, [K.prawn], 5, 15, 9, 50) + D.nug(r, [K.tofu], 4, 11, 8, 54) + D.herb(r, 7) + D.chili(r, 6) + D.lime(-44, 40, -30),
+  'chicken-miso-ramen': r => VES.dbowl('#D8A860') + D.noodles(r, ['#F3E3B0', '#E9D390'], 5, 9) + D.egg(-36, -26) + D.egg(-4, -44) + D.nori(52, -30, 24) + D.nug(r, [K.tofu, '#EAD59E'], 3, 20, 10, 20, 20, 36) + D.spring(r, 8, 50),
+  'rice': r => `<g transform="scale(.78)">${VES.bowl(K.rice)}${D.sesame(r, 0)}</g>`,
+  'egg-fried-rice': r => `<g transform="scale(.82)">${VES.bowl()}${D.rice(r, '#F1D9A0', [K.yolk, K.leaf, '#fff'], 72)}</g>`,
+  'chips': r => VES.bowl() + D.chips(r),
+  'salt-and-pepper-chips': r => VES.bowl() + D.chips(r) + D.chili(r, 8) + D.spring(r, 8),
+  'salt-and-pepper-spiced-bag': r => VES.plate() + D.chips(r, 9) + D.nug(r, [K.gold, K.gold2], 6, 15, 11, 50) + D.chili(r, 8) + D.spring(r, 6),
+  'curry-sauce': r => `<g transform="scale(.72)">${VES.bowl('#C9962E')}</g>`,
+  'sweet-and-sour-sauce': r => `<g transform="scale(.72)">${VES.bowl('#D9532B')}</g>`,
+  'cheesecake': r => VES.plate() + D.slice('#F6E7B8', K.chili) + D.balls(r, [K.chili], 3, 5, 20).replace(/cx="/g, 'transform="translate(40 40)" cx="'),
+  'mochi-balls': r => VES.plate() + D.balls(r, [K.pink, '#CFE3B4', '#FBF8EF'], 5, 19, 44),
+  'chocolate-cake': r => VES.plate() + D.slice('#6B3F26', K.dark),
+  'matilda-cake': r => VES.plate() + D.slice(K.dark, '#2A1810') + D.pool('#2A1810', 14, 8, 44, 40),
+  'ice-cream': r => VES.bowl() + D.balls(r, ['#FBF1DC', K.pink, '#6B3F26'], 3, 26, 30)
+};
+const dishG = id => `<g class="dishg">${(DISH[id] || DISH['rice'])(rng(id))}</g>`;
+const sticks = (x, y, a, s = 1) => `<g transform="translate(${x} ${y}) rotate(${a}) scale(${s})"><path d="M-6-120 -3 120M8-118 6 122" stroke="${K.wood}" stroke-width="5" stroke-linecap="round"/><rect x="-14" y="70" width="30" height="12" rx="6" fill="${K.crim}"/></g>`;
+const svgWrap = (w, h, bg, body, label) => `<svg class="art" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid slice" role="img" aria-label="${esc(label)}"><rect width="${w}" height="${h}" fill="${bg}"/>${body}</svg>`;
+const place = (list, pop) => list.map(([id, x, y, s], i) => `<g transform="translate(${x} ${y}) scale(${s})"><g ${pop ? `class="pop" style="animation-delay:${200 + i * 140}ms"` : ''}><circle cx="5" cy="7" r="${id === 'three-flavour-fish' ? 112 : 104}" fill="#000" opacity=".12"/>${dishG(id)}</g></g>`).join('');
+function dishFrame(id, label) {
+  const dark = BY_ID[id].cat === 'specials', r = rng(id + 'f'), side = r() > .5;
+  return svgWrap(400, 300, dark ? K.ink : K.linen, (side ? `<rect x="300" y="170" width="130" height="150" fill="${dark ? K.crim : '#fff'}" transform="rotate(${n1(rr(r, -14, 8))} 340 240)"/>` : '') + sticks(352, 150, side ? 6 : -5, .95) + place([[id, 186, 150, 1.14]]), label);
+}
+const SCENES = {
+  hero: () => svgWrap(1600, 900, K.ink, `<rect x="1010" y="-60" width="420" height="1020" fill="#24211F" transform="rotate(8 1220 450)"/>` + sticks(880, 380, 24, 2) +
+    place([['chicken-miso-ramen', 1160, 350, 2.5], ['thai-green-curry', 1450, 700, 1.850], ['honey-garlic', 930, 730, 1.700], ['chicken-momo', 1490, 170, 1.450], ['edamame-beans', 700, 150, .9], ['sweet-and-sour-sauce', 1250, 760, .9]], true), 'Illustration: a table of Shabankyo dishes'),
+  'story-home': () => svgWrap(800, 1000, K.crim, `<rect x="-40" y="600" width="520" height="440" fill="#7F1515" transform="rotate(-8 200 800)"/>` + sticks(690, 520, 10, 2) + place([['pad-thai', 330, 300, 2.300], ['tom-yum-soup', 470, 760, 2], ['curry-sauce', 120, 590, 1]]), 'Illustration: pad thai and tom yum'),
+  'story-home2': () => svgWrap(600, 600, K.linen, place([['chicken-satay', 300, 300, 2.300]]), 'Illustration: chicken satay'),
+  'city-shanghai': () => svgWrap(800, 600, K.ink, (r => `<g transform="translate(400 310)"><rect x="-26" y="-330" width="52" height="150" rx="14" fill="#3A3531" transform="rotate(38)"/><circle r="215" fill="#2B2826"/><circle r="188" fill="#3A3531"/><g transform="scale(2.200)" class="dishg">${D.chunks(r, [K.gold, K.leaf, K.pine, K.chili, K.gold2], 14, 66)}${D.chili(r, 8, 66)}${D.sesame(r, 18, 60)}</g></g>`)(rng('wok')) + sticks(720, 330, -8, 1.600), 'Illustration: a wok'),
+  'city-bangkok': () => svgWrap(800, 600, K.dleaf, place([['thai-red-curry', 330, 310, 2.300], ['rice', 650, 190, 1.250]]) + D.lime(640, 440, 20).replace('<g ', '<g data-s ').replace(/rotate\(20\)/, 'rotate(20) scale(3)') + `<g transform="translate(600 520) scale(3)">${D.chili(rng('bk'), 5, 30)}</g>`, 'Illustration: Thai red curry'),
+  'city-tokyo': () => svgWrap(800, 600, '#fff', `<rect x="40" y="60" width="520" height="480" fill="${K.linen}"/>` + sticks(690, 300, 4, 1.900) + place([['chicken-miso-ramen', 310, 300, 2.300], ['edamame-beans', 650, 480, .9]]), 'Illustration: chicken miso ramen'),
+  g1: () => svgWrap(800, 800, K.ink, sticks(400, 400, 40, 2) + place([['three-flavour-fish', 250, 240, 1.800], ['thai-green-curry', 590, 240, 1.500], ['pad-thai', 250, 590, 1.600], ['chicken-momo', 580, 570, 1.700]]), 'Illustration: sharing spread'),
+  g2: () => svgWrap(400, 300, K.linen, place([['yakisoba', 200, 150, 1.300]]), 'Illustration: yakisoba'),
+  g3: () => svgWrap(400, 300, K.crim, place([['mochi-balls', 200, 150, 1.250]]), 'Illustration: mochi'),
+  g4: () => svgWrap(800, 300, '#fff', `<rect y="110" width="800" height="80" fill="${K.linen}"/>` + place([['chicken-satay', 140, 150, 1.150], ['salt-and-pepper-squid', 400, 150, 1.150], ['vegetable-spring-roll', 660, 150, 1.150]]), 'Illustration: starters'),
+  g5: () => svgWrap(400, 300, K.dleaf, place([['thai-fried-rice', 200, 150, 1.250]]), 'Illustration: Thai fried rice'),
+  g6: () => svgWrap(400, 300, K.ink, place([['katsu', 200, 150, 1.250]]), 'Illustration: katsu')
+};
+const artFor = (key, label) => BY_ID[key] ? dishFrame(key, label) : SCENES[key] ? SCENES[key]() : '';
+
+/* ---------- D. Router ---------- */
+const ROUTES = ['/', '/menu', '/offers', '/reservations', '/story', '/contact', '/pos', '/kitchen'];
+let current = '/';
+function route() {
+  let h = location.hash.replace(/^#/, '') || '/'; if (!ROUTES.includes(h)) h = '/';
+  current = h;
+  $$('.page').forEach(p => p.classList.toggle('show', p.dataset.route === h));
+  $$('[data-nav]').forEach(a => a.classList.toggle('active', a.dataset.nav === h));
+  document.body.classList.toggle('staff', h === '/pos' || h === '/kitchen');
+  $('#mnav').classList.remove('open'); $$('.ov.open').forEach(o => o.classList.remove('open'));
+  window.scrollTo(0, 0); onScroll();
+  if (h === '/') renderHome();
+  if (h === '/menu') { renderMenu(); moveInk($('#catBar')); }
+  if (h === '/offers') { renderOffers(); moveInk($('#offerTabs')); }
+  if (h === '/reservations') renderRes();
+  if (h === '/pos') { renderPos(); moveInk($('#posTabs')); }
+  if (h === '/kitchen') renderKitchen();
+  observe();
+}
+// Re-draw whatever is on screen when shared data changes (this tab or another)
+function refreshLive() {
+  if (current === '/kitchen') renderKitchen();
+  if (current === '/reservations') { renderFloor(); renderBooked(); }
+  if (current === '/pos') renderTableSelect();
+  if (current === '/') renderAvail();
+  if ($('#salesModal').classList.contains('open')) renderSales();
+}
+
+/* ---------- E. Public pages ---------- */
+function applyI18n() {
+  document.documentElement.lang = lang;
+  $$('[data-i18n]').forEach(e => { e.textContent = t(e.dataset.i18n); if (e.matches('h1,.h2')) splitWords(e); });
+  renderMarquee();
+  $$('[data-i18n-ph]').forEach(e => e.placeholder = t(e.dataset.i18nPh));
+  $$('[data-lang]').forEach(b => b.classList.toggle('active', b.dataset.lang === lang));
+}
+function renderHours() {
+  const dow = new Date().getDay();
+  const rows = [1,2,3,4,5,6,0].map(d => `<tr class="${d === dow ? 'today' : ''}"><td>${new Date(2024, 0, 7 + d).toLocaleDateString(LOCALE[lang], { weekday: 'long' })}</td><td>${HOURS[d][0]} – ${HOURS[d][1]}</td></tr>`).join('');
+  $$('.hours').forEach(tb => tb.innerHTML = rows);
+}
+function offerCard(o) {
+  const tagTxt = { food: t('tab_food'), event: t('tab_events'), promo: t('tab_promos') }[o.type];
+  const meta = o.date ? `${fmtDate(o.date, { weekday:'long', day:'numeric', month:'long' })} · ${o.time}` : o.meta;
+  return `<article class="offer rv"><span class="tag ${o.type}">${esc(tagTxt)}</span><h3 class="h3">${esc(o.title)}</h3><p>${esc(o.desc)}</p>
+    <div class="meta">${ic(o.date ? 'clock' : 'check')}<span>${esc(meta)}</span></div>
+    <div class="foot-row">${o.code ? `<span class="code">${o.code}</span><button class="btn ghost sm" data-act="copyCode" data-code="${o.code}">${ic('copy')}<span>${esc(t('copy'))}</span></button>` : ''}
+    ${o.date || o.book ? `<button class="btn sm" data-act="bookEvent" data-id="${o.id}">${esc(t(o.date ? 'book_event' : 'cta_book'))}</button>` : ''}</div></article>`;
+}
+function renderAvail() {
+  const n = TABLES.filter(tb => tableStatus(tb.id, today(), '19:00').s === 'available').length;
+  $('#homeAvail').innerHTML = `<i class="dot" style="background:#fff"></i>${esc(t('tables_free', { n, t: '19:00' }))}`;
+}
+function renderHome() {
+  $('#homeSpecials').innerHTML = MENU.filter(m => m.cat === 'specials').map(m =>
+    `<button class="dish special hov rv" data-act="dish" data-id="${m.id}">${ph(t('photo') + ' · ' + m.name, m.id)}<div class="row"><h3>${esc(m.name)}</h3><span class="price">${money(m.price)}</span></div></button>`).join('');
+  $('#homeOffers').innerHTML = OFFERS().slice(0, 3).map(offerCard).join('');
+  renderAvail(); observe();
+}
+
+/* Menu */
+let menuCat = 'all', menuQ = '';
+function renderCats() {
+  $('#catBar').innerHTML = ['all', ...CATS].map(c => `<button data-act="cat" data-v="${c}" class="${c === menuCat ? 'active' : ''}">${esc(t('cat_' + c))}</button>`).join('');
+  moveInk($('#catBar'));
+}
+const hintFor = m => m.protein ? t('hint_protein') : m.spice ? t('hint_spice') : '';
+function dishCard(m) {
+  return `<article class="dish hov rv" data-act="dish" data-id="${m.id}" tabindex="0" role="button" aria-label="${esc(m.name)}">${ph(t('photo') + ' · ' + m.name, m.id)}
+    <h3>${esc(m.name)}</h3><p class="hint">${esc(hintFor(m))}</p>
+    <div class="row">${m.price == null ? `<span class="askp">${esc(t('ask'))}</span>` : `<span class="price">${money(m.price)}</span>`}
+    <button class="addbtn" data-act="quickAdd" data-id="${m.id}" aria-label="${esc(t('add_basket'))}">${ic('plus')}</button></div></article>`;
+}
+function renderMenu() {
+  const q = menuQ.trim().toLowerCase();
+  const html = CATS.filter(c => menuCat === 'all' || c === menuCat).map(c => {
+    const items = MENU.filter(m => m.cat === c && (!q || m.name.toLowerCase().includes(q) || CAT_EN[c].toLowerCase().includes(q)));
+    if (!items.length) return '';
+    const note = c === 'shanghai' || c === 'bangkok' ? t('note_base') : c === 'rice' ? t('note_protein') : c === 'sides' ? t('note_ask') : '';
+    let body = '';
+    if (c === 'bangkok') ['curries','stir'].forEach(s => { const g = items.filter(m => m.sub === s); if (g.length) body += `<div class="msub">${esc(t('sub_' + s))}</div>` + g.map(dishCard).join(''); });
+    else body = items.map(dishCard).join('');
+    return `<section class="mgroup"><div class="mgroup-head"><h2 class="h2" style="font-size:clamp(26px,3vw,36px)">${esc(t('cat_' + c))}</h2><p>${esc(note)}</p></div><div class="dishes">${body}</div></section>`;
+  }).join('');
+  $('#menuList').innerHTML = html || `<p class="empty">${esc(t('no_results'))}</p>`;
+  observe();
+}
+
+/* Offers */
+let offerTab = 'all';
+function renderOffers() {
+  $('#offerTabs').innerHTML = [['all','tab_all'],['food','tab_food'],['event','tab_events'],['promo','tab_promos']].map(([v, k]) => `<button data-act="offerTab" data-v="${v}" class="${v === offerTab ? 'active' : ''}">${esc(t(k))}</button>`).join('');
+  $('#offerList').innerHTML = OFFERS().filter(o => offerTab === 'all' || o.type === offerTab).map(offerCard).join('');
+  moveInk($('#offerTabs')); observe();
+}
+
+/* ---------- F. Basket & dish modal ---------- */
+let basket = store.get('sbk_basket', null) || { type: 'dine', table: '', lines: [], promo: '' };
+const bkForm = { name: '', phone: '', address: '' };   // contact details are never written to storage
+let bkDone = null;
+const saveBasket = () => { store.set('sbk_basket', basket); renderBasket(); };
+function renderBasket() {
+  const n = basket.lines.reduce((s, l) => s + l.qty, 0);
+  $$('.bcount').forEach(b => { b.textContent = n; b.hidden = !n; });
+  const body = $('#bkBody'), foot = $('#bkFoot');
+  if (bkDone) {
+    body.innerHTML = `<div class="done"><span class="tick">${ic('check')}</span><h3 class="h3">${esc(t('order_sent'))}</h3><p class="eyebrow" style="margin-top:18px">${esc(t('order_no'))}</p><p class="big num">#${bkDone.no}</p><p style="color:var(--stone)">${esc(t('pay_note'))}</p></div>`;
+    foot.innerHTML = `<button class="btn block" data-act="close">${esc(t('close'))}</button>`; return;
+  }
+  if (!basket.lines.length) {
+    body.innerHTML = `<p class="empty">${esc(t('empty'))}</p>`;
+    foot.innerHTML = `<a class="btn block" href="#/menu" data-act="close">${esc(t('browse'))}</a>`; return;
+  }
+  const tt = totals(basket.lines, { promo: basket.promo });
+  body.innerHTML = `<div class="seg">${[['dine','dinein'],['collection','collection'],['delivery','delivery']].map(([v, k]) => `<button data-act="bkType" data-v="${v}" class="${basket.type === v ? 'active' : ''}">${esc(t(k))}</button>`).join('')}</div>
+    <div style="margin-top:8px">${basket.lines.map((l, i) => `<div class="bline"><div><h4>${esc(l.name)}</h4>${linesHtmlTags(l)}</div><span class="price">${l.ask ? esc(t('ask')) : money(l.price * l.qty)}</span>
+      <div class="ctl"><span class="qty"><button data-act="bkQty" data-i="${i}" data-v="-1" aria-label="-">${ic('minus')}</button><span>${l.qty}</span><button data-act="bkQty" data-i="${i}" data-v="1" aria-label="+">${ic('plus')}</button></span>
+      <button class="rm" data-act="bkQty" data-i="${i}" data-v="-999">${esc(t('remove'))}</button></div></div>`).join('')}</div>
+    <div class="bk-sec">
+      ${basket.type === 'dine' ? `<label class="field"><span>${esc(t('table'))}</span><select data-in="bkTable"><option value="">${esc(t('table_any'))}</option>${TABLES.map(tb => `<option value="${tb.id}" ${+basket.table === tb.id ? 'selected' : ''}>${esc(t('table'))} ${tb.id}</option>`).join('')}</select></label>` : ''}
+      <label class="field"><span>${esc(t('name'))}</span><input data-in="bkForm" data-k="name" value="${esc(bkForm.name)}" autocomplete="name"></label>
+      ${basket.type !== 'dine' ? `<label class="field"><span>${esc(t('phone'))}</span><input type="tel" data-in="bkForm" data-k="phone" value="${esc(bkForm.phone)}" autocomplete="tel"></label>` : ''}
+      ${basket.type === 'delivery' ? `<label class="field"><span>${esc(t('address'))}</span><input data-in="bkForm" data-k="address" value="${esc(bkForm.address)}" autocomplete="street-address"></label>` : ''}
+      <div class="field"><span>${esc(t('promo'))}</span><div class="inline"><input class="inp" id="bkPromo" value="${esc(basket.promo)}" placeholder="SHABANKYO10" autocapitalize="characters"><button class="btn dark sm" data-act="bkPromo" style="height:42px">${esc(t('apply'))}</button></div></div>
+    </div>`;
+  foot.innerHTML = `<div class="sum"><div><span>${esc(t('subtotal'))}</span><span class="num">${money(tt.sub)}</span></div>
+    ${tt.disc ? `<div style="color:var(--ok)"><span>${esc(t('discount'))} (${esc(basket.promo)})</span><span class="num">−${money(tt.disc)}</span></div>` : ''}
+    <div class="tot"><span>${esc(t('total'))}</span><span class="num">${money(tt.total)}</span></div>
+    <small>${esc(t('vat_note'))} (${money(tt.vat)}). ${esc(t('pay_note'))}</small></div>
+    <p class="err" id="bkErr" hidden style="margin-top:8px"></p>
+    <button class="btn block" data-act="checkout" style="margin-top:12px">${esc(t('checkout'))} · ${money(tt.total)}</button>`;
+}
+function checkout() {
+  if (!basket.lines.length) return;
+  const need = !bkForm.name.trim() || (basket.type !== 'dine' && !bkForm.phone.trim()) || (basket.type === 'delivery' && !bkForm.address.trim());
+  if (need) { const e = $('#bkErr'); e.textContent = t('need_details'); e.hidden = false; return; }
+  const tt = totals(basket.lines, { promo: basket.promo });
+  bkDone = createOrder({ source: 'online', type: basket.type, table: basket.type === 'dine' ? basket.table : '', lines: basket.lines, ...tt, svcPct: 0,
+    discLabel: tt.disc ? basket.promo : '', guest: bkForm.name.trim(), phone: bkForm.phone.trim(), address: basket.type === 'delivery' ? bkForm.address.trim() : '' });
+  basket = { type: basket.type, table: '', lines: [], promo: '' }; saveBasket();
+}
+
+// Dish modal — shared by the public menu (ctx 'menu') and the till (ctx 'pos')
+let dm = null;
+function openDish(id, ctx = 'menu') {
+  const it = BY_ID[id]; if (!it) return;
+  const saved = store.get('sbk_askprices', {})[id];
+  dm = { it, ctx, protein: it.protein ? 'Chicken' : '', base: it.base ? 'steamed' : '', spice: false, qty: 1, price: saved || '' };
+  $('#dmTitle').textContent = it.name;
+  const chip = (k, v, label, extra = '') => `<button class="chip ${String(dm[k]) === String(v) ? 'active' : ''}" data-act="dmSet" data-k="${k}" data-v="${v}">${esc(label)}${extra ? `<small>${esc(extra)}</small>` : ''}</button>`;
+  let h = '';
+  if (it.protein) h += `<div class="optg"><span>${esc(t('opt_protein'))}</span><div class="chips">${chip('protein','Chicken',t('chicken'))}${chip('protein','Prawn',t('prawn'))}${chip('protein','Tofu',t('tofu'))}</div></div>`;
+  if (it.base) h += `<div class="optg"><span>${esc(t('opt_base'))}</span><div class="chips">${chip('base','steamed',t('steamed'),t('included'))}${chip('base','efr',t('efr'),'+£1.00')}${chip('base','noodles',t('noodles'),'+£1.00')}</div></div>`;
+  if (it.spice) h += `<div class="optg"><span>${esc(t('opt_spice'))}</span><div class="chips">${chip('spice',false,t('regular'))}${chip('spice',true,t('fiery'))}</div></div>`;
+  if (it.price == null) h += ctx === 'pos'
+    ? `<div class="optg"><label for="dmPrice">Price (£)</label><input class="inp" id="dmPrice" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(dm.price)}" data-in="dmPrice" placeholder="0.00"></div>`
+    : `<p style="color:var(--stone);font-size:14px;margin-bottom:20px">${esc(t('ask_note'))}</p>`;
+  h += `<div class="optg" style="margin-bottom:0"><label for="dmNote">${esc(t('opt_notes'))}</label><div class="field"><textarea id="dmNote" placeholder="${esc(t('notes_ph'))}"></textarea></div></div>`;
+  $('#dmBody').innerHTML = h;
+  $('#dmFoot').innerHTML = `<span class="qty"><button data-act="dmQty" data-v="-1" aria-label="-">${ic('minus')}</button><span id="dmQty">1</span><button data-act="dmQty" data-v="1" aria-label="+">${ic('plus')}</button></span><button class="btn" data-act="dmAdd" id="dmAddBtn"></button>`;
+  dmLabel(); openOv('dishModal');
+}
+function dmLabel() {
+  const l = mkLine(dm.it, dm);
+  $('#dmQty').textContent = dm.qty;
+  $('#dmAddBtn').textContent = (dm.ctx === 'pos' ? 'Add to ticket' : t('add_basket')) + ' · ' + (l.ask ? t('ask') : money(l.price * dm.qty));
+}
+function dmAdd() {
+  const line = mkLine(dm.it, { ...dm, note: $('#dmNote').value });
+  if (dm.ctx === 'pos') {
+    if (dm.it.price == null && dm.price > 0) { const p = store.get('sbk_askprices', {}); p[dm.it.id] = +dm.price; store.set('sbk_askprices', p); }
+    addLine(ticket.lines, line); saveTicket(); renderTicket();
+  } else { bkDone = null; addLine(basket.lines, line); saveBasket(); toast(t('added')); }
+  closeOv('dishModal');
+}
+
+/* ---------- G. Reservations ---------- */
+const res = { date: today(), time: '19:00', party: 2, table: null };
+let resInit = false, prefill = null;
+const isOccupied = id => getOrders().some(o => o.type === 'dine' && +o.table === id && o.day === today() && !(o.paid && o.status === 'done'));
+// Live status for a table at a date + time: occupied (open dine-in order today) > reserved > available
+function tableStatus(id, date, time) {
+  if (date === today() && isOccupied(id)) return { s: 'occupied' };
+  const r = getRes().find(r => r.table === id && r.date === date && Math.abs(tmin(r.time) - tmin(time)) < BOOKING_MINUTES);
+  return r ? { s: 'reserved', r } : { s: 'available' };
+}
+const shortName = n => { const p = String(n).trim().split(/\s+/); return p[0] + (p[1] ? ' ' + p[1][0] + '.' : ''); };
+function renderRes() {
+  if (!resInit) {
+    $('#rTime').innerHTML = SLOTS.map(s => `<option>${s}</option>`).join('');
+    $('#rDate').min = today(); resInit = true;
+  }
+  if (prefill) { Object.assign(res, { table: null }, prefill.date && { date: prefill.date }, prefill.time && { time: prefill.time }, prefill.party && { party: prefill.party }); $('#rNotes').value = prefill.notes || ''; prefill = null; }
+  $('#rParty').innerHTML = [1,2,3,4,5,6].map(n => `<option value="${n}" ${n === res.party ? 'selected' : ''}>${n} ${esc(t('guests'))}</option>`).join('');
+  $('#rDate').value = res.date; $('#rTime').value = res.time;
+  renderFloor(); renderBooked();
+}
+function renderFloor() {
+  if (res.table && tableStatus(res.table, res.date, res.time).s !== 'available') res.table = null;
+  $('#floor').innerHTML = ZONES.map(z => `<div class="zone">${esc(t('z_' + z))}</div><div class="tables">${TABLES.filter(tb => tb.zone === z).map(tb => {
+    const st = tableStatus(tb.id, res.date, res.time), sel = res.table === tb.id;
+    const label = sel ? t('st_selected') : st.s === 'reserved' ? t('st_reserved') + ' · ' + st.r.time : t('st_' + st.s);
+    return `<button type="button" class="tbl ${st.s} ${sel ? 'sel' : ''}" data-act="pickTable" data-id="${tb.id}" ${st.s !== 'available' ? 'aria-disabled="true"' : ''}><b>${tb.id}</b><small>${tb.seats} ${esc(t('seats'))}</small><em><i class="dot ${sel ? 'selected' : st.s}" ${sel ? 'style="background:#fff"' : ''}></i>${esc(label)}</em></button>`;
+  }).join('')}</div>`).join('');
+  $('#rSel').textContent = res.table ? `${t('table')} ${res.table} · ${TABLES[res.table - 1].seats} ${t('seats')}` : '—';
+}
+function renderBooked() {
+  $('#bookedFor').textContent = '· ' + fmtDate(res.date);
+  const list = getRes().filter(r => r.date === res.date).sort((a, b) => tmin(a.time) - tmin(b.time) || a.table - b.table);
+  // Guests see first name + initial only; phone and email never leave the booking record
+  $('#bookedList').innerHTML = list.length ? list.map(r => `<li><b>${r.time}</b><span>${esc(t('table'))} ${r.table}</span><span>${esc(shortName(r.name))} · ${r.party} ${esc(t('guests'))}</span>${Math.abs(tmin(r.time) - tmin(res.time)) < BOOKING_MINUTES ? `<span class="now">${esc(t('this_time'))}</span>` : '<span></span>'}</li>`).join('')
+    : `<li style="display:block;color:var(--stone)">${esc(t('none_booked'))}</li>`;
+}
+function submitBooking() {
+  const err = m => { const e = $('#rErr'); e.textContent = m; e.hidden = !m; };
+  const name = $('#rName').value.trim(), phone = $('#rPhone').value.trim(), email = $('#rEmail').value.trim();
+  if (!res.table) return err(t('err_table'));
+  if (!name || phone.replace(/\D/g, '').length < 7 || !/^\S+@\S+\.\S+$/.test(email)) return err(t('err_required'));
+  if (TABLES[res.table - 1].seats < res.party) return err(t('err_small'));
+  if (tableStatus(res.table, res.date, res.time).s !== 'available') { renderFloor(); return err(t('err_taken')); }
+  err('');
+  const r = { id: 'r' + uid(), ref: 'SBK-' + Math.random().toString(36).slice(2, 6).toUpperCase(), table: res.table, date: res.date, time: res.time, party: res.party, name, phone, email, notes: $('#rNotes').value.trim() };
+  const all = getRes(); all.push(r); res.table = null; saveRes(all);
+  ['rName','rPhone','rEmail','rNotes'].forEach(i => $('#' + i).value = '');
+  $('#passBody').innerHTML = `<div class="pass"><div class="pass-top"><div><small style="color:#F3DADA">${esc(t('booking_confirmed'))}</small><b>SHABANKYO</b></div><svg><use href="#logo"/></svg></div>
+    <div class="pass-mid"><div><small>${esc(t('date'))}</small><b>${esc(fmtDate(r.date))}</b></div><div><small>${esc(t('time'))}</small><b>${r.time}</b></div>
+    <div><small>${esc(t('table'))}</small><b>${r.table}</b></div><div><small>${esc(t('party'))}</small><b>${r.party} ${esc(t('guests'))}</b></div>
+    <div style="grid-column:1/-1"><small>${esc(t('name'))}</small><b>${esc(r.name)}</b></div></div>
+    <div class="pass-bot"><div><small>${esc(t('ref'))}</small><b>${r.ref}</b></div><small style="max-width:15ch;text-align:right">${esc(t('pass_note'))}</small></div></div>`;
+  openOv('passModal');
+}
+
+/* ---------- H. POS / till ---------- */
+const newTicket = () => ({ type: 'dine', table: '', lines: [], pct: 0, amt: 0, promo: '', svc: 0, pay: 'card', tendered: 0, guests: 2, orderId: null });
+let ticket = store.get('sbk_ticket', null) || newTicket();
+let posCat = 'all', posQ = '';
+const saveTicket = () => store.set('sbk_ticket', ticket);
+const getHeld = () => store.get('sbk_held', []);
+const tkTotals = () => totals(ticket.lines, { promo: ticket.promo, pct: ticket.pct, amt: ticket.amt, service: ticket.svc });
+const tkDiscLabel = () => [ticket.promo && `${ticket.promo} ${PROMOS[ticket.promo]}%`, +ticket.pct ? ticket.pct + '%' : '', +ticket.amt ? money(ticket.amt) + ' off' : ''].filter(Boolean).join(' + ');
+
+function renderPos() {
+  $('#posTabs').innerHTML = ['all', ...CATS].map(c => `<button data-act="posCat" data-v="${c}" class="${c === posCat ? 'active' : ''}">${c === 'all' ? 'All' : CAT_EN[c]}</button>`).join('');
+  renderPosGrid(); renderTicket(); moveInk($('#posTabs'));
+}
+function renderPosGrid() {
+  const q = posQ.trim().toLowerCase(), ask = store.get('sbk_askprices', {});
+  const items = MENU.filter(m => (posCat === 'all' || m.cat === posCat) && (!q || m.name.toLowerCase().includes(q)));
+  $('#posGrid').innerHTML = items.map(m => `<button class="pbtn" data-act="posTap" data-id="${m.id}"><b>${esc(m.name)}</b>${m.price == null ? `<span class="ask">${ask[m.id] ? money(ask[m.id]) : 'Set price'}</span>` : `<span>${money(m.price)}</span>`}</button>`).join('') || '<p class="tk-empty">No dishes found.</p>';
+}
+function renderTableSelect() {
+  const now = hhmm();
+  $('#tkTable').innerHTML = '<option value="">No table</option>' + TABLES.map(tb => { const st = tableStatus(tb.id, today(), now);
+    const txt = st.s === 'reserved' ? `Reserved ${st.r.time}` : st.s === 'occupied' ? 'Occupied' : 'Available';
+    return `<option value="${tb.id}" ${+ticket.table === tb.id ? 'selected' : ''}>Table ${tb.id} · ${tb.seats} seats · ${txt}</option>`; }).join('');
+}
+function renderTicket() {
+  const seg = (id, k) => $$('#' + id + ' button').forEach(b => b.classList.toggle('active', String(ticket[k]) === b.dataset.v));
+  seg('tkType', 'type'); seg('tkPct', 'pct'); seg('tkSvc', 'svc'); seg('tkPay', 'pay');
+  const ord = ticket.orderId && getOrders().find(o => o.id === ticket.orderId);
+  $('#tkNo').textContent = ord ? `#${ord.no} · sent` : '';
+  $('#tkTableWrap').hidden = ticket.type !== 'dine'; renderTableSelect();
+  $('#tkLines').innerHTML = ticket.lines.length ? ticket.lines.map((l, i) => `<div class="tl"><div><b>${esc(l.name)}</b>${linesHtmlTags(l)}</div>
+    <span class="qty"><button data-act="tkQty" data-i="${i}" data-v="-1" aria-label="-">${ic('minus')}</button><span>${l.qty}</span><button data-act="tkQty" data-i="${i}" data-v="1" aria-label="+">${ic('plus')}</button></span>
+    ${l.ask ? `<input class="lp" type="number" min="0" step="0.01" placeholder="£ price" data-in="tkLinePrice" data-i="${i}" aria-label="Set price">` : `<span class="p">${money(l.price * l.qty)}</span>`}
+    <button class="del" data-act="tkQty" data-i="${i}" data-v="-999" aria-label="Remove">${ic('trash')}</button></div>`).join('') : '<p class="tk-empty">Tap a dish to start a ticket.</p>';
+  if (document.activeElement !== $('#tkPromo')) $('#tkPromo').value = ticket.promo;
+  if (document.activeElement !== $('#tkAmt')) $('#tkAmt').value = ticket.amt || '';
+  if (document.activeElement !== $('#tkTender')) $('#tkTender').value = ticket.tendered || '';
+  $('#payCash').hidden = ticket.pay !== 'cash'; $('#payCard').hidden = ticket.pay !== 'card'; $('#paySplit').hidden = ticket.pay !== 'split';
+  renderTkTotals();
+  $('#heldCount').textContent = getHeld().length;
+}
+function renderTkTotals() {
+  const tt = tkTotals();
+  $('#tkTotals').innerHTML = `<div><span>Subtotal</span><span class="num">${money(tt.sub)}</span></div>
+    ${tt.disc ? `<div style="color:var(--ok)"><span>Discount (${esc(tkDiscLabel())})</span><span class="num">−${money(tt.disc)}</span></div>` : ''}
+    ${tt.svc ? `<div><span>Service (${ticket.svc}%)</span><span class="num">${money(tt.svc)}</span></div>` : ''}
+    <div class="tot"><span>Total</span><span class="num">${money(tt.total)}</span></div>
+    <small>VAT (20% incl.) ${money(tt.vat)} · Net ${money(tt.net - tt.vat)}</small>`;
+  $('#tkChange').textContent = money(Math.max(0, (+ticket.tendered || 0) - tt.total));
+  $('#tkGuests').textContent = ticket.guests; $('#tkPer').textContent = money(tt.total / ticket.guests);
+  $('#tkPayBtn').textContent = `Complete payment · ${money(tt.total)}`;
+}
+// Create the kitchen/history order for this ticket, or update it if already sent
+function upsertTicketOrder() {
+  const tt = tkTotals();
+  const data = { type: ticket.type, table: ticket.type === 'dine' ? ticket.table : '', lines: ticket.lines, ...tt, svcPct: ticket.svc, discLabel: tkDiscLabel() };
+  const orders = getOrders(); let o = ticket.orderId && orders.find(x => x.id === ticket.orderId);
+  if (o) {
+    const sig = l => JSON.stringify(l.map(x => [x.key, x.qty]));
+    if (sig(o.lines) !== sig(ticket.lines) && o.status !== 'new') o.status = 'new';   // changed items go back to the queue
+    Object.assign(o, data); saveOrders(orders);
+  } else { o = createOrder({ source: 'pos', ...data }); ticket.orderId = o.id; saveTicket(); }
+  return o;
+}
+const tkBlocked = () => { if (!ticket.lines.length) { toast('Ticket is empty'); return true; } if (ticket.lines.some(l => l.ask)) { toast('Set a price for the "Ask us" items first'); return true; } return false; };
+function tkPayNow() {
+  if (tkBlocked()) return;
+  const tt = tkTotals();
+  if (ticket.pay === 'cash' && (+ticket.tendered || 0) < tt.total) return toast('Cash tendered is less than the total');
+  const o = upsertTicketOrder(); const orders = getOrders(); const x = orders.find(y => y.id === o.id);
+  Object.assign(x, { paid: true, pay: ticket.pay, paidAt: Date.now(), tendered: ticket.pay === 'cash' ? +ticket.tendered : null, change: ticket.pay === 'cash' ? r2(ticket.tendered - tt.total) : null, guests: ticket.pay === 'split' ? ticket.guests : null });
+  saveOrders(orders); ticket = newTicket(); saveTicket(); renderTicket();
+  showReceipt(x); toast(`Order #${x.no} paid`);
+}
+function renderHeld() {
+  const held = getHeld();
+  $('#heldBody').innerHTML = held.length ? `<table class="hist"><tbody>${held.map((h, i) => `<tr><td><b>${h.type === 'dine' && h.table ? 'Table ' + h.table : h.type === 'dine' ? 'Dine-In' : h.type[0].toUpperCase() + h.type.slice(1)}</b><br><span style="color:var(--stone)">${h.lines.reduce((s, l) => s + l.qty, 0)} items · held ${hhmm(new Date(h.heldAt))}</span></td>
+    <td class="r">${money(totals(h.lines, { promo: h.promo, pct: h.pct, amt: h.amt, service: h.svc }).total)}</td>
+    <td class="r"><button class="mini" data-act="heldRecall" data-i="${i}">Recall</button> <button class="mini" data-act="heldDel" data-i="${i}">Delete</button></td></tr>`).join('')}</tbody></table>` : '<p class="tk-empty">No held orders.</p>';
+}
+function holdTicket() { if (!ticket.lines.length) return false; const h = getHeld(); h.push({ ...ticket, heldAt: Date.now() }); store.set('sbk_held', h); ticket = newTicket(); saveTicket(); return true; }
+function renderSales() {
+  const day = getOrders().filter(o => o.day === today()).sort((a, b) => b.created - a.created);
+  const paid = day.filter(o => o.paid), sum = a => a.reduce((s, o) => s + o.total, 0), by = p => sum(paid.filter(o => o.pay === p));
+  const unpaid = day.filter(o => !o.paid);
+  const typeTxt = o => ({ dine: 'Dine-In', takeaway: 'Takeaway', collection: 'Collection', delivery: 'Delivery' }[o.type]) + (o.table ? ' · T' + o.table : '');
+  $('#salesBody').innerHTML = `<div class="stats">
+      <div class="stat"><small>Revenue today</small><b>${money(sum(paid))}</b></div>
+      <div class="stat"><small>Orders</small><b>${day.length}</b></div>
+      <div class="stat"><small>Cash</small><b>${money(by('cash'))}</b></div>
+      <div class="stat"><small>Card</small><b>${money(by('card'))}</b></div>
+      <div class="stat"><small>Split bills</small><b>${money(by('split'))}</b></div>
+      <div class="stat"><small>Unpaid (${unpaid.length})</small><b>${money(sum(unpaid))}</b></div>
+      <div class="stat"><small>VAT in revenue</small><b>${money(paid.reduce((s, o) => s + o.vat, 0))}</b></div>
+      <div class="stat"><small>Average order</small><b>${money(paid.length ? sum(paid) / paid.length : 0)}</b></div>
+    </div>
+    <div style="overflow-x:auto"><table class="hist"><thead><tr><th>No.</th><th>Time</th><th>Type</th><th>Source</th><th class="r">Total</th><th>Payment</th><th></th></tr></thead><tbody>
+    ${day.map(o => `<tr><td><b>#${o.no}</b></td><td>${hhmm(new Date(o.created))}</td><td>${typeTxt(o)}</td><td>${o.source === 'online' ? 'Online' : 'Till'}</td><td class="r"><b>${money(o.total)}</b></td>
+      <td><span class="pill ${o.paid ? 'paid' : 'unpaid'}">${o.paid ? o.pay.toUpperCase() : 'UNPAID'}</span></td>
+      <td class="r">${o.paid ? '' : `<button class="mini" data-act="openInTill" data-id="${o.id}">Open in till</button> `}<button class="mini" data-act="reprint" data-id="${o.id}">Receipt</button></td></tr>`).join('') || '<tr><td colspan="7" class="tk-empty">No orders yet today.</td></tr>'}
+    </tbody></table></div>`;
+}
+
+/* ---------- I. Kitchen display ---------- */
+const KCOLS = [['new','New / Queued','Start preparing'],['prep','Preparing','Mark ready'],['ready','Ready to Serve / Collect','Complete'],['done','Completed','']];
+function renderKitchen() {
+  const day = getOrders().filter(o => o.day === today());
+  $('#kds').innerHTML = KCOLS.map(([s, title, next]) => {
+    let list = day.filter(o => o.status === s).sort((a, b) => a.created - b.created);
+    if (s === 'done') list = list.reverse().slice(0, 12);
+    return `<div class="kcol" data-s="${s}"><div class="kcol-h"><span>${title}</span><i>${day.filter(o => o.status === s).length}</i></div>${list.map(o => {
+      const mins = Math.floor((Date.now() - o.created) / 60000);
+      const tag = o.type === 'dine' ? 'Dine-In' + (o.table ? ' · Table ' + o.table : '') : o.type[0].toUpperCase() + o.type.slice(1);
+      return `<article class="kt"><div class="kt-h"><b>#${o.no}</b><span class="kt-time ${s === 'done' ? '' : mins >= 25 ? 'late' : mins >= 15 ? 'warn' : ''}">${s === 'done' ? 'Done' : mins + ' min'}</span></div>
+        <div class="kt-tags"><span class="kt-tag">${esc(tag)}</span><span class="kt-tag src">${o.source === 'online' ? 'Online' : 'Till'}</span>${o.guest ? `<span class="kt-tag src">${esc(shortName(o.guest))}</span>` : ''}</div>
+        <ul>${o.lines.map(l => `<li><span class="q">${l.qty}×</span><span>${esc(l.name)}${l.mods.filter(m => m !== 'Steamed Rice').map(m => `<em>${esc(m)}</em>`).join('')}${l.note ? `<small>${esc(l.note)}</small>` : ''}</span></li>`).join('')}</ul>
+        <div class="kt-f">${next ? `<button class="go" data-act="kMove" data-id="${o.id}" data-d="1">${next}</button>` : ''}${s !== 'new' ? `<button class="back" data-act="kMove" data-id="${o.id}" data-d="-1">Undo</button>` : ''}</div></article>`;
+    }).join('') || '<p class="k-empty">Nothing here.</p>'}</div>`;
+  }).join('');
+}
+setInterval(() => { if (current === '/kitchen') renderKitchen(); }, 20000);   // keeps "time elapsed" current
+
+/* ---------- J. Receipt ---------- */
+function showReceipt(o) {
+  const row = (a, b, c = '') => `<div class="r ${c}"><span>${a}</span><span>${b}</span></div>`;
+  const type = ({ dine: 'DINE-IN', takeaway: 'TAKEAWAY', collection: 'COLLECTION', delivery: 'DELIVERY' }[o.type]) + (o.table ? ' · TABLE ' + o.table : '');
+  $('#rcBody').innerHTML = `<div class="rc"><h3>SHABANKYO</h3><p class="c">A TASTE OF JAPAN, THAILAND AND CHINA</p><p class="c">[Street address], [Town], [Postcode]</p><p class="c">VAT No. [GB 000 0000 00]</p><hr>
+    ${row(o.no ? 'Order #' + o.no : 'BILL', new Date(o.created || Date.now()).toLocaleString('en-GB', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' }))}<div>${type}</div><hr>
+    ${o.lines.map(l => row(`${l.qty} x ${esc(l.name)}`, money(l.price * l.qty)) + l.mods.map(m => `<div class="m">${esc(m)}</div>`).join('') + (l.note ? `<div class="m">* ${esc(l.note)}</div>` : '')).join('')}<hr>
+    ${row('Subtotal', money(o.sub))}${o.disc ? row('Discount' + (o.discLabel ? ' (' + esc(o.discLabel) + ')' : ''), '-' + money(o.disc)) : ''}${o.svc ? row(`Service ${o.svcPct}%`, money(o.svc)) : ''}
+    ${row('TOTAL', money(o.total), 't')}${row('VAT 20% included', money(o.vat))}<hr>
+    ${o.paid ? row('Paid by', o.pay.toUpperCase()) + (o.pay === 'cash' ? row('Tendered', money(o.tendered)) + row('Change', money(o.change)) : '') + (o.pay === 'split' ? row(`Split x ${o.guests}`, money(o.total / o.guests) + ' each') : '') : '<p class="c">** NOT YET PAID **</p>'}
+    <hr><p class="c">Thank you for dining with us</p><p class="c">FRESHLY PREPARED FOOD</p></div>`;
+  openOv('rcModal');
+}
+
+/* ---------- K. Events & boot ---------- */
+const ACT = {
+  lang(el) { lang = el.dataset.lang; store.set('sbk_lang', lang); applyI18n(); renderHours(); renderCats(); renderBasket(); route(); },
+  storyMore(el) { const open = $('#storyMore').classList.toggle('open'); el.setAttribute('aria-expanded', open); },
+  toggleNav() { $('#mnav').classList.toggle('open'); },
+  close(el) { el.closest('.ov').classList.remove('open'); },
+  openBasket() { if (bkDone && basket.lines.length) bkDone = null; renderBasket(); openOv('basket'); },
+  cat(el) { menuCat = el.dataset.v; $$('#catBar button').forEach(b => b.classList.toggle('active', b === el)); moveInk($('#catBar')); renderMenu(); el.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); },
+  offerTab(el) { offerTab = el.dataset.v; renderOffers(); },
+  dish(el) { openDish(el.dataset.id, 'menu'); },
+  quickAdd(el, e) { e.stopPropagation(); const it = BY_ID[el.dataset.id];
+    if (it.protein || it.base || it.spice) return openDish(it.id, 'menu');
+    bkDone = null; addLine(basket.lines, mkLine(it)); saveBasket(); toast(t('added')); },
+  dmSet(el) { const v = el.dataset.v; dm[el.dataset.k] = v === 'true' ? true : v === 'false' ? false : v; $$('.chip', el.parentNode).forEach(c => c.classList.toggle('active', c === el)); dmLabel(); },
+  dmQty(el) { dm.qty = Math.max(1, dm.qty + +el.dataset.v); dmLabel(); },
+  dmAdd,
+  bkType(el) { basket.type = el.dataset.v; saveBasket(); },
+  bkQty(el) { const l = basket.lines[+el.dataset.i]; l.qty += +el.dataset.v; if (l.qty < 1) basket.lines.splice(+el.dataset.i, 1); saveBasket(); },
+  bkPromo() { const c = $('#bkPromo').value.trim().toUpperCase(); if (!c) { basket.promo = ''; return saveBasket(); } if (PROMOS[c]) { basket.promo = c; saveBasket(); toast(t('promo_ok')); } else toast(t('promo_bad')); },
+  checkout,
+  copyCode(el) { const c = el.dataset.code; const done = () => { toast(t('copied') + ' · ' + c); };
+    try { navigator.clipboard.writeText(c).then(done, done); } catch (e) { done(); } },
+  bookEvent(el) { const o = OFFERS().find(x => x.id === el.dataset.id); prefill = o.date ? { date: o.date, time: o.time, notes: o.title } : { ...o.book }; if (current === '/reservations') renderRes(); else location.hash = '#/reservations'; },
+  pickTable(el) { const id = +el.dataset.id; if (tableStatus(id, res.date, res.time).s !== 'available') return; res.table = res.table === id ? null : id; renderFloor(); $('#rErr').hidden = true; },
+  // POS
+  posCat(el) { posCat = el.dataset.v; $$('#posTabs button').forEach(b => b.classList.toggle('active', b === el)); moveInk($('#posTabs')); renderPosGrid(); },
+  posTap(el) { const it = BY_ID[el.dataset.id]; if (it.price == null || it.protein || it.base || it.spice) return openDish(it.id, 'pos'); addLine(ticket.lines, mkLine(it)); saveTicket(); renderTicket(); },
+  tkSet(el) { const k = el.dataset.k, v = el.dataset.v; ticket[k] = ['pct','svc'].includes(k) ? +v : v; saveTicket(); renderTicket(); },
+  tkQty(el) { const l = ticket.lines[+el.dataset.i]; l.qty += +el.dataset.v; if (l.qty < 1) ticket.lines.splice(+el.dataset.i, 1); saveTicket(); renderTicket(); },
+  tkPromo() { const c = $('#tkPromo').value.trim().toUpperCase(); if (c && !PROMOS[c]) return toast('Promo code not recognised'); ticket.promo = c; saveTicket(); renderTicket(); toast(c ? `${c} applied: ${PROMOS[c]}% off` : 'Promo removed'); },
+  tkCash(el) { const v = el.dataset.v; ticket.tendered = v === 'clear' ? 0 : v === 'exact' ? tkTotals().total : r2((+ticket.tendered || 0) + +v); saveTicket(); $('#tkTender').value = ticket.tendered || ''; renderTkTotals(); },
+  tkGuests(el) { ticket.guests = Math.min(20, Math.max(2, ticket.guests + +el.dataset.v)); saveTicket(); renderTkTotals(); },
+  tkSend() { if (tkBlocked()) return; const o = upsertTicketOrder(); renderTicket(); toast(`Order #${o.no} sent to kitchen`); },
+  tkHold() { if (holdTicket()) { renderTicket(); toast('Order held'); } else toast('Ticket is empty'); },
+  tkClear() { ticket = newTicket(); saveTicket(); renderTicket(); },
+  tkPrint() { if (!ticket.lines.length) return toast('Ticket is empty'); const o = ticket.orderId && getOrders().find(x => x.id === ticket.orderId);
+    showReceipt({ no: o ? o.no : '', created: o ? o.created : Date.now(), type: ticket.type, table: ticket.type === 'dine' ? ticket.table : '', lines: ticket.lines, ...tkTotals(), svcPct: ticket.svc, discLabel: tkDiscLabel(), paid: false }); },
+  tkPayNow,
+  openHeld() { renderHeld(); openOv('heldModal'); },
+  heldRecall(el) { const h = getHeld(); const [x] = h.splice(+el.dataset.i, 1); store.set('sbk_held', h); holdTicket(); delete x.heldAt; ticket = x; saveTicket(); closeOv('heldModal'); if (current !== '/pos') location.hash = '#/pos'; else renderTicket(); },
+  heldDel(el) { const h = getHeld(); h.splice(+el.dataset.i, 1); store.set('sbk_held', h); renderHeld(); $('#heldCount').textContent = h.length; },
+  openSales() { renderSales(); openOv('salesModal'); },
+  reprint(el) { const o = getOrders().find(x => x.id === el.dataset.id); if (o) showReceipt(o); },
+  // Load an unpaid order (e.g. an online order) into the till so it can be priced and paid
+  openInTill(el) { const o = getOrders().find(x => x.id === el.dataset.id); if (!o) return; holdTicket();
+    ticket = { ...newTicket(), type: o.type === 'collection' ? 'takeaway' : o.type, table: o.table || '', lines: JSON.parse(JSON.stringify(o.lines)), svc: o.svcPct || 0, promo: PROMOS[o.discLabel] ? o.discLabel : '', orderId: o.id };
+    saveTicket(); closeOv('salesModal'); if (current !== '/pos') location.hash = '#/pos'; else renderTicket(); },
+  kMove(el) { const order = ['new','prep','ready','done'], orders = getOrders(), o = orders.find(x => x.id === el.dataset.id); if (!o) return;
+    o.status = order[Math.max(0, Math.min(3, order.indexOf(o.status) + +el.dataset.d))]; saveOrders(orders); },
+  print() { window.print(); }
+};
+document.addEventListener('click', e => { const el = e.target.closest('[data-act]'); if (el && ACT[el.dataset.act]) ACT[el.dataset.act](el, e); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') $$('.ov.open').forEach(o => o.classList.remove('open'));
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('article.dish')) { e.preventDefault(); openDish(e.target.dataset.id, 'menu'); }
+});
+const IN = {
+  menuSearch(el) { menuQ = el.value; renderMenu(); },
+  posSearch(el) { posQ = el.value; renderPosGrid(); },
+  bkForm(el) { bkForm[el.dataset.k] = el.value; },
+  dmPrice(el) { dm.price = +el.value || ''; dmLabel(); },
+  tkAmt(el) { ticket.amt = Math.max(0, +el.value || 0); saveTicket(); renderTkTotals(); },
+  tkTender(el) { ticket.tendered = Math.max(0, +el.value || 0); saveTicket(); renderTkTotals(); }
+};
+document.addEventListener('input', e => { const k = e.target.dataset && e.target.dataset.in; if (IN[k]) IN[k](e.target); });
+document.addEventListener('change', e => {
+  const el = e.target, k = el.dataset && el.dataset.in;
+  if (k === 'res') { res.date = $('#rDate').value || today(); res.time = $('#rTime').value; res.party = +$('#rParty').value; renderFloor(); renderBooked(); }
+  if (k === 'bkTable') { basket.table = el.value; store.set('sbk_basket', basket); }
+  if (k === 'tkTable') { ticket.table = el.value; saveTicket(); }
+  if (k === 'tkLinePrice') { const l = ticket.lines[+el.dataset.i], p = +el.value; if (p > 0) { l.price = r2(p); l.ask = false; l.key += '|' + p; const a = store.get('sbk_askprices', {}); a[l.id] = l.price; store.set('sbk_askprices', a); saveTicket(); renderTicket(); renderPosGrid(); } }
+});
+$('#resForm').addEventListener('submit', e => { e.preventDefault(); submitBooking(); });
+$('#enqForm').addEventListener('submit', e => {
+  e.preventDefault(); const n = $('#cName').value.trim(), em = $('#cEmail').value.trim(), m = $('#cMsg').value.trim();
+  const bad = !n || !/^\S+@\S+\.\S+$/.test(em) || !m; $('#cErr').hidden = !bad; $('#cErr').textContent = t('err_enq'); $('#cOk').hidden = true; if (bad) return;
+  // No server in a single-file build: enquiries are stored locally. Point this at your form endpoint for launch.
+  const all = store.get('sbk_enquiries', []); all.push({ at: Date.now(), name: n, email: em, subject: $('#cSubject').value.trim(), message: m }); store.set('sbk_enquiries', all);
+  e.target.reset(); $('#cOk').textContent = t('sent_ok'); $('#cOk').hidden = false;
+});
+window.addEventListener('hashchange', route);
+window.addEventListener('scroll', onScroll, { passive: true });
+window.addEventListener('resize', () => $$('.tabs').forEach(moveInk));
+window.addEventListener('storage', e => { if (e.key && e.key.startsWith('sbk_')) refreshLive(); });   // other tabs: till <-> kitchen
+
+// First-load demo data so Booked Tables and the Kitchen Display look alive
+function seed() {
+  if (store.get('sbk_seeded', false)) return;
+  const d0 = today(), d1 = ymd(new Date(Date.now() + 864e5));
+  const R = (table, date, time, party, name, notes = '') => ({ id: 'r' + uid() + table, ref: 'SBK-' + (1000 + table * 37).toString(36).toUpperCase(), table, date, time, party, name, phone: '', email: '', notes, demo: true });
+  store.set('sbk_reservations', [R(5,d0,'18:30',4,'Priya Shah'), R(9,d0,'19:00',6,'Tom Hughes','Birthday'), R(2,d0,'19:30',2,'Mei Lin'), R(11,d0,'20:00',4,'Sam Okafor'), R(10,d1,'13:00',6,'Hannah Reid'), R(1,d1,'19:00',2,'Arun Gurung','Vegetarian')]);
+  const L = (id, o) => mkLine(BY_ID[id], o);
+  const mk = (no, mins, status, source, type, table, lines, guest = '') => ({ id: 'o' + uid() + no, no, day: d0, created: Date.now() - mins * 6e4, status, paid: false, pay: null, source, type, table, lines, ...totals(lines), svcPct: 0, discLabel: '', guest, demo: true });
+  store.set('sbk_orders', [
+    mk(1041, 9, 'prep', 'pos', 'dine', '7', [L('honey-garlic', { protein: 'Tofu', base: 'efr' }), L('thai-green-curry', { base: 'steamed' }), L('chicken-wings', { spice: true })]),
+    mk(1042, 3, 'new', 'online', 'collection', '', [L('pad-thai', { qty: 2 }), L('vegetable-spring-roll'), L('prawn-crackers', { note: 'No nuts please' })], 'Jess Carter')
+  ]);
+  store.set('sbk_seq', 1042); store.set('sbk_seeded', true);
+}
+
+seed();
+$('#yr').textContent = new Date().getFullYear();
+$('#statDishes').dataset.count = MENU.length;
+fillStaticPhotos(); applyI18n(); renderHours(); renderCats(); renderBasket(); route();
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => $$('.tabs').forEach(moveInk));
+</script>
+</body>
+</html>

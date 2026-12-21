@@ -1,0 +1,30 @@
+{
+  "name": "shabankyo-platform",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@11.9.0",
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=10.0.0"
+  },
+  "scripts": {
+    "dev": "concurrently -n api,web -c cyan,magenta \"pnpm --filter @shabankyo/backend dev\" \"pnpm --filter @shabankyo/frontend dev\"",
+    "build": "pnpm --filter @shabankyo/shared build && pnpm --filter @shabankyo/backend build && pnpm --filter @shabankyo/frontend build",
+    "typecheck": "pnpm --filter @shabankyo/shared typecheck && pnpm --filter @shabankyo/backend typecheck && pnpm --filter @shabankyo/frontend typecheck",
+    "lint": "pnpm --filter @shabankyo/backend lint && pnpm --filter @shabankyo/frontend lint",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "pnpm --filter @shabankyo/shared test && pnpm --filter @shabankyo/backend test",
+    "db:generate": "pnpm --filter @shabankyo/backend db:generate",
+    "db:migrate": "pnpm --filter @shabankyo/backend db:migrate",
+    "db:seed": "pnpm --filter @shabankyo/backend db:seed",
+    "tenant:create": "pnpm --filter @shabankyo/backend tenant:create"
+  },
+  "devDependencies": {
+    "@types/node": "^22.14.0",
+    "concurrently": "^9.1.2",
+    "prettier": "^3.5.3",
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1"
+  }
+}
