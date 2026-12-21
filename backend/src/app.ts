@@ -8,10 +8,12 @@ import { loadEnv } from './config/env.js';
 import { AppError } from './lib/errors.js';
 import { registerAuthRoutes } from './routes/auth.routes.js';
 import { registerContactRoutes } from './routes/contact.routes.js';
+import { registerFloorRoutes } from './routes/floor.routes.js';
 import { registerHealthRoutes } from './routes/health.routes.js';
 import { registerMenuRoutes } from './routes/menu.routes.js';
 import { registerOffersRoutes } from './routes/offers.routes.js';
 import { registerOrderRoutes } from './routes/order.routes.js';
+import { registerReservationRoutes } from './routes/reservation.routes.js';
 import { registerSettingsRoutes } from './routes/settings.routes.js';
 import { getTenantDb } from './tenant/db-factory.js';
 import { resolveTenantForRequest } from './tenant/resolver.js';
@@ -92,6 +94,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   await registerOffersRoutes(app);
   await registerOrderRoutes(app);
   await registerContactRoutes(app);
+  await registerReservationRoutes(app);
+  await registerFloorRoutes(app);
 
   return app;
 }
