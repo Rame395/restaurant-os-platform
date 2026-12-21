@@ -5,6 +5,8 @@ import {
   OrderSourceSchema,
   OrderStatusSchema,
   OrderTypeSchema,
+  PaymentMethodSchema,
+  PaymentStatusSchema,
   PrepStationSchema,
 } from '../enums.js';
 
@@ -59,6 +61,19 @@ export const StaffOrderLineViewSchema = z.object({
 });
 export type StaffOrderLineView = z.infer<typeof StaffOrderLineViewSchema>;
 
+export const PaymentSummarySchema = z.object({
+  id: z.string(),
+  method: PaymentMethodSchema,
+  status: PaymentStatusSchema,
+  amountMinor: z.number().int(),
+  tenderedMinor: z.number().int().nullable(),
+  changeMinor: z.number().int().nullable(),
+  splitGuests: z.number().int().nullable(),
+  providerRef: z.string().nullable(),
+  paidAt: z.string(),
+});
+export type PaymentSummary = z.infer<typeof PaymentSummarySchema>;
+
 export const StaffOrderViewSchema = z.object({
   id: z.string(),
   orderNumber: z.number().int(),
@@ -78,6 +93,8 @@ export const StaffOrderViewSchema = z.object({
   vatMinor: z.number().int(),
   totalMinor: z.number().int(),
   isPaid: z.boolean(),
+  paidAt: z.string().nullable(),
+  payments: z.array(PaymentSummarySchema),
   receivedAt: z.string(),
   preparingAt: z.string().nullable(),
   readyAt: z.string().nullable(),
