@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import {
@@ -12,6 +12,7 @@ import {
 } from '@shabankyo/shared';
 import { LOCALE_TO_INTL, type AppLocale } from '@/i18n/locales';
 import { apiFetch, ApiClientError } from '@/lib/api-client';
+import { connectPublicFloorStream } from '@/lib/realtime';
 import { useBasket } from './BasketProvider';
 import { BrandLogo } from './BrandLogo';
 import { Icon } from './Icon';
@@ -48,6 +49,13 @@ export function ReservationsClient({
   const [submitting, setSubmitting] = useState(false);
   const [pass, setPass] = useState<ReservationPassResponse | null>(null);
 
+  const dateRef = useRef(date);
+  const timeRef = useRef(time);
+  useEffect(() => {
+    dateRef.current = date;
+    timeRef.current = time;
+  }, [date, time]);
+
   const refreshAvailability = useCallback(async (nextDate: string, nextTime: string) => {
     try {
       const qs = new URLSearchParams({ date: nextDate, time: nextTime });
@@ -60,6 +68,14 @@ export function ReservationsClient({
       // Keep previous availability on transient network error
     }
   }, []);
+
+  useEffect(() => {
+    return connectPublicFloorStream({
+      onEvent: () => {
+        void refreshAvailability(dateRef.current, timeRef.current);
+      },
+    });
+  }, [refreshAvailability]);
 
   useEffect(() => {
     // Clear selected table if it is no longer available
@@ -214,6 +230,7 @@ export function ReservationsClient({
                             <button
                               key={tb.id}
                               type="button"
+                              data-testid={`res-table-${tb.tableNumber}`}
                               className={`tbl ${stCls} ${isSel ? 'sel' : ''}`}
                               aria-disabled={disabled}
                               onClick={() => {

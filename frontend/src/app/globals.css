@@ -1060,8 +1060,16 @@ img {
 .tk .seg button { height: 44px; }
 .tk .seg.sm button { height: 38px; font-size: 13px; }
 .tk .inp { height: 40px; font-size: 14px; }
-.tk-actions { flex: none; padding: 12px 16px; border-top: 1px solid var(--line); display: grid; grid-template-columns: 1fr 1fr; gap: 8px; background: var(--white); }
-.tk-actions .btn { height: 48px; padding: 0 8px; font-size: 14px; white-space: nowrap; }
+.cashq { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 8px; }
+.cashq button { height: 44px; border: 1px solid var(--line); border-radius: 4px; font-weight: 700; font-size: 14px; background: var(--canvas); }
+.cashq button:hover { border-color: var(--ink); }
+.change { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; padding: 10px 12px; background: var(--linen); border-radius: 4px; font-weight: 700; }
+.change b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.tk-actions { flex: none; padding: 12px 16px; border-top: 1px solid var(--line); display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; background: var(--white); }
+.tk-actions .btn { height: 50px; padding: 0 6px; font-size: 14px; white-space: nowrap; }
+@media(max-width: 1180px) { .tk-actions .btn { font-size: 12.5px; gap: 6px; } }
+.tk-actions .pay { grid-column: 1/-1; height: 56px; font-size: 16px; background: var(--ok); border-color: var(--ok); color: #fff; }
+.tk-actions .pay:hover { background: #245833; border-color: #245833; }
 .tk-actions .send-full { grid-column: 1/-1; height: 52px; font-size: 15px; }
 @media(max-width: 860px) {
   .pos { grid-template-columns: 1fr; height: auto; }
@@ -1077,6 +1085,34 @@ img {
 .hist .r { text-align: right; font-variant-numeric: tabular-nums; }
 .mini { height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 4px; font-size: 12px; font-weight: 600; background: var(--white); }
 .mini:hover { border-color: var(--ink); }
+
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 22px; }
+.stat { border: 1px solid var(--line); border-radius: 4px; padding: 14px; background: var(--canvas); }
+.stat small { display: block; font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--stone); }
+.stat b { font-family: var(--serif); font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+@media(max-width: 640px) { .stats { grid-template-columns: 1fr 1fr; } }
+.pill { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 3px; border: 1px solid var(--line); white-space: nowrap; }
+.pill.paid { color: var(--ok); border-color: var(--ok); }
+.pill.unpaid { color: var(--res); border-color: var(--res); }
+
+/* 80mm thermal receipt & print stylesheet */
+.rc { width: 302px; margin: 0 auto; background: #fff; color: #000; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.45; padding: 14px 12px; border: 1px solid var(--line); }
+.rc h3 { text-align: center; font-size: 18px; letter-spacing: .14em; font-weight: 700; }
+.rc .c { text-align: center; }
+.rc hr { border: 0; border-top: 1px dashed #000; margin: 8px 0; }
+.rc .r { display: flex; justify-content: space-between; gap: 10px; }
+.rc .m { padding-left: 14px; font-size: 11px; }
+.rc .t { font-size: 15px; font-weight: 700; }
+@media print {
+  @page { size: 80mm auto; margin: 3mm; }
+  body { background: #fff; }
+  body > *:not(#rcModal) { display: none !important; }
+  #rcModal { position: static; visibility: visible; }
+  #rcModal .ov-bg, #rcModal .ov-head, #rcModal .ov-foot { display: none; }
+  #rcModal .modal { position: static; transform: none; opacity: 1; width: auto; max-height: none; }
+  #rcModal .ov-body { padding: 0; overflow: visible; }
+  .rc { border: 0; width: 72mm; padding: 0; }
+}
 
 /* Kitchen display */
 .kbar { background: var(--ink); color: #fff; padding: 10px 14px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; border-top: 1px solid #3A3733; }

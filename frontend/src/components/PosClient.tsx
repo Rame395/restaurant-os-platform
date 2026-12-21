@@ -5,20 +5,28 @@ import { useRouter } from 'next/navigation';
 import {
   AuthResponseSchema,
   calculateTotalsMinor,
+  DailySalesSummaryResponseSchema,
   formatMoney,
   HeldTicketsListResponseSchema,
   KitchenOrdersResponseSchema,
   PublicMenuResponseSchema,
   PublicSettingsResponseSchema,
+  ReceiptResponseSchema,
+  SettlePaymentResponseSchema,
+  StaffFloorResponseSchema,
   StaffOrderViewSchema,
   ValidatePromoResponseSchema,
   type AuthUser,
+  type DailySalesSummaryResponse,
   type HeldTicket,
   type MenuCategoryPublic,
   type MenuItemPublic,
+  type PaymentMethod,
   type PosOrderType,
   type PublicSettingsResponse,
   type PublicTable,
+  type ReceiptResponse,
+  type StaffFloorTable,
   type StaffOrderView,
 } from '@shabankyo/shared';
 import { Icon } from '@/components/Icon';
@@ -53,7 +61,16 @@ interface TicketState {
   promoPercentOff: number;
   promoFixedMinor: number;
   svcBp: number;
+  pay: PaymentMethod;
+  tenderedPounds: string;
+  guests: number;
+  idempotencyKey: string;
 }
+
+const makeIdempotencyKey = () =>
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `pay_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 
 const emptyTicket = (): TicketState => ({
   orderId: null,
@@ -69,6 +86,10 @@ const emptyTicket = (): TicketState => ({
   promoPercentOff: 0,
   promoFixedMinor: 0,
   svcBp: 0,
+  pay: 'CARD',
+  tenderedPounds: '',
+  guests: 2,
+  idempotencyKey: makeIdempotencyKey(),
 });
 
 export function PosClient() {
@@ -77,6 +98,7 @@ export function PosClient() {
   const [settings, setSettings] = useState<PublicSettingsResponse | null>(null);
   const [categories, setCategories] = useState<MenuCategoryPublic[]>([]);
   const [tables, setTables] = useState<PublicTable[]>([]);
+  const [floorTables, setFloorTables] = useState<StaffFloorTable[]>([]);
   const [orders, setOrders] = useState<StaffOrderView[]>([]);
   const [held, setHeld] = useState<HeldTicket[]>([]);
 
@@ -96,7 +118,11 @@ export function PosClient() {
   // Overlays
   const [heldOpen, setHeldOpen] = useState(false);
   const [ordersOpen, setOrdersOpen] = useState(false);
+  const [salesOpen, setSalesOpen] = useState(false);
+  const [salesSummary, setSalesSummary] = useState<DailySalesSummaryResponse | null>(null);
+  const [receiptData, setReceiptData] = useState<ReceiptResponse | null>(null);
   const [sending, setSending] = useState(false);
+  const [paying, setPaying] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
   const [toastOn, setToastOn] = useState(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -111,12 +137,14 @@ export function PosClient() {
   }, []);
 
   const refreshLive = useCallback(async () => {
-    const [ordRes, heldRes] = await Promise.all([
+    const [ordRes, heldRes, floorRes] = await Promise.all([
       apiFetch('/api/v1/orders', { schema: KitchenOrdersResponseSchema }),
       apiFetch('/api/v1/pos/held', { schema: HeldTicketsListResponseSchema }),
+      apiFetch('/api/v1/floor', { schema: StaffFloorResponseSchema }).catch(() => null),
     ]);
     setOrders(ordRes.orders);
     setHeld(heldRes.held);
+    if (floorRes) setFloorTables(floorRes.tables);
   }, []);
 
   useEffect(() => {
@@ -137,14 +165,33 @@ export function PosClient() {
       });
   }, [router, refreshLive]);
 
+  const loadDailySales = useCallback(async () => {
+    try {
+      const data = await apiFetch('/api/v1/sales/daily', {
+        schema: DailySalesSummaryResponseSchema,
+      });
+      setSalesSummary(data);
+    } catch {
+      toast('Unable to load sales summary');
+    }
+  }, [toast]);
+
+  const openSalesModal = async () => {
+    setSalesOpen(true);
+    await loadDailySales();
+  };
+
   useEffect(() => {
     if (!user) return;
-    return connectRealtimeStream(['kitchen', 'floor'], {
+    return connectRealtimeStream(['kitchen', 'floor', 'pos'], {
       onEvent: () => {
         void refreshLive();
+        if (salesOpen) {
+          void loadDailySales();
+        }
       },
     });
-  }, [user, refreshLive]);
+  }, [user, refreshLive, salesOpen, loadDailySales]);
 
   useEffect(() => {
     const bar = tabBarRef.current;
@@ -300,52 +347,62 @@ export function PosClient() {
     }
   };
 
-  const sendToKitchen = async () => {
+  const buildOrderPayload = () => ({
+    type: ticket.type,
+    tableNumber: ticket.type === 'DINE_IN' ? ticket.tableNumber : null,
+    promoCode: ticket.promoCode || undefined,
+    discountPercentOff: ticket.pct,
+    discountFixedMinor: fixedOffMinor,
+    serviceChargeBp: ticket.svcBp,
+    guestName: ticket.guestName || undefined,
+    expectedVersion: ticket.expectedVersion ?? undefined,
+    lines: ticket.lines.map((l) => ({
+      menuItemId: l.menuItemId,
+      qty: l.qty,
+      selectedOptionIds: l.selectedOptionIds,
+      kitchenNote: l.kitchenNote || undefined,
+      askPriceMinor: l.isAskPrice
+        ? Math.round((parseFloat(l.askPricePounds) || 0) * 100)
+        : undefined,
+    })),
+  });
+
+  const validateTicketReady = () => {
     if (!ticket.lines.length) {
       toast('Ticket is empty');
-      return;
+      return false;
     }
     const unpriced = ticket.lines.find(
       (l) => l.isAskPrice && (!parseFloat(l.askPricePounds) || parseFloat(l.askPricePounds) <= 0),
     );
     if (unpriced) {
       toast(`Set a price for "${unpriced.name}" first`);
-      return;
+      return false;
     }
+    return true;
+  };
+
+  const upsertTicketOrder = async (): Promise<StaffOrderView> => {
+    const body = buildOrderPayload();
+    return ticket.orderId
+      ? apiFetch(`/api/v1/pos/orders/${ticket.orderId}`, {
+          method: 'PUT',
+          body,
+          schema: StaffOrderViewSchema,
+        })
+      : apiFetch('/api/v1/pos/orders', {
+          method: 'POST',
+          body,
+          schema: StaffOrderViewSchema,
+        });
+  };
+
+  const sendToKitchen = async () => {
+    if (!validateTicketReady()) return;
 
     setSending(true);
     try {
-      const body = {
-        type: ticket.type,
-        tableNumber: ticket.type === 'DINE_IN' ? ticket.tableNumber : null,
-        promoCode: ticket.promoCode || undefined,
-        discountPercentOff: ticket.pct,
-        discountFixedMinor: fixedOffMinor,
-        serviceChargeBp: ticket.svcBp,
-        guestName: ticket.guestName || undefined,
-        expectedVersion: ticket.expectedVersion ?? undefined,
-        lines: ticket.lines.map((l) => ({
-          menuItemId: l.menuItemId,
-          qty: l.qty,
-          selectedOptionIds: l.selectedOptionIds,
-          kitchenNote: l.kitchenNote || undefined,
-          askPriceMinor: l.isAskPrice
-            ? Math.round((parseFloat(l.askPricePounds) || 0) * 100)
-            : undefined,
-        })),
-      };
-
-      const saved = ticket.orderId
-        ? await apiFetch(`/api/v1/pos/orders/${ticket.orderId}`, {
-            method: 'PUT',
-            body,
-            schema: StaffOrderViewSchema,
-          })
-        : await apiFetch('/api/v1/pos/orders', {
-            method: 'POST',
-            body,
-            schema: StaffOrderViewSchema,
-          });
+      const saved = await upsertTicketOrder();
 
       toast(
         ticket.orderId
@@ -359,6 +416,133 @@ export function PosClient() {
       toast(err instanceof ApiClientError ? err.message : 'Failed to send order');
     } finally {
       setSending(false);
+    }
+  };
+
+  const openOrderReceipt = async (orderId: string) => {
+    try {
+      const rec = await apiFetch(`/api/v1/orders/${orderId}/receipt`, {
+        schema: ReceiptResponseSchema,
+      });
+      setReceiptData(rec);
+    } catch (err) {
+      toast(err instanceof ApiClientError ? err.message : 'Failed to load receipt');
+    }
+  };
+
+  const openDraftBill = async () => {
+    if (!validateTicketReady() || !settings) return;
+    if (ticket.orderId) {
+      await openOrderReceipt(ticket.orderId);
+      return;
+    }
+    const draftOrder: StaffOrderView = {
+      id: 'draft',
+      orderNumber: ticket.orderNumber ?? 0,
+      type: ticket.type,
+      source: 'TILL',
+      status: 'RECEIVED',
+      version: 1,
+      isUpdated: false,
+      tableNumber: ticket.type === 'DINE_IN' ? ticket.tableNumber : null,
+      guestInitial: null,
+      subtotalMinor: totals.subtotalMinor,
+      discountMinor: totals.discountMinor,
+      discountLabel: ticket.promoCode || (ticket.pct ? `${ticket.pct}%` : null),
+      serviceChargeBp: ticket.svcBp,
+      serviceMinor: totals.serviceMinor,
+      netMinor: totals.netMinor,
+      vatMinor: totals.vatMinor,
+      totalMinor: totals.totalMinor,
+      isPaid: false,
+      paidAt: null,
+      payments: [],
+      receivedAt: new Date().toISOString(),
+      preparingAt: null,
+      readyAt: null,
+      servedAt: null,
+      completedAt: null,
+      cancelledAt: null,
+      lines: ticket.lines.map((l, idx) => ({
+        id: `draft-${idx}`,
+        menuItemId: l.menuItemId,
+        name: l.name,
+        unitPriceMinor: l.isAskPrice
+          ? Math.round((parseFloat(l.askPricePounds) || 0) * 100)
+          : l.unitPriceMinor,
+        qty: l.qty,
+        isAskPrice: false,
+        modifiers: l.modifierLabels,
+        allergens: [],
+        kitchenNote: l.kitchenNote || null,
+        prepStation: 'WOK',
+        status: 'RECEIVED',
+        isUpdatedLine: false,
+      })),
+      statusEvents: [],
+    };
+    setReceiptData({
+      restaurant: {
+        name: settings.name,
+        tagline: settings.tagline,
+        addressLine1: settings.addressLine1,
+        cityPostcode: settings.cityPostcode,
+        phone: settings.phone,
+        vatNumber: settings.vatNumber ?? null,
+        currencySymbol: settings.currencySymbol,
+        vatRateBp: settings.vatRateBp,
+        pricesIncludeVat: settings.pricesIncludeVat,
+        timezone: settings.timezone,
+      },
+      order: draftOrder,
+      plainText: '',
+    });
+  };
+
+  const completePayment = async () => {
+    if (!validateTicketReady()) return;
+
+    const tenderedMinor = Math.round((parseFloat(ticket.tenderedPounds) || 0) * 100);
+    if (ticket.pay === 'CASH' && tenderedMinor < totals.totalMinor) {
+      toast('Cash tendered is less than the total');
+      return;
+    }
+
+    setPaying(true);
+    let savedOrder: StaffOrderView | null = null;
+    try {
+      savedOrder = await upsertTicketOrder();
+      setTicket((prev) => ({
+        ...prev,
+        orderId: savedOrder!.id,
+        orderNumber: savedOrder!.orderNumber,
+        expectedVersion: savedOrder!.version,
+      }));
+
+      const payRes = await apiFetch(`/api/v1/orders/${savedOrder.id}/pay`, {
+        method: 'POST',
+        body: {
+          method: ticket.pay,
+          tenderedMinor: ticket.pay === 'CASH' ? tenderedMinor : undefined,
+          splitGuests: ticket.pay === 'SPLIT' ? ticket.guests : undefined,
+          expectedVersion: savedOrder.version,
+          idempotencyKey: ticket.idempotencyKey,
+        },
+        schema: SettlePaymentResponseSchema,
+      });
+
+      const msg = payRes.tableSessionClosed
+        ? `Order #${payRes.order.orderNumber} paid · Table ${payRes.freedTableNumber} ${payRes.newTableStatus === 'NEEDS_CLEANING' ? 'needs cleaning' : 'freed'}`
+        : `Order #${payRes.order.orderNumber} paid`;
+      toast(msg);
+
+      setTicket(emptyTicket());
+      setPromoInput('');
+      await Promise.all([refreshLive(), openOrderReceipt(payRes.order.id)]);
+    } catch (err) {
+      toast(err instanceof ApiClientError ? err.message : 'Payment failed');
+    } finally {
+      setPaying(false);
     }
   };
 
@@ -429,6 +613,7 @@ export function PosClient() {
       });
 
     setTicket({
+      ...emptyTicket(),
       orderId: o.id,
       orderNumber: o.orderNumber,
       expectedVersion: o.version,
@@ -436,14 +621,10 @@ export function PosClient() {
       tableNumber: o.tableNumber,
       guestName: '',
       lines: mappedLines,
-      pct: 0,
-      amtPounds: '',
-      promoCode: '',
-      promoPercentOff: 0,
-      promoFixedMinor: 0,
       svcBp: o.serviceChargeBp,
     });
     setOrdersOpen(false);
+    setSalesOpen(false);
   };
 
   if (!user || !settings) {
@@ -456,8 +637,15 @@ export function PosClient() {
 
   const sym = settings.currencySymbol;
   const openActiveOrders = orders.filter(
-    (o) => !['COMPLETED', 'CANCELLED', 'VOIDED'].includes(o.status),
+    (o) => !['COMPLETED', 'CANCELLED', 'VOIDED'].includes(o.status) || !o.isPaid,
   );
+  const floorStatusMap = new Map(floorTables.map((tb) => [tb.tableNumber, tb.status]));
+  const tenderedMinor = Math.round((parseFloat(ticket.tenderedPounds) || 0) * 100);
+  const changeDueMinor = Math.max(0, tenderedMinor - totals.totalMinor);
+  const perGuestMinor = Math.round(totals.totalMinor / Math.max(2, ticket.guests));
+  const paymentMethods: PaymentMethod[] = settings.featureFlags.stripe
+    ? ['CARD', 'CASH', 'SPLIT', 'STRIPE']
+    : ['CARD', 'CASH', 'SPLIT'];
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -465,6 +653,10 @@ export function PosClient() {
         user={user}
         rightSlot={
           <>
+            <button type="button" className="sbtn" onClick={() => void openSalesModal()}>
+              <Icon name="chart" />
+              <span>Sales</span>
+            </button>
             <button type="button" className="sbtn" onClick={() => setHeldOpen(true)}>
               <span>Held</span>
               <i>{held.length}</i>
@@ -589,11 +781,24 @@ export function PosClient() {
                   }
                 >
                   <option value="">No table</option>
-                  {tables.map((tb) => (
-                    <option key={tb.id} value={tb.tableNumber}>
-                      Table {tb.tableNumber} · {tb.seats} seats
-                    </option>
-                  ))}
+                  {tables.map((tb) => {
+                    const liveStatus = floorStatusMap.get(tb.tableNumber);
+                    const statusLabel =
+                      liveStatus === 'OCCUPIED'
+                        ? ' · Occupied'
+                        : liveStatus === 'RESERVED'
+                          ? ' · Reserved'
+                          : liveStatus === 'NEEDS_CLEANING'
+                            ? ' · Cleaning'
+                            : liveStatus === 'AVAILABLE'
+                              ? ' · Available'
+                              : '';
+                    return (
+                      <option key={tb.id} value={tb.tableNumber}>
+                        Table {tb.tableNumber} · {tb.seats} seats{statusLabel}
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
             )}
@@ -775,22 +980,173 @@ export function PosClient() {
                 · Net {formatMoney(totals.exVatMinor, sym)}
               </small>
             </div>
+
+            <div>
+              <span className="tk-lbl">Payment</span>
+              <div className="seg sm">
+                {paymentMethods.map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    className={ticket.pay === m ? 'active' : ''}
+                    onClick={() => setTicket((p) => ({ ...p, pay: m }))}
+                  >
+                    {m === 'CARD'
+                      ? 'Card'
+                      : m === 'CASH'
+                        ? 'Cash'
+                        : m === 'SPLIT'
+                          ? 'Split'
+                          : 'Stripe'}
+                  </button>
+                ))}
+              </div>
+
+              {ticket.pay === 'CASH' && (
+                <div style={{ marginTop: 10 }}>
+                  <div className="cashq">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setTicket((p) => ({
+                          ...p,
+                          tenderedPounds: (totals.totalMinor / 100).toFixed(2),
+                        }))
+                      }
+                    >
+                      Exact
+                    </button>
+                    {[5, 10, 20].map((add) => (
+                      <button
+                        key={add}
+                        type="button"
+                        onClick={() =>
+                          setTicket((p) => ({
+                            ...p,
+                            tenderedPounds: ((parseFloat(p.tenderedPounds) || 0) + add).toFixed(2),
+                          }))
+                        }
+                      >
+                        +{sym}
+                        {add}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      aria-label="Clear cash"
+                      onClick={() => setTicket((p) => ({ ...p, tenderedPounds: '' }))}
+                    >
+                      Clear
+                    </button>
+                  </div>
+                  <input
+                    className="inp"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    placeholder={`Tendered ${sym}`}
+                    aria-label="Cash tendered"
+                    value={ticket.tenderedPounds}
+                    onChange={(e) =>
+                      setTicket((p) => ({ ...p, tenderedPounds: e.target.value }))
+                    }
+                  />
+                  <div className="change">
+                    <span>Change due</span>
+                    <b>{formatMoney(changeDueMinor, sym)}</b>
+                  </div>
+                </div>
+              )}
+
+              {ticket.pay === 'CARD' && (
+                <p style={{ marginTop: 8, fontSize: 13, color: 'var(--stone)' }}>
+                  Take payment on card terminal, then complete below.
+                </p>
+              )}
+
+              {ticket.pay === 'SPLIT' && (
+                <div
+                  style={{
+                    marginTop: 10,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                  }}
+                >
+                  <span className="qty">
+                    <button
+                      type="button"
+                      aria-label="Fewer guests"
+                      onClick={() =>
+                        setTicket((p) => ({ ...p, guests: Math.max(2, p.guests - 1) }))
+                      }
+                    >
+                      <Icon name="minus" />
+                    </button>
+                    <span>{ticket.guests} guests</span>
+                    <button
+                      type="button"
+                      aria-label="More guests"
+                      onClick={() =>
+                        setTicket((p) => ({ ...p, guests: Math.min(20, p.guests + 1) }))
+                      }
+                    >
+                      <Icon name="plus" />
+                    </button>
+                  </span>
+                  <div style={{ textAlign: 'right' }}>
+                    <small style={{ display: 'block', color: 'var(--stone)', fontSize: 11 }}>
+                      Per guest
+                    </small>
+                    <b className="num" style={{ fontSize: 16 }}>
+                      {formatMoney(perGuestMinor, sym)}
+                    </b>
+                  </div>
+                </div>
+              )}
+
+              {ticket.pay === 'STRIPE' && (
+                <p style={{ marginTop: 8, fontSize: 13, color: 'var(--stone)' }}>
+                  Charge via Stripe Terminal / Checkout integration.
+                </p>
+              )}
+            </div>
           </div>
 
           <div className="tk-actions">
             <button
               type="button"
-              className="btn send-full"
-              disabled={sending}
+              className="btn dark"
+              disabled={sending || paying}
               onClick={() => void sendToKitchen()}
             >
               {ticket.orderId ? 'Update Kitchen Order' : 'Send to Kitchen'}
             </button>
-            <button type="button" className="btn ghost" onClick={() => void holdCurrentTicket()}>
+            <button
+              type="button"
+              className="btn ghost"
+              disabled={sending || paying}
+              onClick={() => void holdCurrentTicket()}
+            >
               Hold Order
             </button>
-            <button type="button" className="btn ghost" onClick={() => setOrdersOpen(true)}>
-              Open Orders ({openActiveOrders.length})
+            <button
+              type="button"
+              className="btn ghost"
+              disabled={sending || paying}
+              onClick={() => void openDraftBill()}
+            >
+              Print bill
+            </button>
+            <button
+              type="button"
+              className="btn pay"
+              disabled={sending || paying}
+              onClick={() => void completePayment()}
+            >
+              Complete payment · {formatMoney(totals.totalMinor, sym)}
             </button>
           </div>
         </aside>
@@ -963,14 +1319,28 @@ export function PosClient() {
                           {o.tableNumber ? ` · T${o.tableNumber}` : ''}
                         </td>
                         <td>{o.status}</td>
-                        <td className="r">{formatMoney(o.totalMinor, sym)}</td>
                         <td className="r">
+                          {formatMoney(o.totalMinor, sym)} ·{' '}
+                          <span className={`pill ${o.isPaid ? 'paid' : 'unpaid'}`}>
+                            {o.isPaid ? 'PAID' : 'UNPAID'}
+                          </span>
+                        </td>
+                        <td className="r" style={{ whiteSpace: 'nowrap' }}>
+                          {!o.isPaid && (
+                            <button
+                              type="button"
+                              className="mini"
+                              onClick={() => loadOrderIntoTill(o)}
+                            >
+                              Edit in till
+                            </button>
+                          )}{' '}
                           <button
                             type="button"
                             className="mini"
-                            onClick={() => loadOrderIntoTill(o)}
+                            onClick={() => void openOrderReceipt(o.id)}
                           >
-                            Edit in till
+                            Receipt
                           </button>
                         </td>
                       </tr>
@@ -978,6 +1348,359 @@ export function PosClient() {
                   </tbody>
                 </table>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Daily Sales Summary Modal */}
+      {salesOpen && (
+        <div className="ov open">
+          <div className="ov-bg" onClick={() => setSalesOpen(false)} />
+          <div
+            className="modal"
+            style={{ width: 'min(780px, calc(100% - 32px))' }}
+            role="dialog"
+            aria-modal="true"
+            data-testid="sales-modal"
+          >
+            <div className="ov-head">
+              <h2>Daily sales{salesSummary ? ` · ${salesSummary.date}` : ''}</h2>
+              <button
+                type="button"
+                className="xbtn"
+                onClick={() => setSalesOpen(false)}
+                aria-label="Close"
+              >
+                <Icon name="x" />
+              </button>
+            </div>
+            <div className="ov-body">
+              {!salesSummary ? (
+                <p className="tk-empty">Loading sales…</p>
+              ) : (
+                <>
+                  <div className="stats">
+                    <div className="stat">
+                      <small>Revenue today</small>
+                      <b>{formatMoney(salesSummary.revenueMinor, salesSummary.currencySymbol)}</b>
+                    </div>
+                    <div className="stat">
+                      <small>Orders</small>
+                      <b>{salesSummary.ordersCount}</b>
+                    </div>
+                    <div className="stat">
+                      <small>Cash</small>
+                      <b>{formatMoney(salesSummary.cashMinor, salesSummary.currencySymbol)}</b>
+                    </div>
+                    <div className="stat">
+                      <small>Card</small>
+                      <b>{formatMoney(salesSummary.cardMinor, salesSummary.currencySymbol)}</b>
+                    </div>
+                    <div className="stat">
+                      <small>Split bills</small>
+                      <b>{formatMoney(salesSummary.splitMinor, salesSummary.currencySymbol)}</b>
+                    </div>
+                    <div className="stat">
+                      <small>Unpaid ({salesSummary.unpaidOrdersCount})</small>
+                      <b>{formatMoney(salesSummary.unpaidMinor, salesSummary.currencySymbol)}</b>
+                    </div>
+                    <div className="stat">
+                      <small>VAT in revenue</small>
+                      <b>{formatMoney(salesSummary.vatMinor, salesSummary.currencySymbol)}</b>
+                    </div>
+                    <div className="stat">
+                      <small>Average order</small>
+                      <b>
+                        {formatMoney(salesSummary.averageOrderMinor, salesSummary.currencySymbol)}
+                      </b>
+                    </div>
+                  </div>
+
+                  <div style={{ overflowX: 'auto' }}>
+                    <table className="hist">
+                      <thead>
+                        <tr>
+                          <th>No.</th>
+                          <th>Time</th>
+                          <th>Type</th>
+                          <th>Source</th>
+                          <th className="r">Total</th>
+                          <th>Payment</th>
+                          <th />
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {salesSummary.orders.length === 0 ? (
+                          <tr>
+                            <td colSpan={7} className="tk-empty">
+                              No orders yet today.
+                            </td>
+                          </tr>
+                        ) : (
+                          salesSummary.orders.map((o) => {
+                            const lastPay = o.payments[o.payments.length - 1];
+                            return (
+                              <tr key={o.id}>
+                                <td>
+                                  <b>#{o.orderNumber}</b>
+                                </td>
+                                <td>
+                                  {new Date(o.receivedAt).toLocaleTimeString('en-GB', {
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                    timeZone: settings.timezone,
+                                  })}
+                                </td>
+                                <td>
+                                  {o.type}
+                                  {o.tableNumber ? ` · T${o.tableNumber}` : ''}
+                                </td>
+                                <td>{o.source === 'ONLINE' ? 'Online' : 'Till'}</td>
+                                <td className="r">
+                                  <b>{formatMoney(o.totalMinor, salesSummary.currencySymbol)}</b>
+                                </td>
+                                <td>
+                                  <span className={`pill ${o.isPaid ? 'paid' : 'unpaid'}`}>
+                                    {o.isPaid ? (lastPay?.method ?? 'PAID') : 'UNPAID'}
+                                  </span>
+                                </td>
+                                <td className="r" style={{ whiteSpace: 'nowrap' }}>
+                                  {!o.isPaid && (
+                                    <button
+                                      type="button"
+                                      className="mini"
+                                      onClick={() => loadOrderIntoTill(o)}
+                                    >
+                                      Open in till
+                                    </button>
+                                  )}{' '}
+                                  <button
+                                    type="button"
+                                    className="mini"
+                                    onClick={() => void openOrderReceipt(o.id)}
+                                  >
+                                    Receipt
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 80mm Receipt Modal */}
+      {receiptData && (
+        <div id="rcModal" className="ov open">
+          <div className="ov-bg" onClick={() => setReceiptData(null)} />
+          <div className="modal" role="dialog" aria-modal="true" data-testid="receipt-modal">
+            <div className="ov-head">
+              <h2>
+                {receiptData.order.orderNumber
+                  ? `Receipt #${receiptData.order.orderNumber}`
+                  : 'Bill preview'}
+              </h2>
+              <button
+                type="button"
+                className="xbtn"
+                onClick={() => setReceiptData(null)}
+                aria-label="Close"
+              >
+                <Icon name="x" />
+              </button>
+            </div>
+            <div className="ov-body">
+              <div className="rc">
+                <h3>{receiptData.restaurant.name.toUpperCase()}</h3>
+                <p className="c">{receiptData.restaurant.tagline.toUpperCase()}</p>
+                <p className="c">
+                  {receiptData.restaurant.addressLine1}, {receiptData.restaurant.cityPostcode}
+                </p>
+                {receiptData.restaurant.vatNumber && (
+                  <p className="c">VAT No. {receiptData.restaurant.vatNumber}</p>
+                )}
+                <hr />
+                <div className="r">
+                  <span>
+                    {receiptData.order.orderNumber
+                      ? `Order #${receiptData.order.orderNumber}`
+                      : 'BILL'}
+                  </span>
+                  <span>
+                    {new Date(receiptData.order.receivedAt).toLocaleString('en-GB', {
+                      timeZone: receiptData.restaurant.timezone,
+                      day: '2-digit',
+                      month: '2-digit',
+                      year: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </span>
+                </div>
+                <div>
+                  {receiptData.order.type.replace('_', '-')}
+                  {receiptData.order.tableNumber
+                    ? ` · TABLE ${receiptData.order.tableNumber}`
+                    : ''}
+                </div>
+                <hr />
+                {receiptData.order.lines.map((l) => (
+                  <div key={l.id}>
+                    <div className="r">
+                      <span>
+                        {l.qty} x {l.name}
+                      </span>
+                      <span>
+                        {formatMoney(
+                          l.unitPriceMinor * l.qty,
+                          receiptData.restaurant.currencySymbol,
+                        )}
+                      </span>
+                    </div>
+                    {l.modifiers.map((m) => (
+                      <div key={m} className="m">
+                        {m}
+                      </div>
+                    ))}
+                    {l.kitchenNote && <div className="m">* {l.kitchenNote}</div>}
+                  </div>
+                ))}
+                <hr />
+                <div className="r">
+                  <span>Subtotal</span>
+                  <span>
+                    {formatMoney(
+                      receiptData.order.subtotalMinor,
+                      receiptData.restaurant.currencySymbol,
+                    )}
+                  </span>
+                </div>
+                {receiptData.order.discountMinor > 0 && (
+                  <div className="r">
+                    <span>
+                      Discount
+                      {receiptData.order.discountLabel
+                        ? ` (${receiptData.order.discountLabel})`
+                        : ''}
+                    </span>
+                    <span>
+                      -
+                      {formatMoney(
+                        receiptData.order.discountMinor,
+                        receiptData.restaurant.currencySymbol,
+                      )}
+                    </span>
+                  </div>
+                )}
+                {receiptData.order.serviceMinor > 0 && (
+                  <div className="r">
+                    <span>
+                      Service{' '}
+                      {(receiptData.order.serviceChargeBp / 100).toFixed(
+                        receiptData.order.serviceChargeBp % 100 ? 1 : 0,
+                      )}
+                      %
+                    </span>
+                    <span>
+                      {formatMoney(
+                        receiptData.order.serviceMinor,
+                        receiptData.restaurant.currencySymbol,
+                      )}
+                    </span>
+                  </div>
+                )}
+                <div className="r t">
+                  <span>TOTAL</span>
+                  <span>
+                    {formatMoney(
+                      receiptData.order.totalMinor,
+                      receiptData.restaurant.currencySymbol,
+                    )}
+                  </span>
+                </div>
+                <div className="r">
+                  <span>
+                    VAT {Math.round(receiptData.restaurant.vatRateBp / 100)}%{' '}
+                    {receiptData.restaurant.pricesIncludeVat ? 'included' : 'excluded'}
+                  </span>
+                  <span>
+                    {formatMoney(
+                      receiptData.order.vatMinor,
+                      receiptData.restaurant.currencySymbol,
+                    )}
+                  </span>
+                </div>
+                <hr />
+                {(() => {
+                  const lastPay =
+                    receiptData.order.payments[receiptData.order.payments.length - 1];
+                  if (!receiptData.order.isPaid || !lastPay) {
+                    return <p className="c">** NOT YET PAID **</p>;
+                  }
+                  return (
+                    <>
+                      <div className="r">
+                        <span>Paid by</span>
+                        <span>{lastPay.method}</span>
+                      </div>
+                      {lastPay.method === 'CASH' && lastPay.tenderedMinor !== null && (
+                        <>
+                          <div className="r">
+                            <span>Tendered</span>
+                            <span>
+                              {formatMoney(
+                                lastPay.tenderedMinor,
+                                receiptData.restaurant.currencySymbol,
+                              )}
+                            </span>
+                          </div>
+                          <div className="r">
+                            <span>Change</span>
+                            <span>
+                              {formatMoney(
+                                lastPay.changeMinor ?? 0,
+                                receiptData.restaurant.currencySymbol,
+                              )}
+                            </span>
+                          </div>
+                        </>
+                      )}
+                      {lastPay.method === 'SPLIT' && lastPay.splitGuests && (
+                        <div className="r">
+                          <span>Split x {lastPay.splitGuests}</span>
+                          <span>
+                            {formatMoney(
+                              Math.round(receiptData.order.totalMinor / lastPay.splitGuests),
+                              receiptData.restaurant.currencySymbol,
+                            )}{' '}
+                            each
+                          </span>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
+                <hr />
+                <p className="c">Thank you for dining with us</p>
+                <p className="c">FRESHLY PREPARED FOOD</p>
+              </div>
+            </div>
+            <div className="ov-foot" style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+              <button type="button" className="btn ghost" onClick={() => setReceiptData(null)}>
+                Close
+              </button>
+              <button type="button" className="btn" onClick={() => window.print()}>
+                <Icon name="print" />
+                <span>Print</span>
+              </button>
             </div>
           </div>
         </div>

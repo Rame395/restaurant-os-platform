@@ -13,6 +13,8 @@ export type IconName =
   | 'clock'
   | 'copy'
   | 'check'
+  | 'print'
+  | 'chart'
   | 'ig'
   | 'fb'
   | 'tt';
@@ -76,6 +78,15 @@ export function Icon({ name, className = 'ic' }: IconProps) {
         </>
       )}
       {name === 'check' && <path d="m5 12.5 4.5 4.5L19 7.5" />}
+      {name === 'print' && (
+        <>
+          <path d="M7 9V4h10v5M7 17H4v-7h16v7h-3" />
+          <path d="M7 14h10v6H7z" />
+        </>
+      )}
+      {name === 'chart' && (
+        <path d="M4 20V4M4 20h16M8.5 16v-5M13 16V8M17.5 16v-3" />
+      )}
       {name === 'ig' && (
         <>
           <rect x="4" y="4" width="16" height="16" rx="4" />

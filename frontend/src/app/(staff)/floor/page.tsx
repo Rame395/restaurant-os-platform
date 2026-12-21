@@ -11,6 +11,7 @@ import {
 } from '@shabankyo/shared';
 import { StaffBar } from '@/components/StaffBar';
 import { apiFetch, ApiClientError } from '@/lib/api-client';
+import { connectRealtimeStream } from '@/lib/realtime';
 
 export default function StaffFloorPage() {
   const router = useRouter();
@@ -35,6 +36,15 @@ export default function StaffFloorPage() {
         router.replace('/staff/login');
       });
   }, [router, loadFloor]);
+
+  useEffect(() => {
+    if (!user) return;
+    return connectRealtimeStream(['floor'], {
+      onEvent: () => {
+        void loadFloor();
+      },
+    });
+  }, [user, loadFloor]);
 
   const runAction = async (id: string, fn: () => Promise<unknown>) => {
     setError(null);
@@ -117,6 +127,7 @@ export default function StaffFloorPage() {
                       return (
                         <div
                           key={tb.id}
+                          data-testid={`floor-table-${tb.tableNumber}`}
                           className={`tbl ${cls} flex flex-col justify-between gap-2`}
                           style={{ cursor: isMoveTarget ? 'pointer' : 'default' }}
                         >
@@ -231,6 +242,7 @@ export default function StaffFloorPage() {
                 {floor.reservations.map((r) => (
                   <div
                     key={r.id}
+                    data-testid={`floor-res-${r.ref}`}
                     className="p-3.5 border border-line rounded-[4px] bg-canvas flex flex-wrap items-center justify-between gap-3"
                   >
                     <div>
