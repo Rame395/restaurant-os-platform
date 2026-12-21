@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   AuthResponseSchema,
@@ -10,7 +9,7 @@ import {
   type StaffFloorResponse,
   type StaffFloorTable,
 } from '@shabankyo/shared';
-import { BrandLogo } from '@/components/BrandLogo';
+import { StaffBar } from '@/components/StaffBar';
 import { apiFetch, ApiClientError } from '@/lib/api-client';
 
 export default function StaffFloorPage() {
@@ -60,37 +59,7 @@ export default function StaffFloorPage() {
 
   return (
     <div className="min-h-screen bg-linen flex flex-col">
-      <header className="h-[56px] bg-ink text-white px-4 flex items-center gap-4">
-        <div className="flex items-center gap-3">
-          <BrandLogo className="w-8 h-8" inverted />
-          <b className="tracking-[0.08em] text-[14px] uppercase">{user.tenantName} STAFF</b>
-        </div>
-        <nav className="flex gap-1 ml-2">
-          <Link
-            href="/pos"
-            className="h-[36px] px-3.5 inline-flex items-center rounded-[4px] text-[#D9D3C8] text-[13px] font-semibold hover:text-white"
-          >
-            Till
-          </Link>
-          <Link
-            href="/floor"
-            className="h-[36px] px-3.5 inline-flex items-center rounded-[4px] bg-white text-ink text-[13px] font-semibold"
-          >
-            Floor
-          </Link>
-        </nav>
-        <div className="ml-auto flex items-center gap-2">
-          <span className="hidden sm:inline-block text-[12px] text-[#D9D3C8] mr-2">
-            {user.name} · {user.role}
-          </span>
-          <Link
-            href="/"
-            className="h-[36px] px-3.5 inline-flex items-center rounded-[4px] border border-[#4A4642] text-[13px] font-semibold text-[#D9D3C8] hover:border-white hover:text-white"
-          >
-            Exit to site
-          </Link>
-        </div>
-      </header>
+      <StaffBar user={user} />
 
       <main className="flex-1 p-6 max-w-[1280px] w-full mx-auto grid gap-6">
         {error && (
