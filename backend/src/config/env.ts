@@ -23,6 +23,8 @@ const EnvSchema = z.object({
     .default('true')
     .transform((v) => v === 'true'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+  RESEND_API_KEY: z.string().min(1).optional(),
+  EMAIL_FROM: z.string().email().default('bookings@shabankyo.local'),
 });
 
 export type BackendEnv = z.infer<typeof EnvSchema>;

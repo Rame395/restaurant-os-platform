@@ -7,7 +7,11 @@ import { ZodError } from 'zod';
 import { loadEnv } from './config/env.js';
 import { AppError } from './lib/errors.js';
 import { registerAuthRoutes } from './routes/auth.routes.js';
+import { registerContactRoutes } from './routes/contact.routes.js';
 import { registerHealthRoutes } from './routes/health.routes.js';
+import { registerMenuRoutes } from './routes/menu.routes.js';
+import { registerOffersRoutes } from './routes/offers.routes.js';
+import { registerOrderRoutes } from './routes/order.routes.js';
 import { registerSettingsRoutes } from './routes/settings.routes.js';
 import { getTenantDb } from './tenant/db-factory.js';
 import { resolveTenantForRequest } from './tenant/resolver.js';
@@ -84,6 +88,10 @@ export async function buildApp(): Promise<FastifyInstance> {
   await registerHealthRoutes(app);
   await registerSettingsRoutes(app);
   await registerAuthRoutes(app);
+  await registerMenuRoutes(app);
+  await registerOffersRoutes(app);
+  await registerOrderRoutes(app);
+  await registerContactRoutes(app);
 
   return app;
 }
