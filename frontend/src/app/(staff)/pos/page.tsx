@@ -49,6 +49,12 @@ export default function PosShellPage() {
           <span className="h-[36px] px-3.5 inline-flex items-center rounded-[4px] bg-white text-ink text-[13px] font-semibold">
             Till
           </span>
+          <Link
+            href="/floor"
+            className="h-[36px] px-3.5 inline-flex items-center rounded-[4px] text-[#D9D3C8] text-[13px] font-semibold hover:text-white"
+          >
+            Floor
+          </Link>
           <span className="h-[36px] px-3.5 inline-flex items-center rounded-[4px] text-[#D9D3C8] text-[13px] font-semibold opacity-60">
             Kitchen (Phase 4)
           </span>

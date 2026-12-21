@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
-import { fetchServerPublicMenu, fetchServerPublicSettings } from '@/lib/tenant-server';
+import { FloorAvailabilityResponseSchema, type FloorAvailabilityResponse } from '@shabankyo/shared';
+import { ReservationsClient } from '@/components/ReservationsClient';
+import { apiFetch } from '@/lib/api-client';
+import { getForwardedTenantHost } from '@/lib/tenant-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,22 +15,45 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export default async function ReservationsBridgePage({
+export default async function ReservationsPage({
   searchParams,
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const [t, sp, settings, menu] = await Promise.all([
+  const [t, sp, tenantHost] = await Promise.all([
     getTranslations(),
     searchParams,
-    fetchServerPublicSettings(),
-    fetchServerPublicMenu(),
+    getForwardedTenantHost(),
   ]);
 
-  const notes = typeof sp.notes === 'string' ? sp.notes : null;
-  const date = typeof sp.date === 'string' ? sp.date : null;
-  const time = typeof sp.time === 'string' ? sp.time : null;
-  const party = typeof sp.party === 'string' ? sp.party : null;
+  const qDate = typeof sp.date === 'string' ? sp.date : undefined;
+  const qTime = typeof sp.time === 'string' ? sp.time : undefined;
+  const qParty = typeof sp.party === 'string' ? Number(sp.party) : 2;
+  const qNotes = typeof sp.notes === 'string' ? sp.notes : '';
+
+  const qs = new URLSearchParams();
+  if (qDate) qs.set('date', qDate);
+  if (qTime) qs.set('time', qTime);
+
+  let initialAvailability: FloorAvailabilityResponse;
+  try {
+    initialAvailability = await apiFetch(
+      `/api/v1/reservations/availability${qs.toString() ? `?${qs.toString()}` : ''}`,
+      { schema: FloorAvailabilityResponseSchema, tenantHost },
+    );
+  } catch {
+    initialAvailability = {
+      date: new Date().toISOString().slice(0, 10),
+      time: '19:00',
+      slots: ['19:00'],
+      isClosed: false,
+      closedReason: null,
+      bookingMinutes: 120,
+      maxPartySize: 6,
+      zones: [],
+      upcomingBookings: [],
+    };
+  }
 
   return (
     <section className="page show">
@@ -41,45 +66,12 @@ export default async function ReservationsBridgePage({
       </div>
 
       <div className="sec" style={{ paddingTop: 40 }}>
-        <div className="wrap max-w-[760px]">
-          <div className="panel grid gap-4">
-            <p className="eyebrow">
-              {t('tables_free', {
-                n: menu.stats.availableTablesTonight,
-                total: menu.stats.tableCount,
-                t: '19:00',
-              })}
-            </p>
-            <h2 className="h3">{settings.name}</h2>
-            <p className="lead">{t('res_phase3_note')}</p>
-            {(notes || date || time || party) && (
-              <div className="p-4 bg-canvas border border-line rounded-[4px] text-[14px]">
-                {notes && (
-                  <p>
-                    <b>Event / Notes:</b> {notes}
-                  </p>
-                )}
-                {date && (
-                  <p>
-                    <b>{t('date')}:</b> {date} {time ? `· ${time}` : ''}
-                  </p>
-                )}
-                {party && (
-                  <p>
-                    <b>{t('party')}:</b> {party}
-                  </p>
-                )}
-              </div>
-            )}
-            <div className="flex flex-wrap gap-3 mt-2">
-              <Link href="/contact" className="btn">
-                {t('nav_contact')}
-              </Link>
-              <Link href="/menu" className="btn ghost">
-                {t('cta_order')}
-              </Link>
-            </div>
-          </div>
+        <div className="wrap">
+          <ReservationsClient
+            initialAvailability={initialAvailability}
+            initialParty={Number.isFinite(qParty) && qParty > 0 ? qParty : 2}
+            initialNotes={qNotes}
+          />
         </div>
       </div>
     </section>
