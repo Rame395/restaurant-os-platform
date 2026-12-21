@@ -3,3 +3,7 @@ export * from './money.js';
 export * from './schemas/health.js';
 export * from './schemas/auth.js';
 export * from './schemas/settings.js';
+export * from './schemas/menu.js';
+export * from './schemas/offers.js';
+export * from './schemas/order.js';
+export * from './schemas/contact.js';
