@@ -1,0 +1,65 @@
+@import "tailwindcss";
+
+@theme {
+  --color-canvas: var(--canvas, #F9F6F0);
+  --color-linen: var(--linen, #F1ECE1);
+  --color-white: var(--white, #FFFFFF);
+  --color-crimson: var(--crimson, #9E1B1B);
+  --color-crimson-d: var(--crimson-d, #7F1515);
+  --color-ink: var(--ink, #1A1918);
+  --color-stone: var(--stone, #66615A);
+  --color-line: var(--line, #DDD6C9);
+  --color-ok: var(--ok, #2E6F40);
+  --color-res: var(--res, #B4690E);
+  --color-occ: var(--occ, #9E1B1B);
+  --color-ready: var(--ready, #1D4ED8);
+
+  --font-serif: var(--font-fraunces), var(--font-noto-jp), var(--font-noto-sc), var(--font-noto-th), Georgia, serif;
+  --font-sans: var(--font-jakarta), var(--font-noto-jp), var(--font-noto-sc), var(--font-noto-th), system-ui, sans-serif;
+}
+
+:root {
+  --canvas: #F9F6F0;
+  --linen: #F1ECE1;
+  --white: #FFFFFF;
+  --crimson: #9E1B1B;
+  --crimson-d: #7F1515;
+  --ink: #1A1918;
+  --stone: #66615A;
+  --line: #DDD6C9;
+  --ok: #2E6F40;
+  --res: #B4690E;
+  --occ: #9E1B1B;
+  --ready: #1D4ED8;
+  --nav-h: 68px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
