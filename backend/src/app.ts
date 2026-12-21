@@ -13,6 +13,8 @@ import { registerHealthRoutes } from './routes/health.routes.js';
 import { registerMenuRoutes } from './routes/menu.routes.js';
 import { registerOffersRoutes } from './routes/offers.routes.js';
 import { registerOrderRoutes } from './routes/order.routes.js';
+import { registerPosRoutes } from './routes/pos.routes.js';
+import { registerRealtimeRoutes } from './routes/realtime.routes.js';
 import { registerReservationRoutes } from './routes/reservation.routes.js';
 import { registerSettingsRoutes } from './routes/settings.routes.js';
 import { getTenantDb } from './tenant/db-factory.js';
@@ -96,6 +98,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   await registerContactRoutes(app);
   await registerReservationRoutes(app);
   await registerFloorRoutes(app);
+  await registerPosRoutes(app);
+  await registerRealtimeRoutes(app);
 
   return app;
 }

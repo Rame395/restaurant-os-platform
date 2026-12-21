@@ -1,0 +1,574 @@
+import { randomBytes } from 'node:crypto';
+import {
+  calculateTotalsMinor,
+  HeldTicketSchema,
+  HeldTicketsListResponseSchema,
+  KitchenOrdersResponseSchema,
+  StaffOrderViewSchema,
+  type CreateHeldTicketRequest,
+  type HeldTicket,
+  type HeldTicketsListResponse,
+  type KitchenOrdersResponse,
+  type PosOrderLineInput,
+  type StaffOrderView,
+  type UpsertPosOrderRequest,
+} from '@shabankyo/shared';
+import { ConflictError, NotFoundError, ValidationError } from '../lib/errors.js';
+import { getNowInTimezone, zonedDateTimeToUtc } from '../lib/timezone.js';
+import { realtimeBus } from '../realtime/hub.js';
+import type { RequestContext } from '../tenant/context.js';
+import { validatePromo } from './offers.service.js';
+
+function formatGuestInitial(name: string | null): string | null {
+  if (!name) return null;
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return null;
+  const first = parts[0]!;
+  const second = parts[1];
+  return second ? `${first} ${second[0]!.toUpperCase()}.` : first;
+}
+
+function serializeOrder(o: {
+  id: string;
+  orderNumber: number;
+  type: StaffOrderView['type'];
+  source: StaffOrderView['source'];
+  status: StaffOrderView['status'];
+  version: number;
+  isUpdated: boolean;
+  table: { tableNumber: number } | null;
+  guestName: string | null;
+  subtotalMinor: number;
+  discountMinor: number;
+  discountLabel: string | null;
+  serviceChargeBp: number;
+  serviceMinor: number;
+  netMinor: number;
+  vatMinor: number;
+  totalMinor: number;
+  isPaid: boolean;
+  receivedAt: Date;
+  preparingAt: Date | null;
+  readyAt: Date | null;
+  servedAt: Date | null;
+  completedAt: Date | null;
+  cancelledAt: Date | null;
+  lines: Array<{
+    id: string;
+    menuItemId: string | null;
+    itemNameSnapshot: string;
+    unitPriceMinor: number;
+    qty: number;
+    isAskPrice: boolean;
+    selectedModifiers: unknown;
+    allergensSnapshot: StaffOrderView['lines'][number]['allergens'];
+    kitchenNote: string | null;
+    prepStation: StaffOrderView['lines'][number]['prepStation'];
+    status: StaffOrderView['lines'][number]['status'];
+    isUpdatedLine: boolean;
+  }>;
+  statusEvents: Array<{
+    id: string;
+    fromStatus: StaffOrderView['status'] | null;
+    toStatus: StaffOrderView['status'];
+    staffId: string | null;
+    reason: string | null;
+    createdAt: Date;
+  }>;
+}): StaffOrderView {
+  return StaffOrderViewSchema.parse({
+    id: o.id,
+    orderNumber: o.orderNumber,
+    type: o.type,
+    source: o.source,
+    status: o.status,
+    version: o.version,
+    isUpdated: o.isUpdated,
+    tableNumber: o.table?.tableNumber ?? null,
+    guestInitial: formatGuestInitial(o.guestName),
+    subtotalMinor: o.subtotalMinor,
+    discountMinor: o.discountMinor,
+    discountLabel: o.discountLabel,
+    serviceChargeBp: o.serviceChargeBp,
+    serviceMinor: o.serviceMinor,
+    netMinor: o.netMinor,
+    vatMinor: o.vatMinor,
+    totalMinor: o.totalMinor,
+    isPaid: o.isPaid,
+    receivedAt: o.receivedAt.toISOString(),
+    preparingAt: o.preparingAt ? o.preparingAt.toISOString() : null,
+    readyAt: o.readyAt ? o.readyAt.toISOString() : null,
+    servedAt: o.servedAt ? o.servedAt.toISOString() : null,
+    completedAt: o.completedAt ? o.completedAt.toISOString() : null,
+    cancelledAt: o.cancelledAt ? o.cancelledAt.toISOString() : null,
+    lines: o.lines.map((l) => ({
+      id: l.id,
+      menuItemId: l.menuItemId,
+      name: l.itemNameSnapshot,
+      unitPriceMinor: l.unitPriceMinor,
+      qty: l.qty,
+      isAskPrice: l.isAskPrice,
+      modifiers: Array.isArray(l.selectedModifiers) ? (l.selectedModifiers as string[]) : [],
+      allergens: l.allergensSnapshot,
+      kitchenNote: l.kitchenNote,
+      prepStation: l.prepStation,
+      status: l.status,
+      isUpdatedLine: l.isUpdatedLine,
+    })),
+    statusEvents: o.statusEvents.map((e) => ({
+      id: e.id,
+      fromStatus: e.fromStatus,
+      toStatus: e.toStatus,
+      staffId: e.staffId,
+      reason: e.reason,
+      createdAt: e.createdAt.toISOString(),
+    })),
+  });
+}
+
+async function preparePosLinesAndTotals(
+  ctx: RequestContext,
+  input: UpsertPosOrderRequest,
+  settings: { vatRateBp: number; pricesIncludeVat: boolean; currencySymbol: string },
+) {
+  const requestedIds = Array.from(new Set(input.lines.map((l) => l.menuItemId)));
+  const dbItems = await ctx.db.menuItem.findMany({
+    where: { id: { in: requestedIds } },
+    include: {
+      modifierGroups: {
+        orderBy: { sortOrder: 'asc' },
+        include: {
+          modifierGroup: {
+            include: {
+              options: { orderBy: { sortOrder: 'asc' } },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  const itemMap = new Map(dbItems.map((i) => [i.id, i]));
+
+  const preparedLines = input.lines.map((line: PosOrderLineInput) => {
+    const item = itemMap.get(line.menuItemId);
+    if (!item) throw new ValidationError(`Menu item "${line.menuItemId}" not found`);
+
+    const validOptions = new Map<string, { groupKey: string; label: string; priceMinor: number }>();
+    const defaultOptions = new Map<string, { groupKey: string; label: string; priceMinor: number }>();
+
+    for (const link of item.modifierGroups) {
+      const group = link.modifierGroup;
+      for (const opt of group.options) {
+        validOptions.set(opt.id, { groupKey: group.key, label: opt.label, priceMinor: opt.priceMinor });
+        if (opt.isDefault && !defaultOptions.has(group.key)) {
+          defaultOptions.set(group.key, { groupKey: group.key, label: opt.label, priceMinor: opt.priceMinor });
+        }
+      }
+    }
+
+    const seen = new Set<string>();
+    const chosen: Array<{ groupKey: string; label: string; priceMinor: number }> = [];
+    for (const optId of line.selectedOptionIds) {
+      const found = validOptions.get(optId);
+      if (!found) throw new ValidationError(`Invalid modifier option for "${item.name}"`);
+      if (!seen.has(optId)) {
+        seen.add(optId);
+        chosen.push(found);
+      }
+    }
+
+    for (const link of item.modifierGroups) {
+      const group = link.modifierGroup;
+      if (group.required && !chosen.some((d) => d.groupKey === group.key)) {
+        const def = defaultOptions.get(group.key);
+        if (def) chosen.push(def);
+      }
+    }
+
+    const extraMinor = chosen.reduce((s, c) => s + c.priceMinor, 0);
+    let baseMinor: number;
+    if (item.priceMinor === null) {
+      if (!line.askPriceMinor || line.askPriceMinor <= 0) {
+        throw new ValidationError(`Set a price for "${item.name}" before sending`);
+      }
+      baseMinor = line.askPriceMinor;
+    } else {
+      baseMinor = item.priceMinor;
+    }
+
+    const unitPriceMinor = baseMinor + extraMinor;
+    const modifiers = chosen.map((d) => (d.groupKey === 'base' && d.priceMinor > 0 ? `+ ${d.label}` : d.label));
+
+    return {
+      menuItemId: item.id,
+      itemNameSnapshot: item.name,
+      unitPriceMinor,
+      qty: line.qty,
+      isAskPrice: false,
+      selectedModifiers: modifiers,
+      allergensSnapshot: item.allergens,
+      kitchenNote: line.kitchenNote?.trim() || null,
+      prepStation: item.prepStation,
+    };
+  });
+
+  const subOnly = calculateTotalsMinor(
+    preparedLines.map((l) => ({ unitPriceMinor: l.unitPriceMinor, qty: l.qty })),
+    { vatRateBp: settings.vatRateBp, pricesIncludeVat: settings.pricesIncludeVat },
+  );
+
+  let promoPercentOff = 0;
+  let promoFixedMinor = 0;
+  let appliedPromo: string | null = null;
+
+  if (input.promoCode && input.promoCode.trim()) {
+    const promo = await validatePromo(ctx, {
+      code: input.promoCode,
+      subtotalMinor: subOnly.subtotalMinor,
+    });
+    if (!promo.valid) throw new ValidationError(promo.reason || 'Invalid promo code');
+    promoPercentOff = promo.percentOff;
+    promoFixedMinor = promo.amountOffMinor;
+    appliedPromo = promo.code;
+  }
+
+  const totals = calculateTotalsMinor(
+    preparedLines.map((l) => ({ unitPriceMinor: l.unitPriceMinor, qty: l.qty })),
+    {
+      promoPercentOff,
+      discountPercentOff: input.discountPercentOff,
+      discountFixedMinor: input.discountFixedMinor + promoFixedMinor,
+      serviceChargeBp: input.serviceChargeBp,
+      vatRateBp: settings.vatRateBp,
+      pricesIncludeVat: settings.pricesIncludeVat,
+    },
+  );
+
+  const labelParts = [
+    appliedPromo && promoPercentOff ? `${appliedPromo} ${promoPercentOff}%` : appliedPromo,
+    input.discountPercentOff ? `${input.discountPercentOff}%` : '',
+    input.discountFixedMinor ? `${settings.currencySymbol}${(input.discountFixedMinor / 100).toFixed(2)} off` : '',
+  ].filter(Boolean);
+
+  return {
+    preparedLines,
+    totals,
+    promoCode: appliedPromo,
+    discountLabel: labelParts.length > 0 ? labelParts.join(' + ') : null,
+  };
+}
+
+export async function listKitchenAndPosOrders(ctx: RequestContext): Promise<KitchenOrdersResponse> {
+  const settings = await ctx.db.settings.findUnique({ where: { id: 'default' } });
+  const tz = settings?.timezone ?? 'Europe/London';
+  const todayStr = getNowInTimezone(tz).date;
+  const startOfTodayUtc = zonedDateTimeToUtc(todayStr, '00:00', tz);
+
+  const orders = await ctx.db.order.findMany({
+    where: {
+      OR: [
+        { createdAt: { gte: startOfTodayUtc } },
+        { status: { in: ['RECEIVED', 'PREPARING', 'READY', 'SERVED', 'COLLECTED'] } },
+      ],
+    },
+    orderBy: { receivedAt: 'asc' },
+    include: {
+      table: { select: { tableNumber: true } },
+      lines: { orderBy: { createdAt: 'asc' } },
+      statusEvents: { orderBy: { createdAt: 'asc' } },
+    },
+  });
+
+  return KitchenOrdersResponseSchema.parse({
+    orders: orders.map(serializeOrder),
+    kdsWarnMinutes: settings?.kdsWarnMinutes ?? 15,
+    kdsLateMinutes: settings?.kdsLateMinutes ?? 25,
+    serverTime: new Date().toISOString(),
+  });
+}
+
+export async function createPosOrder(
+  ctx: RequestContext,
+  input: UpsertPosOrderRequest,
+): Promise<StaffOrderView> {
+  const settings = await ctx.db.settings.findUnique({ where: { id: 'default' } });
+  if (!settings) throw new NotFoundError('Tenant settings have not been seeded');
+
+  let tableId: string | null = null;
+  if (input.type === 'DINE_IN' && input.tableNumber != null) {
+    const table = await ctx.db.diningTable.findUnique({
+      where: { tableNumber: input.tableNumber },
+    });
+    if (!table || !table.isActive) {
+      throw new ValidationError(`Table ${input.tableNumber} is not available`);
+    }
+    tableId = table.id;
+  }
+
+  const { preparedLines, totals, promoCode, discountLabel } = await preparePosLinesAndTotals(
+    ctx,
+    input,
+    settings,
+  );
+
+  const publicToken = randomBytes(24).toString('hex');
+  const now = new Date();
+
+  const created = await ctx.db.$transaction(async (tx) => {
+    let tableSessionId: string | null = null;
+    if (tableId) {
+      let openSession = await tx.tableSession.findFirst({
+        where: { tableId, status: 'OPEN' },
+      });
+      if (!openSession) {
+        openSession = await tx.tableSession.create({
+          data: { tableId, status: 'OPEN' },
+        });
+        await tx.diningTable.update({
+          where: { id: tableId },
+          data: { status: 'OCCUPIED' },
+        });
+      }
+      tableSessionId = openSession.id;
+    }
+
+    const seq = await tx.orderSequence.upsert({
+      where: { id: 'default' },
+      update: { lastNumber: { increment: 1 } },
+      create: { id: 'default', lastNumber: 1043 },
+    });
+
+    return tx.order.create({
+      data: {
+        orderNumber: seq.lastNumber,
+        publicToken,
+        type: input.type,
+        source: 'TILL',
+        status: 'RECEIVED',
+        tableId,
+        tableSessionId,
+        staffId: ctx.user?.id ?? null,
+        guestName: input.guestName?.trim() || null,
+        promoCode,
+        discountLabel,
+        serviceChargeBp: input.serviceChargeBp,
+        subtotalMinor: totals.subtotalMinor,
+        discountMinor: totals.discountMinor,
+        netMinor: totals.netMinor,
+        serviceMinor: totals.serviceMinor,
+        vatMinor: totals.vatMinor,
+        totalMinor: totals.totalMinor,
+        isPaid: false,
+        receivedAt: now,
+        lines: {
+          create: preparedLines.map((l) => ({
+            ...l,
+            status: 'RECEIVED',
+          })),
+        },
+        statusEvents: {
+          create: {
+            fromStatus: null,
+            toStatus: 'RECEIVED',
+            staffId: ctx.user?.id ?? null,
+            reason: 'Created at POS till',
+          },
+        },
+      },
+      include: {
+        table: { select: { tableNumber: true } },
+        lines: { orderBy: { createdAt: 'asc' } },
+        statusEvents: { orderBy: { createdAt: 'asc' } },
+      },
+    });
+  });
+
+  const serialized = serializeOrder(created);
+  realtimeBus.publish(ctx.tenant.id, 'kitchen', 'ORDER_CREATED', serialized);
+  realtimeBus.publish(ctx.tenant.id, 'display', 'ORDER_CREATED', {
+    orderId: serialized.id,
+    orderNumber: serialized.orderNumber,
+  });
+
+  return serialized;
+}
+
+function lineSignature(
+  lines: Array<{
+    menuItemId: string | null;
+    qty: number;
+    selectedModifiers: string[];
+    kitchenNote: string | null;
+  }>,
+): string {
+  return JSON.stringify(
+    lines.map((l) => [l.menuItemId, l.qty, l.selectedModifiers, l.kitchenNote ?? '']),
+  );
+}
+
+export async function updatePosOrder(
+  ctx: RequestContext,
+  orderId: string,
+  input: UpsertPosOrderRequest,
+): Promise<StaffOrderView> {
+  const settings = await ctx.db.settings.findUnique({ where: { id: 'default' } });
+  if (!settings) throw new NotFoundError('Tenant settings have not been seeded');
+
+  const existing = await ctx.db.order.findUnique({
+    where: { id: orderId },
+    include: { lines: { orderBy: { createdAt: 'asc' } } },
+  });
+  if (!existing) throw new NotFoundError('Order not found');
+  if (['COMPLETED', 'CANCELLED', 'VOIDED'].includes(existing.status)) {
+    throw new ValidationError(`Cannot edit an order in ${existing.status} status`);
+  }
+  if (input.expectedVersion !== undefined && existing.version !== input.expectedVersion) {
+    throw new ConflictError('Order was modified by another screen.');
+  }
+
+  let tableId: string | null = null;
+  if (input.type === 'DINE_IN' && input.tableNumber != null) {
+    const table = await ctx.db.diningTable.findUnique({
+      where: { tableNumber: input.tableNumber },
+    });
+    if (!table || !table.isActive) {
+      throw new ValidationError(`Table ${input.tableNumber} is not available`);
+    }
+    tableId = table.id;
+  }
+
+  const { preparedLines, totals, promoCode, discountLabel } = await preparePosLinesAndTotals(
+    ctx,
+    input,
+    settings,
+  );
+
+  const prevSig = lineSignature(
+    existing.lines.map((l) => ({
+      menuItemId: l.menuItemId,
+      qty: l.qty,
+      selectedModifiers: Array.isArray(l.selectedModifiers) ? (l.selectedModifiers as string[]) : [],
+      kitchenNote: l.kitchenNote,
+    })),
+  );
+  const nextSig = lineSignature(
+    preparedLines.map((l) => ({
+      menuItemId: l.menuItemId,
+      qty: l.qty,
+      selectedModifiers: l.selectedModifiers,
+      kitchenNote: l.kitchenNote,
+    })),
+  );
+
+  const itemsChanged = prevSig !== nextSig;
+  const shouldRequeue =
+    itemsChanged && ['PREPARING', 'READY', 'SERVED', 'COLLECTED'].includes(existing.status);
+
+  const updated = await ctx.db.$transaction(async (tx) => {
+    const nextStatus = shouldRequeue ? 'RECEIVED' : existing.status;
+
+    const orderUpdate = await tx.order.updateMany({
+      where: { id: orderId, version: existing.version },
+      data: {
+        type: input.type,
+        tableId,
+        guestName: input.guestName?.trim() || existing.guestName,
+        promoCode,
+        discountLabel,
+        serviceChargeBp: input.serviceChargeBp,
+        subtotalMinor: totals.subtotalMinor,
+        discountMinor: totals.discountMinor,
+        netMinor: totals.netMinor,
+        serviceMinor: totals.serviceMinor,
+        vatMinor: totals.vatMinor,
+        totalMinor: totals.totalMinor,
+        status: nextStatus,
+        isUpdated: shouldRequeue ? true : existing.isUpdated,
+        version: existing.version + 1,
+      },
+    });
+    if (orderUpdate.count === 0) {
+      throw new ConflictError('Order was modified concurrently.');
+    }
+
+    await tx.orderLine.deleteMany({ where: { orderId } });
+    await tx.orderLine.createMany({
+      data: preparedLines.map((l) => ({
+        orderId,
+        ...l,
+        status: shouldRequeue ? 'RECEIVED' : 'RECEIVED',
+        isUpdatedLine: shouldRequeue,
+      })),
+    });
+
+    if (shouldRequeue) {
+      await tx.orderStatusEvent.create({
+        data: {
+          orderId,
+          fromStatus: existing.status,
+          toStatus: 'RECEIVED',
+          staffId: ctx.user?.id ?? null,
+          reason: 'Order edited after send to kitchen',
+        },
+      });
+    }
+
+    return tx.order.findUniqueOrThrow({
+      where: { id: orderId },
+      include: {
+        table: { select: { tableNumber: true } },
+        lines: { orderBy: { createdAt: 'asc' } },
+        statusEvents: { orderBy: { createdAt: 'asc' } },
+      },
+    });
+  });
+
+  const serialized = serializeOrder(updated);
+  realtimeBus.publish(ctx.tenant.id, 'kitchen', 'ORDER_UPDATED', serialized);
+  realtimeBus.publish(ctx.tenant.id, 'display', 'ORDER_UPDATED', {
+    orderId: serialized.id,
+    orderNumber: serialized.orderNumber,
+  });
+
+  return serialized;
+}
+
+export async function listHeldTickets(ctx: RequestContext): Promise<HeldTicketsListResponse> {
+  const held = await ctx.db.heldTicket.findMany({
+    orderBy: { heldAt: 'desc' },
+  });
+  return HeldTicketsListResponseSchema.parse({
+    held: held.map((h) => ({
+      id: h.id,
+      label: h.label,
+      payload: (h.payload ?? {}) as Record<string, unknown>,
+      heldAt: h.heldAt.toISOString(),
+    })),
+  });
+}
+
+export async function createHeldTicket(
+  ctx: RequestContext,
+  input: CreateHeldTicketRequest,
+): Promise<HeldTicket> {
+  const created = await ctx.db.heldTicket.create({
+    data: {
+      label: input.label,
+      payload: input.payload as object,
+      staffId: ctx.user?.id ?? null,
+    },
+  });
+  return HeldTicketSchema.parse({
+    id: created.id,
+    label: created.label,
+    payload: (created.payload ?? {}) as Record<string, unknown>,
+    heldAt: created.heldAt.toISOString(),
+  });
+}
+
+export async function deleteHeldTicket(ctx: RequestContext, id: string): Promise<void> {
+  await ctx.db.heldTicket.delete({ where: { id } }).catch(() => {
+    throw new NotFoundError('Held ticket not found');
+  });
+}

@@ -1,0 +1,70 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { loadEnv } from '../config/env.js';
+import { requireAuth } from '../middleware/auth.js';
+import { realtimeBus } from '../realtime/hub.js';
+
+const StreamQuerySchema = z.object({
+  channels: z.string().default('kitchen'),
+});
+
+const ALLOWED_CHANNELS = new Set(['kitchen', 'floor', 'display', 'pos']);
+
+export async function registerRealtimeRoutes(app: FastifyInstance): Promise<void> {
+  app.get('/api/v1/realtime/stream', { preHandler: [requireAuth] }, async (request, reply) => {
+    const { channels } = StreamQuerySchema.parse(request.query);
+    const requestedChannels = channels
+      .split(',')
+      .map((c) => c.trim())
+      .filter((c) => ALLOWED_CHANNELS.has(c));
+    const activeChannels = requestedChannels.length > 0 ? requestedChannels : ['kitchen'];
+
+    const env = loadEnv();
+    const allowedOrigins = env.CORS_ORIGIN.split(',').map((o) => o.trim());
+    const reqOrigin = request.headers.origin;
+    const allowOrigin =
+      reqOrigin && allowedOrigins.includes(reqOrigin) ? reqOrigin : allowedOrigins[0] ?? '';
+
+    reply.hijack();
+
+    const headers: Record<string, string> = {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    };
+    if (allowOrigin) {
+      headers['Access-Control-Allow-Origin'] = allowOrigin;
+      headers['Access-Control-Allow-Credentials'] = 'true';
+      headers['Vary'] = 'Origin';
+    }
+
+    reply.raw.writeHead(200, headers);
+    reply.raw.write(`event: connected\ndata: ${JSON.stringify({ channels: activeChannels })}\n\n`);
+
+    const unsubscribers = activeChannels.map((channel) =>
+      realtimeBus.subscribe(request.ctx.tenant.id, channel, (event) => {
+        try {
+          reply.raw.write(
+            `id: ${event.id}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`,
+          );
+        } catch {
+          // Socket may be closing
+        }
+      }),
+    );
+
+    const heartbeat = setInterval(() => {
+      try {
+        reply.raw.write(': ping\n\n');
+      } catch {
+        // Ignore
+      }
+    }, 20_000);
+
+    request.raw.on('close', () => {
+      clearInterval(heartbeat);
+      for (const unsub of unsubscribers) unsub();
+    });
+  });
+}

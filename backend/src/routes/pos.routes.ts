@@ -1,0 +1,89 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import {
+  CancelOrderRequestSchema,
+  CreateHeldTicketRequestSchema,
+  TransitionOrderRequestSchema,
+  UpdateOrderLineStatusRequestSchema,
+  UpsertPosOrderRequestSchema,
+} from '@shabankyo/shared';
+import { requireAuth, requireRole } from '../middleware/auth.js';
+import {
+  cancelOrVoidOrder,
+  transitionOrderStatus,
+  updateOrderLineStatus,
+} from '../services/order-state.js';
+import {
+  createHeldTicket,
+  createPosOrder,
+  deleteHeldTicket,
+  listHeldTickets,
+  listKitchenAndPosOrders,
+  updatePosOrder,
+} from '../services/pos.service.js';
+
+const IdParamSchema = z.object({ id: z.string().min(1) });
+const LineParamSchema = z.object({ id: z.string().min(1), lineId: z.string().min(1) });
+
+export async function registerPosRoutes(app: FastifyInstance): Promise<void> {
+  const posGuard = requireRole('OWNER', 'MANAGER', 'WAITER', 'CASHIER');
+  const kdsOrPosGuard = requireRole('OWNER', 'MANAGER', 'WAITER', 'KITCHEN', 'CASHIER');
+
+  app.get('/api/v1/orders', { preHandler: [requireAuth] }, async (request) => {
+    return listKitchenAndPosOrders(request.ctx);
+  });
+
+  app.post('/api/v1/pos/orders', { preHandler: [posGuard] }, async (request, reply) => {
+    const body = UpsertPosOrderRequestSchema.parse(request.body);
+    const created = await createPosOrder(request.ctx, body);
+    return reply.status(201).send(created);
+  });
+
+  app.put('/api/v1/pos/orders/:id', { preHandler: [posGuard] }, async (request) => {
+    const { id } = IdParamSchema.parse(request.params);
+    const body = UpsertPosOrderRequestSchema.parse(request.body);
+    return updatePosOrder(request.ctx, id, body);
+  });
+
+  app.post(
+    '/api/v1/orders/:id/transition',
+    { preHandler: [kdsOrPosGuard] },
+    async (request) => {
+      const { id } = IdParamSchema.parse(request.params);
+      const body = TransitionOrderRequestSchema.parse(request.body);
+      return transitionOrderStatus(request.ctx, id, body);
+    },
+  );
+
+  app.post('/api/v1/orders/:id/cancel', { preHandler: [kdsOrPosGuard] }, async (request) => {
+    const { id } = IdParamSchema.parse(request.params);
+    const body = CancelOrderRequestSchema.parse(request.body);
+    return cancelOrVoidOrder(request.ctx, id, body);
+  });
+
+  app.patch(
+    '/api/v1/orders/:id/lines/:lineId/status',
+    { preHandler: [kdsOrPosGuard] },
+    async (request) => {
+      const { id, lineId } = LineParamSchema.parse(request.params);
+      const { status } = UpdateOrderLineStatusRequestSchema.parse(request.body);
+      return updateOrderLineStatus(request.ctx, id, lineId, status);
+    },
+  );
+
+  app.get('/api/v1/pos/held', { preHandler: [posGuard] }, async (request) => {
+    return listHeldTickets(request.ctx);
+  });
+
+  app.post('/api/v1/pos/held', { preHandler: [posGuard] }, async (request, reply) => {
+    const body = CreateHeldTicketRequestSchema.parse(request.body);
+    const created = await createHeldTicket(request.ctx, body);
+    return reply.status(201).send(created);
+  });
+
+  app.delete('/api/v1/pos/held/:id', { preHandler: [posGuard] }, async (request) => {
+    const { id } = IdParamSchema.parse(request.params);
+    await deleteHeldTicket(request.ctx, id);
+    return { ok: true };
+  });
+}
