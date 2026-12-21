@@ -7,6 +7,8 @@ import {
   Noto_Sans_Thai,
   Plus_Jakarta_Sans,
 } from 'next/font/google';
+import { NextIntlClientProvider } from 'next-intl';
+import { getLocale, getMessages } from 'next-intl/server';
 import { fetchServerPublicSettings } from '@/lib/tenant-server';
 import './globals.css';
 
@@ -48,8 +50,16 @@ const notoTh = Noto_Sans_Thai({
 export async function generateMetadata(): Promise<Metadata> {
   const settings = await fetchServerPublicSettings();
   return {
-    title: `${settings.name} — ${settings.tagline}`,
+    title: {
+      default: `${settings.name} — ${settings.tagline}`,
+      template: `%s — ${settings.name}`,
+    },
     description: `${settings.name}. ${settings.tagline}. Freshly prepared food. Order online or book a table.`,
+    openGraph: {
+      title: `${settings.name} — ${settings.tagline}`,
+      description: `${settings.name}. ${settings.tagline}. Freshly prepared food.`,
+      type: 'website',
+    },
   };
 }
 
@@ -58,7 +68,11 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const settings = await fetchServerPublicSettings();
+  const [settings, locale, messages] = await Promise.all([
+    fetchServerPublicSettings(),
+    getLocale(),
+    getMessages(),
+  ]);
   const t = settings.themeTokens;
 
   const themeVars = {
@@ -78,11 +92,15 @@ export default async function RootLayout({
 
   return (
     <html
-      lang="en"
+      lang={locale}
       style={themeVars}
       className={`${fraunces.variable} ${jakarta.variable} ${notoJp.variable} ${notoSc.variable} ${notoTh.variable}`}
     >
-      <body className="min-h-screen bg-canvas text-ink antialiased">{children}</body>
+      <body>
+        <NextIntlClientProvider locale={locale} messages={messages}>
+          {children}
+        </NextIntlClientProvider>
+      </body>
     </html>
   );
 }

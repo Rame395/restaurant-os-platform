@@ -1,6 +1,10 @@
 import { headers } from 'next/headers';
 import {
+  OffersListResponseSchema,
+  PublicMenuResponseSchema,
   PublicSettingsResponseSchema,
+  type OffersListResponse,
+  type PublicMenuResponse,
   type PublicSettingsResponse,
 } from '@shabankyo/shared';
 import { apiFetch } from './api-client';
@@ -61,5 +65,33 @@ export async function fetchServerPublicSettings(): Promise<PublicSettingsRespons
     });
   } catch {
     return DEFAULT_PUBLIC_SETTINGS;
+  }
+}
+
+export async function fetchServerPublicMenu(): Promise<PublicMenuResponse> {
+  try {
+    const tenantHost = await getForwardedTenantHost();
+    return await apiFetch('/api/v1/menu', {
+      schema: PublicMenuResponseSchema,
+      tenantHost,
+    });
+  } catch {
+    return {
+      categories: [],
+      stats: { dishCount: 0, tableCount: 0, availableTablesTonight: 0 },
+      tables: [],
+    };
+  }
+}
+
+export async function fetchServerPublicOffers(): Promise<OffersListResponse> {
+  try {
+    const tenantHost = await getForwardedTenantHost();
+    return await apiFetch('/api/v1/offers', {
+      schema: OffersListResponseSchema,
+      tenantHost,
+    });
+  } catch {
+    return { offers: [] };
   }
 }

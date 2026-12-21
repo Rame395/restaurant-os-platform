@@ -1,57 +1,130 @@
+'use client';
+
+import { useState } from 'react';
 import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import { useLocale, useTranslations } from 'next-intl';
+import { useBasket } from './BasketProvider';
 import { BrandLogo } from './BrandLogo';
+import { Icon } from './Icon';
 
-interface PublicNavbarProps {
-  brandName: string;
-  tagline: string;
-}
+const LANGS: Array<[string, string]> = [
+  ['en', 'EN'],
+  ['ja', '日本語'],
+  ['zh', '中文'],
+  ['th', 'ไทย'],
+];
 
-export function PublicNavbar({ brandName, tagline }: PublicNavbarProps) {
+export function PublicNavbar() {
+  const t = useTranslations();
+  const locale = useLocale();
+  const pathname = usePathname();
+  const router = useRouter();
+  const { settings, itemCount, openBasket } = useBasket();
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  const switchLang = (nextLocale: string) => {
+    document.cookie = `NEXT_LOCALE=${nextLocale}; path=/; max-age=31536000; SameSite=Lax`;
+    setMobileOpen(false);
+    router.refresh();
+  };
+
+  const navItems: Array<[string, string]> = [
+    ['/', t('nav_home')],
+    ['/menu', t('nav_menu')],
+    ['/offers', t('nav_offers')],
+    ['/reservations', t('nav_res')],
+    ['/story', t('nav_story')],
+    ['/contact', t('nav_contact')],
+  ];
+
+  const isActive = (href: string) => (href === '/' ? pathname === '/' : pathname.startsWith(href));
+
   return (
-    <header className="sticky top-0 z-50 h-[68px] bg-canvas border-b border-line">
-      <div className="max-w-[1400px] mx-auto h-full px-6 flex items-center gap-7">
-        <Link href="/" className="flex items-center gap-3 flex-none" aria-label={`${brandName} home`}>
-          <BrandLogo className="w-10 h-10" />
-          <span>
-            <b className="block text-[18px] font-bold tracking-[0.08em] leading-none uppercase">
-              {brandName}
-            </b>
-            <small className="hidden sm:block text-[8.5px] font-semibold tracking-[0.1em] text-stone mt-[5px] uppercase">
-              {tagline}
-            </small>
-          </span>
-        </Link>
-
-        <nav className="hidden lg:flex gap-6 mx-auto text-[14px] font-semibold text-stone" aria-label="Main">
-          <Link href="/" className="text-ink py-2 border-b-2 border-crimson">
-            Home
+    <>
+      <header className="nav">
+        <div className="wrap">
+          <Link className="brand" href="/" aria-label={`${settings.name} home`}>
+            <BrandLogo className="w-10 h-10" />
+            <span>
+              <b className="uppercase">{settings.name}</b>
+              <small className="uppercase">{settings.tagline}</small>
+            </span>
           </Link>
-          <span className="py-2 opacity-60 cursor-default" title="Available in Phase 2">
-            Menu
-          </span>
-          <span className="py-2 opacity-60 cursor-default" title="Available in Phase 2">
-            Offers
-          </span>
-          <span className="py-2 opacity-60 cursor-default" title="Available in Phase 3">
-            Reservations
-          </span>
-          <span className="py-2 opacity-60 cursor-default" title="Available in Phase 2">
-            Our Story
-          </span>
-          <span className="py-2 opacity-60 cursor-default" title="Available in Phase 2">
-            Contact
-          </span>
-        </nav>
 
-        <div className="ml-auto lg:ml-0 flex items-center gap-4 flex-none">
-          <Link
-            href="/staff/login"
-            className="text-[12px] font-medium text-stone border-b border-line hover:text-ink hover:border-ink transition-colors"
-          >
-            Staff Portal
-          </Link>
+          <nav className="nav-links" aria-label="Main">
+            {navItems.map(([href, label]) => (
+              <Link key={href} href={href} className={isActive(href) ? 'active' : ''}>
+                {label}
+              </Link>
+            ))}
+          </nav>
+
+          <div className="nav-right">
+            <div className="lang" role="group" aria-label="Language">
+              {LANGS.map(([code, label]) => (
+                <button
+                  key={code}
+                  type="button"
+                  className={locale === code ? 'active' : ''}
+                  onClick={() => switchLang(code)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <Link className="staff-link" href="/staff/login">
+              {t('staff')}
+            </Link>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={openBasket}
+              aria-label={t('h_basket')}
+            >
+              <Icon name="bag" />
+              {itemCount > 0 && <span className="bcount">{itemCount}</span>}
+            </button>
+            <button
+              type="button"
+              className="icon-btn burger"
+              onClick={() => setMobileOpen((o) => !o)}
+              aria-label="Menu"
+              aria-expanded={mobileOpen}
+            >
+              <Icon name="menu" />
+            </button>
+          </div>
         </div>
+      </header>
+
+      <div className={`mnav ${mobileOpen ? 'open' : ''}`}>
+        {navItems.map(([href, label]) => (
+          <Link
+            key={href}
+            className="m"
+            href={href}
+            onClick={() => setMobileOpen(false)}
+          >
+            {label}
+          </Link>
+        ))}
+        <div className="lang" role="group" aria-label="Language">
+          {LANGS.map(([code, label]) => (
+            <button
+              key={code}
+              type="button"
+              className={locale === code ? 'active' : ''}
+              onClick={() => switchLang(code)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <Link className="staff-link" href="/staff/login" onClick={() => setMobileOpen(false)}>
+          {t('staff')}
+        </Link>
       </div>
-    </header>
+    </>
   );
 }
