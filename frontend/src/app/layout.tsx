@@ -10,6 +10,7 @@ import {
 import { NextIntlClientProvider } from 'next-intl';
 import { getLocale, getMessages } from 'next-intl/server';
 import { fetchServerPublicSettings } from '@/lib/tenant-server';
+import { PwaRegistrar } from '@/components/PwaRegistrar';
 import './globals.css';
 
 const fraunces = Fraunces({
@@ -98,6 +99,7 @@ export default async function RootLayout({
     >
       <body>
         <NextIntlClientProvider locale={locale} messages={messages}>
+          <PwaRegistrar />
           {children}
         </NextIntlClientProvider>
       </body>

@@ -45,6 +45,9 @@ export default async function PublicLayout({
 
   return (
     <BasketProvider settings={settings} tables={menu.tables}>
+      <a href="#app" className="skip-link">
+        Skip to main content
+      </a>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}

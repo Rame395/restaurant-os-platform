@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import { ArtworkFrame } from '@/components/ArtworkFrame';
+import { HeroThreeEnhancement } from '@/components/HeroThreeEnhancement';
 import { HomeSpecials } from '@/components/HomeSpecials';
 import { HomeStoryAccordion } from '@/components/HomeStoryAccordion';
 import { Icon } from '@/components/Icon';
@@ -39,7 +40,11 @@ export default async function HomePage() {
           className="fill"
         />
         <div className="hero-scrim" />
-        <div className="wrap">
+        <HeroThreeEnhancement
+          enabled={settings.featureFlags.threeHero}
+          tokens={settings.themeTokens}
+        />
+        <div className="wrap" style={{ zIndex: 2 }}>
           <span className="eyebrow">{t('hero_eyebrow')}</span>
           <h1>{t('hero_title')}</h1>
           <p>{settings.tagline === 'A taste of Japan, Thailand and China' ? t('hero_sub') : settings.tagline}</p>
