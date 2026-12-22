@@ -23,6 +23,93 @@ interface ReservationsClientProps {
   initialNotes?: string;
 }
 
+interface PassMeta {
+  email: string;
+  zoneName: string;
+  bookingMinutes: number;
+}
+
+/**
+ * Computes an HH:mm end time given a start time and duration in minutes.
+ */
+function computeEndTime(startHHmm: string, durationMin: number): string {
+  const [hStr, mStr] = startHHmm.split(':');
+  const startTotal = Number(hStr) * 60 + Number(mStr);
+  if (!Number.isFinite(startTotal)) return startHHmm;
+  const endTotal = (startTotal + durationMin) % (24 * 60);
+  const hh = String(Math.floor(endTotal / 60)).padStart(2, '0');
+  const mm = String(endTotal % 60).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+function escapeIcsText(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
+}
+
+function addDaysYmd(ymd: string, days: number): string {
+  const d = new Date(`${ymd}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+function downloadBookingIcs(params: {
+  pass: ReservationPassResponse;
+  meta: PassMeta | null;
+  restaurantName: string;
+  location: string;
+  phone: string;
+  timezone: string;
+}): void {
+  const { pass, meta, restaurantName, location, phone, timezone } = params;
+  const durationMin = meta?.bookingMinutes ?? 120;
+  const endHHmm = computeEndTime(pass.time, durationMin);
+  const [sh = 0, sm = 0] = pass.time.split(':').map(Number);
+  const [eh = 0, em = 0] = endHHmm.split(':').map(Number);
+  const crossesMidnight = eh * 60 + em <= sh * 60 + sm;
+  const endYmd = crossesMidnight ? addDaysYmd(pass.date, 1) : pass.date;
+
+  const dtStart = `${pass.date.replace(/-/g, '')}T${pass.time.replace(':', '')}00`;
+  const dtEnd = `${endYmd.replace(/-/g, '')}T${endHHmm.replace(':', '')}00`;
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const manageUrl = `${origin}${pass.managePath}`;
+
+  const descLines = [
+    `Booking Reference: ${pass.ref}`,
+    `Table ${pass.tableNumber}${meta?.zoneName ? ` (${meta.zoneName})` : ''} · ${pass.partySize} guests`,
+    pass.notes ? `Special Requests: ${pass.notes}` : null,
+    `Tel: ${phone}`,
+    `Manage or cancel: ${manageUrl}`,
+  ].filter(Boolean) as string[];
+
+  const ics = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Shabankyo//Reservation Pass//EN',
+    'CALSCALE:GREGORIAN',
+    'BEGIN:VEVENT',
+    `UID:${pass.ref}@shabankyo`,
+    `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')}`,
+    `DTSTART;TZID=${timezone}:${dtStart}`,
+    `DTEND;TZID=${timezone}:${dtEnd}`,
+    `SUMMARY:${escapeIcsText(`${restaurantName} — Table ${pass.tableNumber} (${pass.ref})`)}`,
+    `LOCATION:${escapeIcsText(location)}`,
+    `DESCRIPTION:${escapeIcsText(descLines.join('\n'))}`,
+    'STATUS:CONFIRMED',
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n');
+
+  const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `booking-${pass.ref}.ics`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
 export function ReservationsClient({
   initialAvailability,
   initialParty = 2,
@@ -48,6 +135,20 @@ export function ReservationsClient({
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [pass, setPass] = useState<ReservationPassResponse | null>(null);
+  const [passMeta, setPassMeta] = useState<PassMeta | null>(null);
+  const [copiedRef, setCopiedRef] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  useEffect(() => {
+    if (!pass) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPass(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [pass]);
 
   const dateRef = useRef(date);
   const timeRef = useRef(time);
@@ -144,6 +245,16 @@ export function ReservationsClient({
         schema: ReservationPassResponseSchema,
       });
 
+      const matchedZone = availability.zones.find((z) =>
+        z.tables.some((tb) => tb.tableNumber === selectedTable.tableNumber),
+      );
+      setPassMeta({
+        email: guestEmail.trim(),
+        zoneName: matchedZone ? matchedZone.translations[locale] || matchedZone.name : '',
+        bookingMinutes: availability.bookingMinutes,
+      });
+      setCopiedRef(false);
+      setCopiedLink(false);
       setPass(created);
       setSelectedTableNumber(null);
       setGuestName('');
@@ -408,9 +519,9 @@ export function ReservationsClient({
       </div>
 
       {/* Booking Confirmation Pass Modal */}
-      <div className={`ov ${pass ? 'open' : ''}`}>
+      <div id="passModal" className={`ov ${pass ? 'open' : ''}`}>
         <div className="ov-bg" onClick={() => setPass(null)} />
-        <div className="modal" role="dialog" aria-modal="true" aria-labelledby="passHeading">
+        <div className="modal pass-modal" role="dialog" aria-modal="true" aria-labelledby="passHeading">
           <div className="ov-head">
             <h2 id="passHeading">{t('booking_confirmed')}</h2>
             <button
@@ -422,70 +533,193 @@ export function ReservationsClient({
               <Icon name="x" />
             </button>
           </div>
-          {pass && (
-            <div className="ov-body">
-              <div className="pass">
-                <div className="pass-top">
-                  <div>
-                    <small style={{ color: '#F3DADA' }}>{t('booking_confirmed')}</small>
-                    <b className="uppercase">{settings.name}</b>
-                  </div>
-                  <BrandLogo className="w-9 h-9" inverted />
-                </div>
-                <div className="pass-mid">
-                  <div>
-                    <small>{t('date')}</small>
-                    <b>
-                      {new Date(`${pass.date}T12:00:00Z`).toLocaleDateString(intlLocale, {
-                        weekday: 'short',
-                        day: 'numeric',
-                        month: 'short',
-                        timeZone: 'UTC',
-                      })}
-                    </b>
-                  </div>
-                  <div>
-                    <small>{t('time')}</small>
-                    <b>{pass.time}</b>
-                  </div>
-                  <div>
-                    <small>{t('table')}</small>
-                    <b>{pass.tableNumber}</b>
-                  </div>
-                  <div>
-                    <small>{t('party')}</small>
-                    <b>
-                      {pass.partySize} {t('guests')}
-                    </b>
-                  </div>
-                  <div style={{ gridColumn: '1/-1' }}>
-                    <small>{t('name')}</small>
-                    <b>{pass.guestName}</b>
-                  </div>
-                </div>
-                <div className="pass-bot">
-                  <div>
-                    <small>{t('ref')}</small>
-                    <b>{pass.ref}</b>
-                  </div>
-                  <small style={{ maxWidth: '15ch', textAlign: 'right' }}>{t('pass_note')}</small>
-                </div>
-              </div>
+          {pass && (() => {
+            const durationMin = passMeta?.bookingMinutes ?? settings.bookingMinutes ?? 120;
+            const endTime = computeEndTime(pass.time, durationMin);
+            const venueLocation = [settings.addressLine1, settings.cityPostcode, settings.country]
+              .filter(Boolean)
+              .join(', ');
 
-              <div className="mt-4 flex flex-wrap gap-3 justify-between items-center">
-                <Link
-                  href={pass.managePath}
-                  className="btn ghost sm"
-                  onClick={() => setPass(null)}
-                >
-                  {t('manage_booking')}
-                </Link>
-                <button type="button" className="btn sm" onClick={() => setPass(null)}>
-                  {t('close')}
-                </button>
+            const copyBookingRef = async () => {
+              try {
+                await navigator.clipboard.writeText(pass.ref);
+                setCopiedRef(true);
+                setTimeout(() => setCopiedRef(false), 2500);
+              } catch {
+                // Clipboard unavailable
+              }
+            };
+
+            const copyManageLink = async () => {
+              try {
+                const fullUrl =
+                  typeof window !== 'undefined'
+                    ? `${window.location.origin}${pass.managePath}`
+                    : pass.managePath;
+                await navigator.clipboard.writeText(fullUrl);
+                setCopiedLink(true);
+                setTimeout(() => setCopiedLink(false), 2500);
+              } catch {
+                // Clipboard unavailable
+              }
+            };
+
+            return (
+              <div className="ov-body">
+                <div className="pass" data-testid="booking-pass">
+                  <div className="pass-top">
+                    <div>
+                      <div className="pass-badge">CONFIRMED</div>
+                      <b className="uppercase">{settings.name}</b>
+                      <span className="pass-tag">{settings.tagline}</span>
+                    </div>
+                    <BrandLogo className="w-10 h-10 flex-none" inverted />
+                  </div>
+
+                  <div className="pass-mid">
+                    <div>
+                      <small>{t('date')}</small>
+                      <b>
+                        {new Date(`${pass.date}T12:00:00Z`).toLocaleDateString(intlLocale, {
+                          weekday: 'long',
+                          day: 'numeric',
+                          month: 'long',
+                          year: 'numeric',
+                          timeZone: 'UTC',
+                        })}
+                      </b>
+                    </div>
+                    <div>
+                      <small>{t('time')}</small>
+                      <b className="num">
+                        {pass.time} – {endTime}
+                      </b>
+                      <span className="pass-sub">{durationMin} min reservation</span>
+                    </div>
+                    <div>
+                      <small>{t('table')}</small>
+                      <b>
+                        {t('table')} {pass.tableNumber}
+                      </b>
+                      <span className="pass-sub">
+                        {[passMeta?.zoneName, `${pass.seats} ${t('seats')}`]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </span>
+                    </div>
+                    <div>
+                      <small>{t('party')}</small>
+                      <b>
+                        {pass.partySize} {t('guests')}
+                      </b>
+                    </div>
+                    <div style={{ gridColumn: '1/-1' }}>
+                      <small>{t('name')}</small>
+                      <b className="capitalize">{pass.guestName}</b>
+                    </div>
+
+                    {pass.notes && (
+                      <div className="pass-note-box">
+                        <small>{t('notes_res')}</small>
+                        <p>{pass.notes}</p>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="pass-meta">
+                    <div className="pass-meta-row">
+                      <Icon name="pin" />
+                      <span>
+                        {venueLocation} · Tel: {settings.phone}
+                      </span>
+                    </div>
+                    {passMeta?.email && (
+                      <div className="pass-meta-row">
+                        <Icon name="mail" />
+                        <span>Confirmation sent to {passMeta.email}</span>
+                      </div>
+                    )}
+                    <div className="pass-meta-row">
+                      <Icon name="clock" />
+                      <span>
+                        Tables are held for 20 minutes after your booking time. Payment is settled in
+                        the restaurant.
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="pass-bot">
+                    <div>
+                      <small>{t('ref')}</small>
+                      <div className="pass-ref-row">
+                        <b>{pass.ref}</b>
+                        <button
+                          type="button"
+                          className="pass-copy"
+                          onClick={() => void copyBookingRef()}
+                        >
+                          <Icon name={copiedRef ? 'check' : 'copy'} />
+                          <span>{copiedRef ? 'Copied!' : 'Copy Ref'}</span>
+                        </button>
+                      </div>
+                    </div>
+                    <small style={{ maxWidth: '17ch', textAlign: 'right' }}>
+                      {t('pass_note')}
+                    </small>
+                  </div>
+                </div>
+
+                <div className="pass-actions">
+                  <button
+                    type="button"
+                    className="btn ghost sm"
+                    onClick={() =>
+                      downloadBookingIcs({
+                        pass,
+                        meta: passMeta,
+                        restaurantName: settings.name,
+                        location: venueLocation,
+                        phone: settings.phone,
+                        timezone: settings.timezone,
+                      })
+                    }
+                  >
+                    <Icon name="clock" />
+                    <span>Add to Calendar (.ics)</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn ghost sm"
+                    onClick={() => void copyManageLink()}
+                  >
+                    <Icon name={copiedLink ? 'check' : 'copy'} />
+                    <span>{copiedLink ? 'Link copied' : 'Copy Manage Link'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn ghost sm"
+                    onClick={() => window.print()}
+                  >
+                    <Icon name="print" />
+                    <span>Print Pass</span>
+                  </button>
+                </div>
+
+                <div className="mt-4 pt-3 border-t border-line flex flex-wrap gap-3 justify-between items-center pass-footer">
+                  <Link
+                    href={pass.managePath}
+                    className="btn ghost sm"
+                    onClick={() => setPass(null)}
+                  >
+                    {t('manage_booking')}
+                  </Link>
+                  <button type="button" className="btn sm" onClick={() => setPass(null)}>
+                    {t('close')}
+                  </button>
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
         </div>
       </div>
     </>
