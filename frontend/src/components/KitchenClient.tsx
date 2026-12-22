@@ -568,201 +568,175 @@ export function KitchenClient() {
       )}
 
       <div className="kwrap flex-1">
-        <div className="kds">
+        <div className="kds-vertical">
           {KCOLS.map((col) => {
-            let list = filteredOrders.filter((o) => col.statuses.includes(o.status));
-            if (col.key === 'done') list = [...list].reverse().slice(0, 12);
+            const matchingOrders = filteredOrders.filter((o) => col.statuses.includes(o.status));
+            const list = col.key === 'done' ? [...matchingOrders].reverse().slice(0, 12) : matchingOrders;
 
             return (
-              <div key={col.key} className="kcol" data-s={col.key} data-testid={`kcol-${col.key}`}>
-                <div className="kcol-h">
-                  <span>{col.title}</span>
-                  <i>{filteredOrders.filter((o) => col.statuses.includes(o.status)).length}</i>
+              <section
+                key={col.key}
+                className="klane"
+                data-s={col.key}
+                data-testid={`kcol-${col.key}`}
+              >
+                <div className="klane-h">
+                  <div className="klane-title">
+                    <span className="klane-dot" />
+                    <span>{col.title}</span>
+                  </div>
+                  <i className="num">{matchingOrders.length}</i>
                 </div>
 
                 {list.length === 0 ? (
                   <p className="k-empty">Nothing here.</p>
                 ) : (
-                  list.map((o) => {
-                    const elapsedMs = Math.max(0, nowMs - new Date(o.receivedAt).getTime());
-                    const mins = Math.floor(elapsedMs / 60_000);
-                    const timerCls =
-                      col.key === 'done'
-                        ? ''
-                        : mins >= lateMin
-                          ? 'late'
-                          : mins >= warnMin
-                            ? 'warn'
-                            : '';
+                  <div className="klane-grid">
+                    {list.map((o) => {
+                      const elapsedMs = Math.max(0, nowMs - new Date(o.receivedAt).getTime());
+                      const mins = Math.floor(elapsedMs / 60_000);
+                      const timerCls =
+                        col.key === 'done'
+                          ? ''
+                          : mins >= lateMin
+                            ? 'late'
+                            : mins >= warnMin
+                              ? 'warn'
+                              : '';
 
-                    const typeTag =
-                      o.type === 'DINE_IN'
-                        ? `Dine-In${o.tableNumber ? ` · Table ${o.tableNumber}` : ''}`
-                        : o.type[0] + o.type.slice(1).toLowerCase();
-                    const undoTo = UNDO_TARGET[o.status];
+                      const typeTag =
+                        o.type === 'DINE_IN'
+                          ? `Dine-In${o.tableNumber ? ` · T${o.tableNumber}` : ''}`
+                          : o.type[0] + o.type.slice(1).toLowerCase();
+                      const undoTo = UNDO_TARGET[o.status];
 
-                    const visibleLines = o.lines.filter(
-                      (l) => station === 'ALL' || l.prepStation === station,
-                    );
-                    const totalQty = o.lines.reduce((s, l) => s + l.qty, 0);
-                    const readyQty = o.lines.reduce(
-                      (s, l) => (l.status === 'READY' || l.status === 'SERVED' ? s + l.qty : s),
-                      0,
-                    );
-                    const orderAllergens = Array.from(
-                      new Set<Allergen>(o.lines.flatMap((l) => l.allergens)),
-                    );
-                    const isBusy = Boolean(busyOrderIds[o.id]);
+                      const visibleLines = o.lines.filter(
+                        (l) => station === 'ALL' || l.prepStation === station,
+                      );
+                      const totalQty = o.lines.reduce((s, l) => s + l.qty, 0);
+                      const readyQty = o.lines.reduce(
+                        (s, l) => (l.status === 'READY' || l.status === 'SERVED' ? s + l.qty : s),
+                        0,
+                      );
+                      const orderAllergens = Array.from(
+                        new Set<Allergen>(o.lines.flatMap((l) => l.allergens)),
+                      );
+                      const isBusy = Boolean(busyOrderIds[o.id]);
 
-                    return (
-                      <article
-                        key={o.id}
-                        className={`kt kt-clickable ${o.isUpdated ? 'is-updated' : ''}`}
-                        data-testid={`kt-${o.orderNumber}`}
-                        onClick={() => setSelectedOrderId(o.id)}
-                      >
-                        <div className="kt-h">
-                          <div className="flex items-center gap-2">
-                            <b>#{o.orderNumber}</b>
-                            <button
-                              type="button"
-                              className="kt-inspect-btn"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setSelectedOrderId(o.id);
-                              }}
-                              aria-label={`View details for order #${o.orderNumber}`}
-                            >
-                              View
-                            </button>
-                          </div>
-                          <span className={`kt-time num ${timerCls}`}>
-                            {col.key === 'done' ? 'Done' : formatElapsed(elapsedMs)}
-                          </span>
-                        </div>
+                      const headPreview = visibleLines
+                        .slice(0, 2)
+                        .map((l) => `${l.qty}× ${l.name}`)
+                        .join(', ');
+                      const extraCount = Math.max(0, visibleLines.length - 2);
+                      const dishPreview =
+                        visibleLines.length === 0
+                          ? 'No matching dishes'
+                          : extraCount > 0
+                            ? `${headPreview} +${extraCount} more`
+                            : headPreview;
 
-                        <div className="kt-tags">
-                          <span className="kt-tag">{typeTag}</span>
-                          <span className="kt-tag src">
-                            {o.source === 'ONLINE' ? 'Online' : o.source === 'QR' ? 'QR' : 'Till'}
-                          </span>
-                          {o.guestInitial && <span className="kt-tag src">{o.guestInitial}</span>}
-                          <span className={`kt-tag src ${o.isPaid ? 'text-ok border-ok' : ''}`}>
-                            {o.isPaid ? 'Paid' : 'Unpaid'}
-                          </span>
-                          {o.isUpdated && <span className="kt-tag upd">UPDATED</span>}
-                        </div>
-
-                        {orderAllergens.length > 0 && (
-                          <div className="kt-allergy" role="note">
-                            ALLERGY ALERT: {orderAllergens.join(', ')}
-                          </div>
-                        )}
-
-                        {totalQty > 0 && col.key !== 'done' && (
-                          <div className="kt-prog">
-                            <div className="kt-prog-bar">
-                              <span
-                                style={{
-                                  width: `${Math.round((readyQty / totalQty) * 100)}%`,
-                                }}
-                              />
+                      return (
+                        <article
+                          key={o.id}
+                          className={`kt kt-compact kt-clickable ${o.isUpdated ? 'is-updated' : ''}`}
+                          data-testid={`kt-${o.orderNumber}`}
+                          onClick={() => setSelectedOrderId(o.id)}
+                          title="Click to inspect full order & check off dishes"
+                        >
+                          <div className="kt-h">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <b>#{o.orderNumber}</b>
+                              <span className="kt-tag">{typeTag}</span>
+                              {o.isUpdated && <span className="kt-tag upd">UPDATED</span>}
                             </div>
-                            <small className="num">
-                              {readyQty}/{totalQty} ready
-                            </small>
+                            <span className={`kt-time num ${timerCls}`}>
+                              {col.key === 'done' ? 'Done' : formatElapsed(elapsedMs)}
+                            </span>
                           </div>
-                        )}
 
-                        <ul className="k-lines">
-                          {visibleLines.map((l) => {
-                            const isDoneLine = l.status === 'READY' || l.status === 'SERVED';
-                            const isPrepLine = l.status === 'PREPARING';
-                            return (
-                              <li
-                                key={l.id}
-                                className={`k-line ${isDoneLine ? 'line-ready' : ''} ${l.isUpdatedLine ? 'is-new-line' : ''}`}
+                          <div className="kt-meta-row">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="kt-tag src">
+                                {o.source === 'ONLINE' ? 'Online' : o.source === 'QR' ? 'QR' : 'Till'}
+                              </span>
+                              {o.guestInitial && <span className="kt-tag src">{o.guestInitial}</span>}
+                              <span className={`kt-tag src ${o.isPaid ? 'text-ok border-ok' : ''}`}>
+                                {o.isPaid ? 'Paid' : 'Unpaid'}
+                              </span>
+                            </div>
+                            {orderAllergens.length > 0 && (
+                              <span
+                                className="kt-allergy-pill"
+                                title={orderAllergens.join(', ')}
                               >
-                                <button
-                                  type="button"
-                                  className={`k-chk ${isDoneLine ? 'is-done' : isPrepLine ? 'is-prep' : ''}`}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    void toggleLineStatus(o, l.id, l.status);
-                                  }}
-                                  aria-label={`Toggle ${l.name} (${lineStatusLabel(l.status)})`}
-                                  title={`Status: ${lineStatusLabel(l.status)} — click to cycle`}
-                                >
-                                  {isDoneLine ? '✓' : isPrepLine ? '~' : ''}
-                                </button>
+                                ALLERGY ({orderAllergens.length})
+                              </span>
+                            )}
+                          </div>
 
-                                <div className="k-line-body">
-                                  <div className="k-line-top">
-                                    <span className="q num">{l.qty}×</span>
-                                    <span className="k-dish">{l.name}</span>
-                                    <span className="k-st">{l.prepStation}</span>
-                                    {l.isUpdatedLine && <span className="k-new-badge">NEW</span>}
-                                  </div>
+                          <div className="kt-summary">
+                            <div className="kt-summary-top">
+                              <span className="kt-dish-preview">{dishPreview}</span>
+                              <span className="kt-open-cue">Click to open →</span>
+                            </div>
 
-                                  {l.modifiers
-                                    .filter((m) => m !== 'Steamed rice' && m !== 'Steamed Rice')
-                                    .map((m) => (
-                                      <em key={m}>{m}</em>
-                                    ))}
-
-                                  {l.kitchenNote && (
-                                    <div className="k-note">NOTE: {l.kitchenNote}</div>
-                                  )}
-
-                                  {l.allergens.length > 0 && (
-                                    <small>ALLERGY: {l.allergens.join(', ')}</small>
-                                  )}
+                            {totalQty > 0 && col.key !== 'done' && (
+                              <div className="kt-prog">
+                                <div className="kt-prog-bar">
+                                  <span
+                                    style={{
+                                      width: `${Math.round((readyQty / totalQty) * 100)}%`,
+                                    }}
+                                  />
                                 </div>
-                              </li>
-                            );
-                          })}
-                        </ul>
+                                <small className="num">
+                                  {readyQty}/{totalQty} ready
+                                </small>
+                              </div>
+                            )}
+                          </div>
 
-                        <div className="kt-f" onClick={(e) => e.stopPropagation()}>
-                          {col.nextStatus && (
-                            <button
-                              type="button"
-                              className="go"
-                              disabled={isBusy}
-                              onClick={() => void moveOrder(o, col.nextStatus!)}
-                            >
-                              {col.nextLabel}
-                            </button>
-                          )}
-                          {undoTo && (
-                            <button
-                              type="button"
-                              className="back"
-                              disabled={isBusy}
-                              onClick={() => void moveOrder(o, undoTo, true)}
-                            >
-                              Undo
-                            </button>
-                          )}
-                          {(o.status === 'RECEIVED' || o.status === 'PREPARING') && (
-                            <button
-                              type="button"
-                              className="back"
-                              disabled={isBusy}
-                              onClick={() => {
-                                setCancelTarget(o);
-                                setCancelErr(null);
-                              }}
-                            >
-                              Void
-                            </button>
-                          )}
-                        </div>
-                      </article>
-                    );
-                  })
+                          <div className="kt-f" onClick={(e) => e.stopPropagation()}>
+                            {col.nextStatus && (
+                              <button
+                                type="button"
+                                className="go"
+                                disabled={isBusy}
+                                onClick={() => void moveOrder(o, col.nextStatus!)}
+                              >
+                                {col.nextLabel}
+                              </button>
+                            )}
+                            {undoTo && (
+                              <button
+                                type="button"
+                                className="back"
+                                disabled={isBusy}
+                                onClick={() => void moveOrder(o, undoTo, true)}
+                              >
+                                Undo
+                              </button>
+                            )}
+                            {(o.status === 'RECEIVED' || o.status === 'PREPARING') && (
+                              <button
+                                type="button"
+                                className="back"
+                                disabled={isBusy}
+                                onClick={() => {
+                                  setCancelTarget(o);
+                                  setCancelErr(null);
+                                }}
+                              >
+                                Void
+                              </button>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
                 )}
-              </div>
+              </section>
             );
           })}
         </div>
