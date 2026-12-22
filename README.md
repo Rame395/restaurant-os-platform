@@ -120,6 +120,14 @@ curl.exe -H "X-Tenant-Slug: demo-bistro" http://localhost:4000/api/v1/health
 
 ---
 
+## Documentation & Production Hardening
+
+- **Deployment, Multi-Tenant Onboarding & Backups**: See [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md).
+- **CI Pipeline**: [.github/workflows/ci.yml](./.github/workflows/ci.yml) runs typecheck, Vitest unit tests, workspace builds, and the 50-concurrent-orders load check against PostgreSQL 16.
+- **PWA & Three.js Hero**: Installable offline-safe manifest (`/manifest.webmanifest`, `/sw.js`), strict frontend CSP & Permissions-Policy headers, same-origin CSRF origin checks on cookie-authenticated mutations, daily UK GDPR retention cron (`03:15 UTC`), optional `SENTRY_DSN` exception hook, and lazy-loaded Three.js hero gated by `FeatureFlags.threeHero` (`false` by default, disabled under `prefers-reduced-motion`).
+
+---
+
 ## Scripts
 
 - `pnpm dev` — Start both backend (`:4000`) and frontend (`:3000`)
@@ -127,6 +135,7 @@ curl.exe -H "X-Tenant-Slug: demo-bistro" http://localhost:4000/api/v1/health
 - `pnpm typecheck` — Run TypeScript strict type checking across all workspaces
 - `pnpm test` — Run unit tests (`packages/shared` and `backend`)
 - `pnpm test:e2e` — Run Playwright end-to-end tests (`tests/e2e`, set `E2E_BASE_URL` / `E2E_API_URL` if running against custom ports)
+- `pnpm test:load` — Run 50-concurrent-orders database concurrency stress test (`tests/load/concurrent-orders.ts`)
 - `pnpm db:generate` — Generate Prisma clients for control and tenant schemas
 - `pnpm db:migrate` — Apply control and default tenant database migrations
 - `pnpm db:seed` — Seed control DB and default Shabankyo tenant DB

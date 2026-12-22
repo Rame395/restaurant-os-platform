@@ -9,12 +9,38 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_password_only
+          POSTGRES_DB: restaurant_control
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      CONTROL_DATABASE_URL: postgresql://postgres:ci_password_only@localhost:5432/restaurant_control?schema=public
+      DEFAULT_TENANT_DATABASE_URL: postgresql://postgres:ci_password_only@localhost:5432/restaurant_shabankyo?schema=public
+      DEFAULT_TENANT_SLUG: shabankyo
+      JWT_SECRET: ci-only-secret-key-must-be-at-least-32-chars-long
+      TENANT_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      CORS_ORIGIN: http://localhost:3000
+      NEXT_PUBLIC_API_URL: http://localhost:4000
+      INTERNAL_API_URL: http://localhost:4000
+
     steps:
       - uses: actions/checkout@v4
 
       - uses: pnpm/action-setup@v4
         with:
-          version: 11.9.0
+          version: 10
 
       - uses: actions/setup-node@v4
         with:
@@ -24,16 +50,24 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Generate Prisma clients
-        run: pnpm db:generate
-
-      - name: Typecheck
-        run: pnpm typecheck
-
-      - name: Unit tests
-        run: pnpm test
-
-      - name: Build
-        run: pnpm build
+      - name: Create tenant database
         env:
-          NEXT_PUBLIC_API_URL: http://localhost:4000
+          PGPASSWORD: ci_password_only
+        run: psql -h localhost -U postgres -d restaurant_control -c "CREATE DATABASE restaurant_shabankyo;"
+
+      - name: Generate Prisma clients and migrate databases
+        run: |
+          pnpm db:generate
+          pnpm db:migrate
+          pnpm db:seed
+
+      - name: Typecheck and unit tests
+        run: |
+          pnpm typecheck
+          pnpm test
+
+      - name: Build workspaces
+        run: pnpm build
+
+      - name: Concurrent orders load check
+        run: pnpm test:load
