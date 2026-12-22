@@ -14,16 +14,23 @@ export function DishModal() {
   const t = useTranslations();
   const locale = useLocale();
   const { activeDish, closeDish, addConfiguredLine, settings } = useBasket();
-  const [selectedByGroup, setSelectedByGroup] = useState<Record<string, string>>({});
+  const [selectedByGroup, setSelectedByGroup] = useState<Record<string, string[]>>({});
   const [qty, setQty] = useState(1);
   const [note, setNote] = useState('');
 
   useEffect(() => {
     if (!activeDish) return;
-    const defaults: Record<string, string> = {};
+    const defaults: Record<string, string[]> = {};
     for (const group of activeDish.modifierGroups) {
-      const def = group.options.find((o) => o.isDefault) ?? group.options[0];
-      if (def) defaults[group.id] = def.id;
+      const explicitDefaults = group.options.filter((o) => o.isDefault).map((o) => o.id);
+      if (explicitDefaults.length > 0) {
+        defaults[group.id] = group.multiSelect ? explicitDefaults : [explicitDefaults[0]!];
+      } else if (group.required || !group.multiSelect) {
+        const first = group.options[0];
+        if (first) defaults[group.id] = [first.id];
+      } else {
+        defaults[group.id] = [];
+      }
     }
     setSelectedByGroup(defaults);
     setQty(1);
@@ -43,9 +50,16 @@ export function DishModal() {
 
   const selectedOptions = useMemo(() => {
     if (!activeDish) return [];
-    return activeDish.modifierGroups
-      .map((g) => g.options.find((o) => o.id === selectedByGroup[g.id]))
-      .filter((o): o is NonNullable<typeof o> => Boolean(o));
+    const list: ModifierGroup['options'] = [];
+    for (const g of activeDish.modifierGroups) {
+      const chosenIds = selectedByGroup[g.id] ?? [];
+      for (const opt of g.options) {
+        if (chosenIds.includes(opt.id)) {
+          list.push(opt);
+        }
+      }
+    }
+    return list;
   }, [activeDish, selectedByGroup]);
 
   if (!activeDish) {
@@ -61,16 +75,33 @@ export function DishModal() {
   const unitPriceMinor = isAskPrice ? 0 : (activeDish.priceMinor ?? 0) + extraMinor;
   const totalMinor = unitPriceMinor * qty;
 
+  const toggleGroupOption = (group: ModifierGroup, optId: string) => {
+    setSelectedByGroup((prev) => {
+      if (!group.multiSelect) {
+        return { ...prev, [group.id]: [optId] };
+      }
+      const current = prev[group.id] ?? [];
+      if (current.includes(optId)) {
+        if (group.required && current.length <= 1) {
+          return prev;
+        }
+        return { ...prev, [group.id]: current.filter((id) => id !== optId) };
+      }
+      return { ...prev, [group.id]: [...current, optId] };
+    });
+  };
+
   const handleAdd = () => {
     const selectedOptionIds = selectedOptions.map((o) => o.id);
-    const modifierLabels = activeDish.modifierGroups
-      .map((g) => {
-        const opt = g.options.find((o) => o.id === selectedByGroup[g.id]);
-        if (!opt) return null;
-        if (g.key === 'base' && opt.priceMinor > 0) return `+ ${opt.label}`;
-        return opt.label;
-      })
-      .filter((x): x is string => Boolean(x));
+    const modifierLabels: string[] = [];
+    for (const g of activeDish.modifierGroups) {
+      const chosenIds = selectedByGroup[g.id] ?? [];
+      for (const opt of g.options) {
+        if (!chosenIds.includes(opt.id)) continue;
+        if (g.key === 'base' && opt.priceMinor > 0) modifierLabels.push(`+ ${opt.label}`);
+        else modifierLabels.push(opt.label);
+      }
+    }
 
     const trimmedNote = note.trim();
     const key = [activeDish.id, selectedOptionIds.join(','), trimmedNote].join('|');
@@ -105,12 +136,30 @@ export function DishModal() {
         </div>
 
         <div className="ov-body">
+          {activeDish.imageUrl && (
+            <div className="mb-4 border border-line rounded-[4px] overflow-hidden bg-canvas">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={activeDish.imageUrl}
+                alt={activeDish.name}
+                className="w-full h-[180px] object-cover block"
+              />
+            </div>
+          )}
+
+          {activeDish.description && (
+            <p className="text-[14px] text-stone mb-4 leading-relaxed">{activeDish.description}</p>
+          )}
+
           {activeDish.modifierGroups.map((group) => (
             <div key={group.id} className="optg">
-              <span>{getTranslatedGroupName(group, locale)}</span>
+              <span>
+                {getTranslatedGroupName(group, locale)}
+                {group.multiSelect ? ' (choose any)' : ''}
+              </span>
               <div className="chips">
                 {group.options.map((opt) => {
-                  const isActive = selectedByGroup[group.id] === opt.id;
+                  const isActive = (selectedByGroup[group.id] ?? []).includes(opt.id);
                   const i18nKey = optionTranslationKey[opt.key];
                   const label = i18nKey ? t(i18nKey) : opt.label;
                   const extra =
@@ -124,9 +173,7 @@ export function DishModal() {
                       key={opt.id}
                       type="button"
                       className={`chip ${isActive ? 'active' : ''}`}
-                      onClick={() =>
-                        setSelectedByGroup((prev) => ({ ...prev, [group.id]: opt.id }))
-                      }
+                      onClick={() => toggleGroupOption(group, opt.id)}
                     >
                       {label}
                       {extra ? <small>{extra}</small> : null}

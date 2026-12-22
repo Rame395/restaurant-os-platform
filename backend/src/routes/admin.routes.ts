@@ -1,7 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
+  AdminMenuCategoryInputSchema,
   AdminMenuItemInputSchema,
+  AdminModifierGroupInputSchema,
   AdminOfferInputSchema,
   AdminPromoInputSchema,
   AdminTableInputSchema,
@@ -18,14 +20,18 @@ import { requireRole } from '../middleware/auth.js';
 import {
   createDiningTable,
   createFloorZone,
+  createMenuCategory,
   createMenuItem,
+  createModifierGroup,
   createOffer,
   createPromo,
   createSpecialDay,
   createStaffMember,
   deleteCustomerDataByEmail,
   deleteDiningTable,
+  deleteMenuCategory,
   deleteMenuItem,
+  deleteModifierGroup,
   deleteOffer,
   deletePromo,
   deleteSpecialDay,
@@ -97,6 +103,38 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
     await deleteMenuItem(request.ctx, id);
     return { ok: true };
   });
+  app.post('/api/v1/admin/menu/categories', { preHandler: [adminGuard] }, async (request, reply) => {
+    const body = AdminMenuCategoryInputSchema.parse(request.body);
+    const created = await createMenuCategory(request.ctx, body);
+    return reply.status(201).send(created);
+  });
+  app.delete(
+    '/api/v1/admin/menu/categories/:id',
+    { preHandler: [adminGuard] },
+    async (request) => {
+      const { id } = IdParamSchema.parse(request.params);
+      await deleteMenuCategory(request.ctx, id);
+      return { ok: true };
+    },
+  );
+  app.post(
+    '/api/v1/admin/menu/modifier-groups',
+    { preHandler: [adminGuard] },
+    async (request, reply) => {
+      const body = AdminModifierGroupInputSchema.parse(request.body);
+      const created = await createModifierGroup(request.ctx, body);
+      return reply.status(201).send(created);
+    },
+  );
+  app.delete(
+    '/api/v1/admin/menu/modifier-groups/:id',
+    { preHandler: [adminGuard] },
+    async (request) => {
+      const { id } = IdParamSchema.parse(request.params);
+      await deleteModifierGroup(request.ctx, id);
+      return { ok: true };
+    },
+  );
 
   /* Tables & Zones */
   app.get('/api/v1/admin/tables', { preHandler: [adminGuard] }, async (request) => {

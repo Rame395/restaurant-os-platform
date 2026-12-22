@@ -20,8 +20,59 @@ export const AdminMenuCategoryViewSchema = z.object({
   name: z.string(),
   sortOrder: z.number().int(),
   isActive: z.boolean(),
+  translations: z.record(z.string(), z.string()),
 });
 export type AdminMenuCategoryView = z.infer<typeof AdminMenuCategoryViewSchema>;
+
+export const AdminMenuCategoryInputSchema = z.object({
+  key: z
+    .string()
+    .trim()
+    .regex(/^[a-z0-9-]+$/, 'Category key must be lowercase alphanumeric/hyphen')
+    .min(2)
+    .max(40),
+  name: z.string().trim().min(2).max(80),
+  sortOrder: z.number().int().min(0).max(999).default(20),
+  isActive: z.boolean().default(true),
+  translations: z.record(z.string(), z.string()).default({}),
+});
+export type AdminMenuCategoryInput = z.infer<typeof AdminMenuCategoryInputSchema>;
+
+export const AdminModifierOptionViewSchema = z.object({
+  id: z.string(),
+  key: z.string(),
+  label: z.string(),
+  priceMinor: z.number().int(),
+  isDefault: z.boolean(),
+  sortOrder: z.number().int(),
+});
+export type AdminModifierOptionView = z.infer<typeof AdminModifierOptionViewSchema>;
+
+export const AdminModifierGroupViewSchema = z.object({
+  id: z.string(),
+  key: z.string(),
+  name: z.string(),
+  required: z.boolean(),
+  multiSelect: z.boolean(),
+  sortOrder: z.number().int(),
+  options: z.array(AdminModifierOptionViewSchema),
+});
+export type AdminModifierGroupView = z.infer<typeof AdminModifierGroupViewSchema>;
+
+export const AdminModifierOptionInputSchema = z.object({
+  label: z.string().trim().min(1).max(80),
+  priceMinor: z.number().int().min(0).max(100_000).default(0),
+  isDefault: z.boolean().default(false),
+});
+export type AdminModifierOptionInput = z.infer<typeof AdminModifierOptionInputSchema>;
+
+export const AdminModifierGroupInputSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  required: z.boolean().default(false),
+  multiSelect: z.boolean().default(false),
+  options: z.array(AdminModifierOptionInputSchema).min(1).max(20),
+});
+export type AdminModifierGroupInput = z.infer<typeof AdminModifierGroupInputSchema>;
 
 export const AdminMenuItemViewSchema = z.object({
   id: z.string(),
@@ -39,14 +90,18 @@ export const AdminMenuItemViewSchema = z.object({
   isAvailable: z.boolean(),
   isSpecial: z.boolean(),
   sortOrder: z.number().int(),
+  imageUrl: z.string().nullable(),
   prepStation: PrepStationSchema,
   allergens: z.array(AllergenSchema),
+  translations: z.record(z.string(), z.string()),
+  modifierGroupIds: z.array(z.string()),
 });
 export type AdminMenuItemView = z.infer<typeof AdminMenuItemViewSchema>;
 
 export const AdminMenuResponseSchema = z.object({
   categories: z.array(AdminMenuCategoryViewSchema),
   items: z.array(AdminMenuItemViewSchema),
+  modifierGroups: z.array(AdminModifierGroupViewSchema),
 });
 export type AdminMenuResponse = z.infer<typeof AdminMenuResponseSchema>;
 
@@ -56,6 +111,8 @@ export const AdminMenuItemInputSchema = z.object({
   description: z.string().trim().max(400).nullable().optional(),
   priceMinor: z.number().int().nonnegative().nullable().optional(),
   subgroup: z.string().trim().max(60).nullable().optional(),
+  imageUrl: z.string().trim().max(350_000).nullable().optional(),
+  sortOrder: z.number().int().min(0).max(9999).optional(),
   hasProtein: z.boolean().default(false),
   hasBase: z.boolean().default(false),
   hasSpice: z.boolean().default(false),
@@ -63,6 +120,8 @@ export const AdminMenuItemInputSchema = z.object({
   isSpecial: z.boolean().default(false),
   prepStation: PrepStationSchema.default('WOK'),
   allergens: z.array(AllergenSchema).default([]),
+  translations: z.record(z.string(), z.string()).optional(),
+  modifierGroupIds: z.array(z.string().min(1)).optional(),
 });
 export type AdminMenuItemInput = z.infer<typeof AdminMenuItemInputSchema>;
 

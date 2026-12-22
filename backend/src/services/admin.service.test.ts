@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { RequestContext } from '../tenant/context.js';
 import {
+  createMenuItem,
   createPromo,
   toggleMenuItemAvailability,
   updateAdminSettings,
@@ -187,5 +188,96 @@ describe('admin.service', () => {
         data: expect.objectContaining({ action: 'SETTINGS_UPDATED' }),
       }),
     );
+  });
+
+  it('creates a dish with full metadata, translations, allergens, and custom modifier groups, and rejects unsafe image URLs', async () => {
+    const auditCreate = vi.fn().mockResolvedValue({});
+    const itemCreate = vi.fn().mockImplementation(async ({ data }) => ({
+      id: 'dish-99',
+      slug: data.slug,
+      categoryId: data.categoryId,
+      category: { key: 'specials', name: 'Shabankyo Specials' },
+      name: data.name,
+      description: data.description,
+      priceMinor: data.priceMinor,
+      subgroup: data.subgroup,
+      hasProtein: data.hasProtein,
+      hasBase: data.hasBase,
+      hasSpice: data.hasSpice,
+      isAvailable: data.isAvailable,
+      isSpecial: data.isSpecial,
+      sortOrder: data.sortOrder,
+      imageUrl: data.imageUrl,
+      prepStation: data.prepStation,
+      allergens: data.allergens,
+      translations: data.translations,
+      modifierGroups: [{ modifierGroupId: 'grp-protein' }, { modifierGroupId: 'grp-toppings' }],
+    }));
+
+    const txMock = {
+      menuItem: {
+        aggregate: vi.fn().mockResolvedValue({ _max: { sortOrder: 10 } }),
+        create: itemCreate,
+        findUniqueOrThrow: vi.fn().mockImplementation(async () => itemCreate.mock.results[0]!.value),
+      },
+      modifierGroup: {
+        findMany: vi.fn().mockResolvedValue([
+          { id: 'grp-protein', key: 'protein' },
+          { id: 'grp-toppings', key: 'extra-toppings' },
+        ]),
+      },
+      menuItemModifierGroup: {
+        deleteMany: vi.fn().mockResolvedValue({}),
+        create: vi.fn().mockResolvedValue({}),
+      },
+      auditLog: { create: auditCreate },
+    };
+
+    const ctx = makeCtx({
+      menuCategory: { findUnique: vi.fn().mockResolvedValue({ id: 'cat-spec' }) },
+      menuItem: { findUnique: vi.fn().mockResolvedValue(null) },
+      $transaction: vi.fn(async (cb: (tx: typeof txMock) => Promise<unknown>) => cb(txMock)),
+    });
+
+    await expect(
+      createMenuItem(ctx, {
+        categoryId: 'cat-spec',
+        name: 'Bad Photo Dish',
+        imageUrl: 'javascript:alert(1)',
+        hasProtein: false,
+        hasBase: false,
+        hasSpice: false,
+        isAvailable: true,
+        isSpecial: false,
+        prepStation: 'WOK',
+        allergens: [],
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+
+    const created = await createMenuItem(ctx, {
+      categoryId: 'cat-spec',
+      name: 'Wok Tiger Prawns',
+      description: 'Charred garlic prawns with toasted chilli',
+      priceMinor: 1450,
+      subgroup: 'seafood',
+      imageUrl: 'https://example.com/prawns.jpg',
+      sortOrder: 3,
+      hasProtein: false,
+      hasBase: false,
+      hasSpice: false,
+      isAvailable: true,
+      isSpecial: true,
+      prepStation: 'WOK',
+      allergens: ['CRUSTACEANS', 'SESAME'],
+      translations: { ja: '車海老炒め' },
+      modifierGroupIds: ['grp-protein', 'grp-toppings'],
+    });
+
+    expect(created.name).toBe('Wok Tiger Prawns');
+    expect(created.imageUrl).toBe('https://example.com/prawns.jpg');
+    expect(created.allergens).toEqual(['CRUSTACEANS', 'SESAME']);
+    expect(created.translations).toEqual({ ja: '車海老炒め' });
+    expect(created.modifierGroupIds).toEqual(['grp-protein', 'grp-toppings']);
+    expect(created.hasProtein).toBe(true);
   });
 });

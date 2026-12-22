@@ -3,6 +3,7 @@ import {
   AdminMenuCategoryViewSchema,
   AdminMenuItemViewSchema,
   AdminMenuResponseSchema,
+  AdminModifierGroupViewSchema,
   AdminOffersResponseSchema,
   AdminOfferViewSchema,
   AdminPromosResponseSchema,
@@ -16,9 +17,13 @@ import {
   FeatureFlagsSchema,
   ThemeTokensSchema,
   type AdminHoursResponse,
+  type AdminMenuCategoryInput,
+  type AdminMenuCategoryView,
   type AdminMenuItemInput,
   type AdminMenuItemView,
   type AdminMenuResponse,
+  type AdminModifierGroupInput,
+  type AdminModifierGroupView,
   type AdminOfferInput,
   type AdminOfferView,
   type AdminOffersResponse,
@@ -97,6 +102,35 @@ async function writeAudit(
 
 /* ---------- Menu CRUD & 86 Toggle ---------- */
 
+function sanitizeDishImageUrl(raw: string | null | undefined): string | null {
+  if (raw == null) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return trimmed;
+  }
+  if (/^https?:\/\/\S+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  throw new ValidationError(
+    'Dish image must be an https://, http://, local / path, or base64 image data URL',
+  );
+}
+
+function normalizeTranslations(input: Record<string, string> | undefined): Record<string, string> {
+  if (!input) return {};
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(input)) {
+    const key = k.trim();
+    const val = v.trim();
+    if (key && val) out[key] = val;
+  }
+  return out;
+}
+
 function serializeAdminMenuItem(item: {
   id: string;
   slug: string;
@@ -111,10 +145,17 @@ function serializeAdminMenuItem(item: {
   isAvailable: boolean;
   isSpecial: boolean;
   sortOrder: number;
+  imageUrl?: string | null;
   prepStation: AdminMenuItemView['prepStation'];
   allergens: AdminMenuItemView['allergens'];
+  translations?: unknown;
   category: { key: string; name: string };
+  modifierGroups?: Array<{ modifierGroupId: string }>;
 }): AdminMenuItemView {
+  const translations =
+    item.translations && typeof item.translations === 'object' && !Array.isArray(item.translations)
+      ? (item.translations as Record<string, string>)
+      : {};
   return AdminMenuItemViewSchema.parse({
     id: item.id,
     slug: item.slug,
@@ -131,49 +172,107 @@ function serializeAdminMenuItem(item: {
     isAvailable: item.isAvailable,
     isSpecial: item.isSpecial,
     sortOrder: item.sortOrder,
+    imageUrl: item.imageUrl ?? null,
     prepStation: item.prepStation,
     allergens: item.allergens,
+    translations,
+    modifierGroupIds: (item.modifierGroups ?? []).map((m) => m.modifierGroupId),
   });
 }
 
-async function syncMenuItemModifierLinks(
+async function resolveAndSyncModifierLinks(
   tx: RequestContext['db'],
-  menuItemId: string,
-  flags: { hasProtein: boolean; hasBase: boolean; hasSpice: boolean },
-): Promise<void> {
-  const desiredKeys: Array<{ key: string; sortOrder: number }> = [];
-  if (flags.hasProtein) desiredKeys.push({ key: 'protein', sortOrder: 1 });
-  if (flags.hasBase) desiredKeys.push({ key: 'base', sortOrder: 2 });
-  if (flags.hasSpice) desiredKeys.push({ key: 'spice', sortOrder: 3 });
+  menuItemId: string | null,
+  input: {
+    hasProtein: boolean;
+    hasBase: boolean;
+    hasSpice: boolean;
+    modifierGroupIds?: string[];
+  },
+): Promise<{ hasProtein: boolean; hasBase: boolean; hasSpice: boolean }> {
+  if (input.modifierGroupIds !== undefined) {
+    const uniqueIds = Array.from(new Set(input.modifierGroupIds));
+    const groups =
+      uniqueIds.length > 0
+        ? await tx.modifierGroup.findMany({
+            where: { id: { in: uniqueIds } },
+            select: { id: true, key: true },
+          })
+        : [];
+    const byId = new Map(groups.map((g) => [g.id, g]));
+    const ordered = uniqueIds
+      .map((id) => byId.get(id))
+      .filter((g): g is { id: string; key: string } => Boolean(g));
 
-  await tx.menuItemModifierGroup.deleteMany({ where: { menuItemId } });
-  if (desiredKeys.length === 0) return;
+    if (menuItemId) {
+      await tx.menuItemModifierGroup.deleteMany({ where: { menuItemId } });
+      for (let i = 0; i < ordered.length; i++) {
+        await tx.menuItemModifierGroup.create({
+          data: {
+            menuItemId,
+            modifierGroupId: ordered[i]!.id,
+            sortOrder: i + 1,
+          },
+        });
+      }
+    }
 
-  const groups = await tx.modifierGroup.findMany({
-    where: { key: { in: desiredKeys.map((d) => d.key) } },
-  });
-  const groupByKey = new Map(groups.map((g) => [g.key, g]));
+    const keys = new Set(ordered.map((g) => g.key));
+    return {
+      hasProtein: keys.has('protein'),
+      hasBase: keys.has('base'),
+      hasSpice: keys.has('spice'),
+    };
+  }
 
-  for (const desired of desiredKeys) {
-    const group = groupByKey.get(desired.key);
-    if (group) {
-      await tx.menuItemModifierGroup.create({
-        data: {
-          menuItemId,
-          modifierGroupId: group.id,
-          sortOrder: desired.sortOrder,
-        },
+  if (menuItemId) {
+    const desiredKeys: Array<{ key: string; sortOrder: number }> = [];
+    if (input.hasProtein) desiredKeys.push({ key: 'protein', sortOrder: 1 });
+    if (input.hasBase) desiredKeys.push({ key: 'base', sortOrder: 2 });
+    if (input.hasSpice) desiredKeys.push({ key: 'spice', sortOrder: 3 });
+
+    await tx.menuItemModifierGroup.deleteMany({ where: { menuItemId } });
+    if (desiredKeys.length > 0) {
+      const groups = await tx.modifierGroup.findMany({
+        where: { key: { in: desiredKeys.map((d) => d.key) } },
       });
+      const groupByKey = new Map(groups.map((g) => [g.key, g]));
+
+      for (const desired of desiredKeys) {
+        const group = groupByKey.get(desired.key);
+        if (group) {
+          await tx.menuItemModifierGroup.create({
+            data: {
+              menuItemId,
+              modifierGroupId: group.id,
+              sortOrder: desired.sortOrder,
+            },
+          });
+        }
+      }
     }
   }
+
+  return {
+    hasProtein: input.hasProtein,
+    hasBase: input.hasBase,
+    hasSpice: input.hasSpice,
+  };
 }
 
 export async function listAdminMenu(ctx: RequestContext): Promise<AdminMenuResponse> {
-  const [categories, items] = await Promise.all([
+  const [categories, items, modifierGroups] = await Promise.all([
     ctx.db.menuCategory.findMany({ orderBy: { sortOrder: 'asc' } }),
     ctx.db.menuItem.findMany({
       orderBy: [{ category: { sortOrder: 'asc' } }, { sortOrder: 'asc' }, { name: 'asc' }],
-      include: { category: { select: { key: true, name: true } } },
+      include: {
+        category: { select: { key: true, name: true } },
+        modifierGroups: { orderBy: { sortOrder: 'asc' }, select: { modifierGroupId: true } },
+      },
+    }),
+    ctx.db.modifierGroup.findMany({
+      orderBy: { sortOrder: 'asc' },
+      include: { options: { orderBy: { sortOrder: 'asc' } } },
     }),
   ]);
 
@@ -185,9 +284,31 @@ export async function listAdminMenu(ctx: RequestContext): Promise<AdminMenuRespo
         name: c.name,
         sortOrder: c.sortOrder,
         isActive: c.isActive,
+        translations:
+          c.translations && typeof c.translations === 'object' && !Array.isArray(c.translations)
+            ? (c.translations as Record<string, string>)
+            : {},
       }),
     ),
     items: items.map(serializeAdminMenuItem),
+    modifierGroups: modifierGroups.map((g) =>
+      AdminModifierGroupViewSchema.parse({
+        id: g.id,
+        key: g.key,
+        name: g.name,
+        required: g.required,
+        multiSelect: g.multiSelect,
+        sortOrder: g.sortOrder,
+        options: g.options.map((o) => ({
+          id: o.id,
+          key: o.key,
+          label: o.label,
+          priceMinor: o.priceMinor,
+          isDefault: o.isDefault,
+          sortOrder: o.sortOrder,
+        })),
+      }),
+    ),
   });
 }
 
@@ -195,6 +316,9 @@ export async function createMenuItem(
   ctx: RequestContext,
   input: AdminMenuItemInput,
 ): Promise<AdminMenuItemView> {
+  const imageUrl = sanitizeDishImageUrl(input.imageUrl);
+  const translations = normalizeTranslations(input.translations);
+
   const category = await ctx.db.menuCategory.findUnique({ where: { id: input.categoryId } });
   if (!category) throw new NotFoundError('Menu category not found');
 
@@ -206,6 +330,11 @@ export async function createMenuItem(
   }
 
   const created = await ctx.db.$transaction(async (tx) => {
+    const resolvedFlags = await resolveAndSyncModifierLinks(
+      tx as unknown as RequestContext['db'],
+      null,
+      input,
+    );
     const maxSort = await tx.menuItem.aggregate({
       where: { categoryId: input.categoryId },
       _max: { sortOrder: true },
@@ -215,26 +344,38 @@ export async function createMenuItem(
         slug: candidate,
         categoryId: input.categoryId,
         name: input.name,
-        description: input.description ?? null,
+        description: input.description || null,
         priceMinor: input.priceMinor ?? null,
-        subgroup: input.subgroup ?? null,
-        hasProtein: input.hasProtein,
-        hasBase: input.hasBase,
-        hasSpice: input.hasSpice,
+        subgroup: input.subgroup || null,
+        imageUrl,
+        translations,
+        hasProtein: resolvedFlags.hasProtein,
+        hasBase: resolvedFlags.hasBase,
+        hasSpice: resolvedFlags.hasSpice,
         isAvailable: input.isAvailable,
         isSpecial: input.isSpecial,
         prepStation: input.prepStation,
         allergens: input.allergens,
-        sortOrder: (maxSort._max.sortOrder ?? 0) + 1,
+        sortOrder: input.sortOrder ?? (maxSort._max.sortOrder ?? 0) + 1,
       },
-      include: { category: { select: { key: true, name: true } } },
+      include: {
+        category: { select: { key: true, name: true } },
+        modifierGroups: { orderBy: { sortOrder: 'asc' }, select: { modifierGroupId: true } },
+      },
     });
 
-    await syncMenuItemModifierLinks(tx as unknown as RequestContext['db'], item.id, {
-      hasProtein: item.hasProtein,
-      hasBase: item.hasBase,
-      hasSpice: item.hasSpice,
-    });
+    await resolveAndSyncModifierLinks(tx as unknown as RequestContext['db'], item.id, input);
+
+    const refreshed =
+      input.modifierGroupIds !== undefined
+        ? await tx.menuItem.findUniqueOrThrow({
+            where: { id: item.id },
+            include: {
+              category: { select: { key: true, name: true } },
+              modifierGroups: { orderBy: { sortOrder: 'asc' }, select: { modifierGroupId: true } },
+            },
+          })
+        : item;
 
     await writeAudit(
       tx as unknown as Parameters<typeof writeAudit>[0],
@@ -245,7 +386,7 @@ export async function createMenuItem(
       { slug: item.slug, name: item.name, priceMinor: item.priceMinor },
     );
 
-    return item;
+    return refreshed;
   });
 
   realtimeBus.publish(ctx.tenant.id, 'pos', 'MENU_UPDATED', { slug: created.slug });
@@ -257,6 +398,7 @@ export async function updateMenuItem(
   id: string,
   input: AdminMenuItemInput,
 ): Promise<AdminMenuItemView> {
+  const imageUrl = sanitizeDishImageUrl(input.imageUrl);
   const existing = await ctx.db.menuItem.findUnique({ where: { id } });
   if (!existing) throw new NotFoundError('Menu item not found');
 
@@ -264,29 +406,36 @@ export async function updateMenuItem(
   if (!category) throw new NotFoundError('Menu category not found');
 
   const updated = await ctx.db.$transaction(async (tx) => {
+    const resolvedFlags = await resolveAndSyncModifierLinks(
+      tx as unknown as RequestContext['db'],
+      id,
+      input,
+    );
     const item = await tx.menuItem.update({
       where: { id },
       data: {
         categoryId: input.categoryId,
         name: input.name,
-        description: input.description ?? null,
+        description: input.description || null,
         priceMinor: input.priceMinor ?? null,
-        subgroup: input.subgroup ?? null,
-        hasProtein: input.hasProtein,
-        hasBase: input.hasBase,
-        hasSpice: input.hasSpice,
+        subgroup: input.subgroup || null,
+        ...(input.imageUrl !== undefined ? { imageUrl } : {}),
+        ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
+        ...(input.translations !== undefined
+          ? { translations: normalizeTranslations(input.translations) }
+          : {}),
+        hasProtein: resolvedFlags.hasProtein,
+        hasBase: resolvedFlags.hasBase,
+        hasSpice: resolvedFlags.hasSpice,
         isAvailable: input.isAvailable,
         isSpecial: input.isSpecial,
         prepStation: input.prepStation,
         allergens: input.allergens,
       },
-      include: { category: { select: { key: true, name: true } } },
-    });
-
-    await syncMenuItemModifierLinks(tx as unknown as RequestContext['db'], item.id, {
-      hasProtein: item.hasProtein,
-      hasBase: item.hasBase,
-      hasSpice: item.hasSpice,
+      include: {
+        category: { select: { key: true, name: true } },
+        modifierGroups: { orderBy: { sortOrder: 'asc' }, select: { modifierGroupId: true } },
+      },
     });
 
     await writeAudit(
@@ -317,7 +466,10 @@ export async function toggleMenuItemAvailability(
     const item = await tx.menuItem.update({
       where: { id },
       data: { isAvailable },
-      include: { category: { select: { key: true, name: true } } },
+      include: {
+        category: { select: { key: true, name: true } },
+        modifierGroups: { orderBy: { sortOrder: 'asc' }, select: { modifierGroupId: true } },
+      },
     });
 
     await writeAudit(
@@ -358,6 +510,176 @@ export async function deleteMenuItem(ctx: RequestContext, id: string): Promise<v
   });
 
   realtimeBus.publish(ctx.tenant.id, 'pos', 'MENU_UPDATED', { slug: existing.slug });
+}
+
+export async function createMenuCategory(
+  ctx: RequestContext,
+  input: AdminMenuCategoryInput,
+): Promise<AdminMenuCategoryView> {
+  const existing = await ctx.db.menuCategory.findUnique({ where: { key: input.key } });
+  if (existing) throw new ConflictError(`Category key "${input.key}" already exists`);
+
+  const created = await ctx.db.$transaction(async (tx) => {
+    const maxSort = await tx.menuCategory.aggregate({ _max: { sortOrder: true } });
+    const category = await tx.menuCategory.create({
+      data: {
+        key: input.key,
+        name: input.name,
+        sortOrder: input.sortOrder ?? (maxSort._max.sortOrder ?? 0) + 1,
+        isActive: input.isActive,
+        translations: {
+          en: input.name,
+          ...normalizeTranslations(input.translations),
+        },
+      },
+    });
+    await writeAudit(
+      tx as unknown as Parameters<typeof writeAudit>[0],
+      ctx,
+      'MENU_CATEGORY_CREATED',
+      'MenuCategory',
+      category.id,
+      { key: category.key, name: category.name },
+    );
+    return category;
+  });
+
+  realtimeBus.publish(ctx.tenant.id, 'pos', 'MENU_UPDATED', { categoryKey: created.key });
+  return AdminMenuCategoryViewSchema.parse({
+    id: created.id,
+    key: created.key,
+    name: created.name,
+    sortOrder: created.sortOrder,
+    isActive: created.isActive,
+    translations:
+      created.translations && typeof created.translations === 'object'
+        ? (created.translations as Record<string, string>)
+        : {},
+  });
+}
+
+export async function deleteMenuCategory(ctx: RequestContext, id: string): Promise<void> {
+  const existing = await ctx.db.menuCategory.findUnique({
+    where: { id },
+    include: { _count: { select: { items: true } } },
+  });
+  if (!existing) throw new NotFoundError('Menu category not found');
+  if (existing._count.items > 0) {
+    throw new ConflictError('Move or delete all dishes in this category before removing it');
+  }
+
+  await ctx.db.$transaction(async (tx) => {
+    await tx.menuCategory.delete({ where: { id } });
+    await writeAudit(
+      tx as unknown as Parameters<typeof writeAudit>[0],
+      ctx,
+      'MENU_CATEGORY_DELETED',
+      'MenuCategory',
+      id,
+      { key: existing.key, name: existing.name },
+    );
+  });
+
+  realtimeBus.publish(ctx.tenant.id, 'pos', 'MENU_UPDATED', { categoryKey: existing.key });
+}
+
+export async function createModifierGroup(
+  ctx: RequestContext,
+  input: AdminModifierGroupInput,
+): Promise<AdminModifierGroupView> {
+  const baseKey = slugify(input.name);
+  let keyCandidate = baseKey;
+  let suffix = 1;
+  while (await ctx.db.modifierGroup.findUnique({ where: { key: keyCandidate } })) {
+    keyCandidate = `${baseKey}-${suffix++}`;
+  }
+
+  const created = await ctx.db.$transaction(async (tx) => {
+    const maxSort = await tx.modifierGroup.aggregate({ _max: { sortOrder: true } });
+    const usedOptionKeys = new Set<string>();
+    const optionRows = input.options.map((opt, idx) => {
+      const optBase = slugify(opt.label);
+      let optKey = optBase;
+      let optIdx = 1;
+      while (usedOptionKeys.has(optKey)) {
+        optKey = `${optBase}-${optIdx++}`;
+      }
+      usedOptionKeys.add(optKey);
+      return {
+        key: optKey,
+        label: opt.label,
+        priceMinor: opt.priceMinor,
+        isDefault: opt.isDefault,
+        sortOrder: idx + 1,
+        translations: { en: opt.label },
+      };
+    });
+
+    const group = await tx.modifierGroup.create({
+      data: {
+        key: keyCandidate,
+        name: input.name,
+        required: input.required,
+        multiSelect: input.multiSelect,
+        sortOrder: (maxSort._max.sortOrder ?? 0) + 1,
+        translations: { en: input.name },
+        options: {
+          create: optionRows,
+        },
+      },
+      include: {
+        options: { orderBy: { sortOrder: 'asc' } },
+      },
+    });
+
+    await writeAudit(
+      tx as unknown as Parameters<typeof writeAudit>[0],
+      ctx,
+      'MODIFIER_GROUP_CREATED',
+      'ModifierGroup',
+      group.id,
+      { key: group.key, name: group.name, optionCount: group.options.length },
+    );
+
+    return group;
+  });
+
+  realtimeBus.publish(ctx.tenant.id, 'pos', 'MENU_UPDATED', { modifierGroupKey: created.key });
+  return AdminModifierGroupViewSchema.parse({
+    id: created.id,
+    key: created.key,
+    name: created.name,
+    required: created.required,
+    multiSelect: created.multiSelect,
+    sortOrder: created.sortOrder,
+    options: created.options.map((o) => ({
+      id: o.id,
+      key: o.key,
+      label: o.label,
+      priceMinor: o.priceMinor,
+      isDefault: o.isDefault,
+      sortOrder: o.sortOrder,
+    })),
+  });
+}
+
+export async function deleteModifierGroup(ctx: RequestContext, id: string): Promise<void> {
+  const existing = await ctx.db.modifierGroup.findUnique({ where: { id } });
+  if (!existing) throw new NotFoundError('Modifier group not found');
+
+  await ctx.db.$transaction(async (tx) => {
+    await tx.modifierGroup.delete({ where: { id } });
+    await writeAudit(
+      tx as unknown as Parameters<typeof writeAudit>[0],
+      ctx,
+      'MODIFIER_GROUP_DELETED',
+      'ModifierGroup',
+      id,
+      { key: existing.key, name: existing.name },
+    );
+  });
+
+  realtimeBus.publish(ctx.tenant.id, 'pos', 'MENU_UPDATED', { modifierGroupKey: existing.key });
 }
 
 /* ---------- Tables & Zones CRUD ---------- */

@@ -1,17 +1,20 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   AdminAuditLogResponseSchema,
   AdminHoursResponseSchema,
+  AdminMenuCategoryViewSchema,
   AdminMenuResponseSchema,
+  AdminModifierGroupViewSchema,
   AdminOffersResponseSchema,
   AdminPromosResponseSchema,
   AdminReportResponseSchema,
   AdminSettingsResponseSchema,
   AdminStaffListResponseSchema,
   AdminTablesResponseSchema,
+  AllergenSchema,
   AuthResponseSchema,
   CreateDeviceTokenResponseSchema,
   DeviceTokenListResponseSchema,
@@ -26,6 +29,7 @@ import {
   type AdminSettingsResponse,
   type AdminStaffListResponse,
   type AdminTablesResponse,
+  type Allergen,
   type AuthUser,
   type DeviceTokenView,
   type OfferType,
@@ -49,6 +53,61 @@ type AdminTab =
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const STATIONS: PrepStation[] = ['WOK', 'FRYER', 'COLD', 'GRILL', 'DESSERT', 'PASS'];
+const ALL_ALLERGENS: Allergen[] = [...AllergenSchema.options];
+
+function createEmptyDishForm(defaultCategoryId = '') {
+  return {
+    categoryId: defaultCategoryId,
+    name: '',
+    description: '',
+    pricePounds: '',
+    subgroup: '',
+    sortOrder: '',
+    imageUrl: '',
+    prepStation: 'WOK' as PrepStation,
+    isAvailable: true,
+    isSpecial: false,
+    allergens: [] as Allergen[],
+    modifierGroupIds: [] as string[],
+    transJa: '',
+    transZh: '',
+    transTh: '',
+  };
+}
+
+async function compressDishImageFile(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read selected image file'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Unsupported or corrupted image file'));
+      img.onload = () => {
+        const maxDim = 640;
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Canvas context unavailable'));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+        if (dataUrl.length > 340_000) {
+          reject(new Error('Compressed image is too large; use a smaller image or URL'));
+          return;
+        }
+        resolve(dataUrl);
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 export function AdminClient() {
   const router = useRouter();
@@ -73,16 +132,23 @@ export function AdminClient() {
   // Filter / Form states
   const [menuQ, setMenuQ] = useState('');
   const [menuCatFilter, setMenuCatFilter] = useState('all');
+  const [menuStationFilter, setMenuStationFilter] = useState<'all' | PrepStation>('all');
+  const [menuAvailFilter, setMenuAvailFilter] = useState<'all' | 'available' | '86'>('all');
   const [editingDishId, setEditingDishId] = useState<string | null>(null);
-  const [dishForm, setDishForm] = useState({
-    categoryId: '',
+  const [dishForm, setDishForm] = useState(() => createEmptyDishForm());
+
+  const [showNewCat, setShowNewCat] = useState(false);
+  const [catForm, setCatForm] = useState({ name: '', key: '', sortOrder: '20' });
+
+  const [showNewMod, setShowNewMod] = useState(false);
+  const [modForm, setModForm] = useState({
     name: '',
-    pricePounds: '',
-    prepStation: 'WOK' as PrepStation,
-    hasProtein: false,
-    hasBase: false,
-    hasSpice: false,
-    isSpecial: false,
+    required: false,
+    multiSelect: false,
+    options: [
+      { label: '', pricePounds: '0', isDefault: true },
+      { label: '', pricePounds: '0', isDefault: false },
+    ],
   });
 
   const [zoneForm, setZoneForm] = useState({ key: '', name: '', sortOrder: '10' });
@@ -205,15 +271,33 @@ export function AdminClient() {
     void loadTab(next).catch(fail);
   };
 
+  const existingSubgroups = useMemo(() => {
+    if (!menuData) return [];
+    return Array.from(
+      new Set(menuData.items.map((i) => i.subgroup?.trim()).filter((x): x is string => Boolean(x))),
+    ).sort();
+  }, [menuData]);
+
+  const modifierGroupMap = useMemo(() => {
+    if (!menuData) return new Map<string, AdminMenuResponse['modifierGroups'][number]>();
+    return new Map(menuData.modifierGroups.map((g) => [g.id, g]));
+  }, [menuData]);
+
   const filteredDishes = useMemo(() => {
     if (!menuData) return [];
     const q = menuQ.trim().toLowerCase();
     return menuData.items.filter(
       (i) =>
         (menuCatFilter === 'all' || i.categoryKey === menuCatFilter) &&
-        (!q || i.name.toLowerCase().includes(q) || i.slug.includes(q)),
+        (menuStationFilter === 'all' || i.prepStation === menuStationFilter) &&
+        (menuAvailFilter === 'all' ||
+          (menuAvailFilter === 'available' ? i.isAvailable : !i.isAvailable)) &&
+        (!q ||
+          i.name.toLowerCase().includes(q) ||
+          i.slug.includes(q) ||
+          (i.description?.toLowerCase().includes(q) ?? false)),
     );
-  }, [menuData, menuQ, menuCatFilter]);
+  }, [menuData, menuQ, menuCatFilter, menuStationFilter, menuAvailFilter]);
 
   if (!user) {
     return (
@@ -240,22 +324,147 @@ export function AdminClient() {
   }
 
   /* Handlers */
+  const resetDishComposer = () => {
+    setEditingDishId(null);
+    setDishForm(createEmptyDishForm(menuData?.categories[0]?.id ?? ''));
+  };
+
+  const loadDishIntoComposer = (item: AdminMenuItemView, asDuplicate = false) => {
+    setEditingDishId(asDuplicate ? null : item.id);
+    setDishForm({
+      categoryId: item.categoryId,
+      name: asDuplicate ? `${item.name} (Copy)` : item.name,
+      description: item.description ?? '',
+      pricePounds: item.priceMinor != null ? (item.priceMinor / 100).toFixed(2) : '',
+      subgroup: item.subgroup ?? '',
+      sortOrder: asDuplicate ? '' : String(item.sortOrder),
+      imageUrl: item.imageUrl ?? '',
+      prepStation: item.prepStation,
+      isAvailable: item.isAvailable,
+      isSpecial: item.isSpecial,
+      allergens: [...item.allergens],
+      modifierGroupIds: [...item.modifierGroupIds],
+      transJa: item.translations.ja ?? '',
+      transZh: item.translations.zh ?? '',
+      transTh: item.translations.th ?? '',
+    });
+  };
+
+  const handlePhotoUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const dataUrl = await compressDishImageFile(file);
+      setDishForm((f) => ({ ...f, imageUrl: dataUrl }));
+      flash(`Loaded photo "${file.name}"`);
+    } catch (err) {
+      fail(err);
+    }
+  };
+
+  const submitCategory = async () => {
+    try {
+      const derivedKey = (
+        catForm.key.trim() ||
+        catForm.name
+          .toLowerCase()
+          .replace(/&/g, 'and')
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '')
+      ).slice(0, 40);
+      const created = await apiFetch('/api/v1/admin/menu/categories', {
+        method: 'POST',
+        schema: AdminMenuCategoryViewSchema,
+        body: {
+          key: derivedKey,
+          name: catForm.name.trim(),
+          sortOrder: Number(catForm.sortOrder) || 20,
+          isActive: true,
+        },
+      });
+      flash(`Created category "${created.name}"`);
+      setCatForm({ name: '', key: '', sortOrder: '20' });
+      setShowNewCat(false);
+      await loadTab('menu');
+      setDishForm((f) => ({ ...f, categoryId: created.id }));
+    } catch (err) {
+      fail(err);
+    }
+  };
+
+  const submitModifierGroup = async () => {
+    try {
+      const cleanOptions = modForm.options
+        .filter((o) => o.label.trim().length > 0)
+        .map((o) => {
+          const pounds = parseFloat(o.pricePounds);
+          return {
+            label: o.label.trim(),
+            priceMinor: Number.isFinite(pounds) && pounds > 0 ? Math.round(pounds * 100) : 0,
+            isDefault: o.isDefault,
+          };
+        });
+      const created = await apiFetch('/api/v1/admin/menu/modifier-groups', {
+        method: 'POST',
+        schema: AdminModifierGroupViewSchema,
+        body: {
+          name: modForm.name.trim(),
+          required: modForm.required,
+          multiSelect: modForm.multiSelect,
+          options: cleanOptions,
+        },
+      });
+      flash(`Created modifier group "${created.name}"`);
+      setModForm({
+        name: '',
+        required: false,
+        multiSelect: false,
+        options: [
+          { label: '', pricePounds: '0', isDefault: true },
+          { label: '', pricePounds: '0', isDefault: false },
+        ],
+      });
+      setShowNewMod(false);
+      await loadTab('menu');
+      setDishForm((f) => ({
+        ...f,
+        modifierGroupIds: Array.from(new Set([...f.modifierGroupIds, created.id])),
+      }));
+    } catch (err) {
+      fail(err);
+    }
+  };
+
   const submitDish = async (e: FormEvent) => {
     e.preventDefault();
     try {
       const pricePounds = parseFloat(dishForm.pricePounds);
+      const parsedSort = parseInt(dishForm.sortOrder, 10);
+      const translations: Record<string, string> = {};
+      if (dishForm.transJa.trim()) translations.ja = dishForm.transJa.trim();
+      if (dishForm.transZh.trim()) translations.zh = dishForm.transZh.trim();
+      if (dishForm.transTh.trim()) translations.th = dishForm.transTh.trim();
+
       const body = {
         categoryId: dishForm.categoryId,
-        name: dishForm.name,
+        name: dishForm.name.trim(),
+        description: dishForm.description.trim() || null,
         priceMinor:
           dishForm.pricePounds.trim() && Number.isFinite(pricePounds)
             ? Math.round(pricePounds * 100)
             : null,
+        subgroup: dishForm.subgroup.trim() || null,
+        imageUrl: dishForm.imageUrl.trim() || null,
+        ...(dishForm.sortOrder.trim() && Number.isFinite(parsedSort) && parsedSort >= 0
+          ? { sortOrder: parsedSort }
+          : {}),
         prepStation: dishForm.prepStation,
-        hasProtein: dishForm.hasProtein,
-        hasBase: dishForm.hasBase,
-        hasSpice: dishForm.hasSpice,
+        isAvailable: dishForm.isAvailable,
         isSpecial: dishForm.isSpecial,
+        allergens: dishForm.allergens,
+        translations,
+        modifierGroupIds: dishForm.modifierGroupIds,
       };
       if (editingDishId) {
         await apiFetch(`/api/v1/admin/menu/items/${editingDishId}`, { method: 'PUT', body });
@@ -264,8 +473,7 @@ export function AdminClient() {
         await apiFetch('/api/v1/admin/menu/items', { method: 'POST', body });
         flash(`Added "${dishForm.name}"`);
       }
-      setEditingDishId(null);
-      setDishForm((f) => ({ ...f, name: '', pricePounds: '' }));
+      resetDishComposer();
       await loadTab('menu');
     } catch (err) {
       fail(err);
@@ -373,30 +581,94 @@ export function AdminClient() {
 
         {/* 1. Menu & 86 */}
         {tab === 'menu' && menuData && (
-          <div className="admin-split">
+          <div className="admin-split admin-split-wide">
             <form className="panel form" onSubmit={(e) => void submitDish(e)}>
-              <h2 className="h3">{editingDishId ? 'Edit dish' : 'Add dish'}</h2>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="h3">{editingDishId ? 'Edit dish' : 'Add dish'}</h2>
+                <button type="button" className="mini" onClick={resetDishComposer}>
+                  Reset
+                </button>
+              </div>
+
               <label className="field">
-                <span>Name</span>
+                <span>Dish Name *</span>
                 <input
                   required
                   value={dishForm.name}
                   onChange={(e) => setDishForm((f) => ({ ...f, name: e.target.value }))}
+                  placeholder="e.g. Spicy Mango Crispy Duck"
                 />
               </label>
+
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <span className="text-[11px] font-bold tracking-[0.12em] uppercase text-stone">
+                    Category
+                  </span>
+                  <button
+                    type="button"
+                    className="mini"
+                    onClick={() => setShowNewCat((v) => !v)}
+                  >
+                    {showNewCat ? 'Close' : '+ New Category'}
+                  </button>
+                </div>
+                <label className="field">
+                  <select
+                    aria-label="Category"
+                    value={dishForm.categoryId}
+                    onChange={(e) => setDishForm((f) => ({ ...f, categoryId: e.target.value }))}
+                  >
+                    {menuData.categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                {showNewCat && (
+                  <div className="admin-subpanel mt-2">
+                    <div className="grid2">
+                      <label className="field">
+                        <span>Category name</span>
+                        <input
+                          value={catForm.name}
+                          onChange={(e) => setCatForm((f) => ({ ...f, name: e.target.value }))}
+                          placeholder="e.g. Ramen Bowls"
+                        />
+                      </label>
+                      <label className="field">
+                        <span>Key (optional)</span>
+                        <input
+                          value={catForm.key}
+                          onChange={(e) => setCatForm((f) => ({ ...f, key: e.target.value }))}
+                          placeholder="ramen-bowls"
+                        />
+                      </label>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn sm"
+                      onClick={() => void submitCategory()}
+                    >
+                      Add category
+                    </button>
+                  </div>
+                )}
+              </div>
+
               <label className="field">
-                <span>Category</span>
-                <select
-                  value={dishForm.categoryId}
-                  onChange={(e) => setDishForm((f) => ({ ...f, categoryId: e.target.value }))}
-                >
-                  {menuData.categories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                <span>Description (shown on menu)</span>
+                <textarea
+                  rows={2}
+                  maxLength={400}
+                  value={dishForm.description}
+                  onChange={(e) => setDishForm((f) => ({ ...f, description: e.target.value }))}
+                  placeholder="Ingredients, cooking style, portion notes…"
+                />
               </label>
+
               <div className="grid2">
                 <label className="field">
                   <span>Price (£, blank = Ask us)</span>
@@ -406,6 +678,7 @@ export function AdminClient() {
                     step="0.01"
                     value={dishForm.pricePounds}
                     onChange={(e) => setDishForm((f) => ({ ...f, pricePounds: e.target.value }))}
+                    placeholder="9.99"
                   />
                 </label>
                 <label className="field">
@@ -424,30 +697,87 @@ export function AdminClient() {
                   </select>
                 </label>
               </div>
-              <div className="flex flex-wrap gap-3 text-[13px] font-semibold">
-                <label className="flex items-center gap-1.5">
+
+              <div className="grid2">
+                <label className="field">
+                  <span>Subgroup (optional)</span>
                   <input
-                    type="checkbox"
-                    checked={dishForm.hasProtein}
-                    onChange={(e) => setDishForm((f) => ({ ...f, hasProtein: e.target.checked }))}
+                    list="admin-subgroups"
+                    value={dishForm.subgroup}
+                    onChange={(e) => setDishForm((f) => ({ ...f, subgroup: e.target.value }))}
+                    placeholder="e.g. curries, stir"
                   />
-                  Protein
+                  <datalist id="admin-subgroups">
+                    {existingSubgroups.map((sg) => (
+                      <option key={sg} value={sg} />
+                    ))}
+                  </datalist>
                 </label>
-                <label className="flex items-center gap-1.5">
+                <label className="field">
+                  <span>Sort Order (optional)</span>
                   <input
-                    type="checkbox"
-                    checked={dishForm.hasBase}
-                    onChange={(e) => setDishForm((f) => ({ ...f, hasBase: e.target.checked }))}
+                    type="number"
+                    min="0"
+                    max="9999"
+                    value={dishForm.sortOrder}
+                    onChange={(e) => setDishForm((f) => ({ ...f, sortOrder: e.target.value }))}
+                    placeholder="Auto"
                   />
-                  Base
                 </label>
+              </div>
+
+              <div className="admin-subpanel">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold tracking-[0.12em] uppercase text-stone">
+                    Dish Photo (URL or Upload)
+                  </span>
+                  {dishForm.imageUrl && (
+                    <button
+                      type="button"
+                      className="mini"
+                      onClick={() => setDishForm((f) => ({ ...f, imageUrl: '' }))}
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                <input
+                  className="inp"
+                  value={dishForm.imageUrl}
+                  onChange={(e) => setDishForm((f) => ({ ...f, imageUrl: e.target.value }))}
+                  placeholder="https://… or upload below"
+                />
+                <div className="flex items-center gap-3 flex-wrap">
+                  <label className="mini inline-flex items-center cursor-pointer">
+                    <span>Upload Photo</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => void handlePhotoUpload(e)}
+                    />
+                  </label>
+                  {dishForm.imageUrl && (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={dishForm.imageUrl}
+                      alt="Dish preview"
+                      className="admin-thumb-lg"
+                    />
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-4 text-[13px] font-semibold">
                 <label className="flex items-center gap-1.5">
                   <input
                     type="checkbox"
-                    checked={dishForm.hasSpice}
-                    onChange={(e) => setDishForm((f) => ({ ...f, hasSpice: e.target.checked }))}
+                    checked={dishForm.isAvailable}
+                    onChange={(e) =>
+                      setDishForm((f) => ({ ...f, isAvailable: e.target.checked }))
+                    }
                   />
-                  Spice
+                  Available on menu
                 </label>
                 <label className="flex items-center gap-1.5">
                   <input
@@ -455,118 +785,462 @@ export function AdminClient() {
                     checked={dishForm.isSpecial}
                     onChange={(e) => setDishForm((f) => ({ ...f, isSpecial: e.target.checked }))}
                   />
-                  Special
+                  House Special
                 </label>
               </div>
+
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <span className="text-[11px] font-bold tracking-[0.12em] uppercase text-stone">
+                    Allergens (14 UK Declarable · {dishForm.allergens.length} selected)
+                  </span>
+                  {dishForm.allergens.length > 0 && (
+                    <button
+                      type="button"
+                      className="mini"
+                      onClick={() => setDishForm((f) => ({ ...f, allergens: [] }))}
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                <div className="admin-allergens">
+                  {ALL_ALLERGENS.map((al) => {
+                    const active = dishForm.allergens.includes(al);
+                    return (
+                      <button
+                        key={al}
+                        type="button"
+                        className={`admin-chip ${active ? 'active' : ''}`}
+                        onClick={() =>
+                          setDishForm((f) => ({
+                            ...f,
+                            allergens: active
+                              ? f.allergens.filter((x) => x !== al)
+                              : [...f.allergens, al],
+                          }))
+                        }
+                      >
+                        {al}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <span className="text-[11px] font-bold tracking-[0.12em] uppercase text-stone">
+                    Modifiers &amp; Add-ons ({dishForm.modifierGroupIds.length} active)
+                  </span>
+                  <button
+                    type="button"
+                    className="mini"
+                    onClick={() => setShowNewMod((v) => !v)}
+                  >
+                    {showNewMod ? 'Close' : '+ New Modifier Group'}
+                  </button>
+                </div>
+                <div className="grid gap-1.5">
+                  {menuData.modifierGroups.map((g) => {
+                    const checked = dishForm.modifierGroupIds.includes(g.id);
+                    return (
+                      <label key={g.id} className={`admin-mod-card ${checked ? 'active' : ''}`}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            const on = e.target.checked;
+                            setDishForm((f) => ({
+                              ...f,
+                              modifierGroupIds: on
+                                ? [...f.modifierGroupIds, g.id]
+                                : f.modifierGroupIds.filter((id) => id !== g.id),
+                            }));
+                          }}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <b className="text-[13px]">{g.name}</b>
+                            {g.required && <span className="k-st">Required</span>}
+                            {g.multiSelect && <span className="k-st">Multi</span>}
+                          </div>
+                          <small className="text-[11.5px] text-stone block truncate">
+                            {g.options
+                              .map((o) =>
+                                o.priceMinor > 0
+                                  ? `${o.label} (+${formatMoney(o.priceMinor)})`
+                                  : o.label,
+                              )
+                              .join(' · ')}
+                          </small>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+
+                {showNewMod && (
+                  <div className="admin-subpanel mt-2">
+                    <label className="field">
+                      <span>Group name (e.g. Broth, Toppings, Portion)</span>
+                      <input
+                        value={modForm.name}
+                        onChange={(e) => setModForm((f) => ({ ...f, name: e.target.value }))}
+                        placeholder="Extra Toppings"
+                      />
+                    </label>
+                    <div className="flex flex-wrap gap-4 text-[12.5px] font-semibold">
+                      <label className="flex items-center gap-1.5">
+                        <input
+                          type="checkbox"
+                          checked={modForm.required}
+                          onChange={(e) =>
+                            setModForm((f) => ({ ...f, required: e.target.checked }))
+                          }
+                        />
+                        Required choice
+                      </label>
+                      <label className="flex items-center gap-1.5">
+                        <input
+                          type="checkbox"
+                          checked={modForm.multiSelect}
+                          onChange={(e) =>
+                            setModForm((f) => ({ ...f, multiSelect: e.target.checked }))
+                          }
+                        />
+                        Allow multiple selections
+                      </label>
+                    </div>
+                    <div className="grid gap-2">
+                      {modForm.options.map((opt, idx) => (
+                        <div key={idx} className="grid grid-cols-[1fr_82px_auto_auto] gap-1.5 items-center">
+                          <input
+                            className="inp"
+                            placeholder={`Option ${idx + 1} label`}
+                            value={opt.label}
+                            onChange={(e) =>
+                              setModForm((f) => {
+                                const next = [...f.options];
+                                next[idx] = { ...next[idx]!, label: e.target.value };
+                                return { ...f, options: next };
+                              })
+                            }
+                          />
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            className="inp"
+                            title="Extra price (£)"
+                            value={opt.pricePounds}
+                            onChange={(e) =>
+                              setModForm((f) => {
+                                const next = [...f.options];
+                                next[idx] = { ...next[idx]!, pricePounds: e.target.value };
+                                return { ...f, options: next };
+                              })
+                            }
+                          />
+                          <label className="text-[11px] flex items-center gap-1">
+                            <input
+                              type="checkbox"
+                              checked={opt.isDefault}
+                              onChange={(e) =>
+                                setModForm((f) => {
+                                  const next = [...f.options];
+                                  next[idx] = { ...next[idx]!, isDefault: e.target.checked };
+                                  return { ...f, options: next };
+                                })
+                              }
+                            />
+                            Def
+                          </label>
+                          {modForm.options.length > 1 && (
+                            <button
+                              type="button"
+                              className="mini"
+                              onClick={() =>
+                                setModForm((f) => ({
+                                  ...f,
+                                  options: f.options.filter((_, i) => i !== idx),
+                                }))
+                              }
+                            >
+                              ×
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        className="mini"
+                        onClick={() =>
+                          setModForm((f) => ({
+                            ...f,
+                            options: [...f.options, { label: '', pricePounds: '0', isDefault: false }],
+                          }))
+                        }
+                      >
+                        + Add option
+                      </button>
+                      <button
+                        type="button"
+                        className="btn sm ml-auto"
+                        onClick={() => void submitModifierGroup()}
+                      >
+                        Create group
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <details className="admin-subpanel">
+                <summary className="text-[12px] font-bold uppercase tracking-[0.1em] text-stone cursor-pointer">
+                  Multi-language Dish Names (Optional)
+                </summary>
+                <div className="grid gap-2 pt-2">
+                  <label className="field">
+                    <span>Japanese (ja)</span>
+                    <input
+                      value={dishForm.transJa}
+                      onChange={(e) => setDishForm((f) => ({ ...f, transJa: e.target.value }))}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Chinese (zh)</span>
+                    <input
+                      value={dishForm.transZh}
+                      onChange={(e) => setDishForm((f) => ({ ...f, transZh: e.target.value }))}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Thai (th)</span>
+                    <input
+                      value={dishForm.transTh}
+                      onChange={(e) => setDishForm((f) => ({ ...f, transTh: e.target.value }))}
+                    />
+                  </label>
+                </div>
+              </details>
+
               <div className="flex gap-2">
                 <button type="submit" className="btn flex-1">
                   {editingDishId ? 'Save dish' : 'Add dish'}
                 </button>
                 {editingDishId && (
-                  <button
-                    type="button"
-                    className="btn ghost"
-                    onClick={() => {
-                      setEditingDishId(null);
-                      setDishForm((f) => ({ ...f, name: '', pricePounds: '' }));
-                    }}
-                  >
+                  <button type="button" className="btn ghost" onClick={resetDishComposer}>
                     Cancel
                   </button>
                 )}
               </div>
             </form>
 
-            <div className="panel">
-              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-                <h2 className="h3">Menu &amp; 86 availability ({filteredDishes.length})</h2>
-                <div className="flex gap-2 flex-wrap">
-                  <input
-                    className="inp"
-                    placeholder="Filter dishes…"
-                    value={menuQ}
-                    onChange={(e) => setMenuQ(e.target.value)}
-                    style={{ width: 180 }}
-                  />
-                  <select
-                    className="inp"
-                    value={menuCatFilter}
-                    onChange={(e) => setMenuCatFilter(e.target.value)}
-                    style={{ width: 170 }}
-                  >
-                    <option value="all">All categories</option>
-                    {menuData.categories.map((c) => (
-                      <option key={c.id} value={c.key}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
+            <div className="grid gap-5">
+              <div className="panel">
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                  <h2 className="h3">Menu &amp; 86 availability ({filteredDishes.length})</h2>
+                  <div className="flex gap-2 flex-wrap">
+                    <input
+                      className="inp"
+                      placeholder="Filter dishes…"
+                      value={menuQ}
+                      onChange={(e) => setMenuQ(e.target.value)}
+                      style={{ width: 170 }}
+                    />
+                    <select
+                      className="inp"
+                      value={menuCatFilter}
+                      onChange={(e) => setMenuCatFilter(e.target.value)}
+                      style={{ width: 155 }}
+                    >
+                      <option value="all">All categories</option>
+                      {menuData.categories.map((c) => (
+                        <option key={c.id} value={c.key}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      className="inp"
+                      aria-label="Filter prep station"
+                      value={menuStationFilter}
+                      onChange={(e) => setMenuStationFilter(e.target.value as 'all' | PrepStation)}
+                      style={{ width: 120 }}
+                    >
+                      <option value="all">All stations</option>
+                      {STATIONS.map((s) => (
+                        <option key={s} value={s}>
+                          {s}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      className="inp"
+                      aria-label="Filter availability"
+                      value={menuAvailFilter}
+                      onChange={(e) =>
+                        setMenuAvailFilter(e.target.value as 'all' | 'available' | '86')
+                      }
+                      style={{ width: 120 }}
+                    >
+                      <option value="all">All status</option>
+                      <option value="available">Available</option>
+                      <option value="86">86&apos;d only</option>
+                    </select>
+                  </div>
+                </div>
+                <div style={{ overflowX: 'auto' }}>
+                  <table className="hist">
+                    <thead>
+                      <tr>
+                        <th>Dish</th>
+                        <th>Category</th>
+                        <th>Station</th>
+                        <th className="r">Price</th>
+                        <th>Status (86)</th>
+                        <th />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredDishes.map((item) => (
+                        <tr key={item.id}>
+                          <td>
+                            <div className="flex items-start gap-2.5">
+                              {item.imageUrl && (
+                                /* eslint-disable-next-line @next/next/no-img-element */
+                                <img
+                                  src={item.imageUrl}
+                                  alt={item.name}
+                                  className="admin-thumb"
+                                />
+                              )}
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <b>{item.name}</b>
+                                  {item.isSpecial && <span className="k-st">SPECIAL</span>}
+                                </div>
+                                {item.description && (
+                                  <small className="text-[11.5px] text-stone block truncate max-w-[260px]">
+                                    {item.description}
+                                  </small>
+                                )}
+                                {(item.allergens.length > 0 || item.modifierGroupIds.length > 0) && (
+                                  <div className="flex flex-wrap gap-1 mt-1">
+                                    {item.modifierGroupIds.map((gid) => {
+                                      const g = modifierGroupMap.get(gid);
+                                      return g ? (
+                                        <span key={gid} className="k-st">
+                                          {g.name}
+                                        </span>
+                                      ) : null;
+                                    })}
+                                    {item.allergens.map((a) => (
+                                      <span key={a} className="admin-tag-allergy">
+                                        {a}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                          <td>
+                            <span>{item.categoryName}</span>
+                            {item.subgroup && (
+                              <small className="block text-[11px] text-stone">{item.subgroup}</small>
+                            )}
+                          </td>
+                          <td>{item.prepStation}</td>
+                          <td className="r">
+                            {item.priceMinor == null ? 'Ask us' : formatMoney(item.priceMinor)}
+                          </td>
+                          <td>
+                            <button
+                              type="button"
+                              data-testid={`toggle-86-${item.slug}`}
+                              onClick={() => void toggle86(item)}
+                              className={`pill ${item.isAvailable ? 'paid' : 'unpaid'}`}
+                              style={{ cursor: 'pointer', background: 'var(--white)' }}
+                            >
+                              {item.isAvailable ? 'AVAILABLE' : "86'D"}
+                            </button>
+                          </td>
+                          <td className="r" style={{ whiteSpace: 'nowrap' }}>
+                            <button
+                              type="button"
+                              className="mini"
+                              onClick={() => loadDishIntoComposer(item, false)}
+                            >
+                              Edit
+                            </button>{' '}
+                            <button
+                              type="button"
+                              className="mini"
+                              onClick={() => loadDishIntoComposer(item, true)}
+                              title="Duplicate dish into composer"
+                            >
+                              Copy
+                            </button>{' '}
+                            <button
+                              type="button"
+                              className="mini"
+                              onClick={async () => {
+                                try {
+                                  await apiFetch(`/api/v1/admin/menu/items/${item.id}`, {
+                                    method: 'DELETE',
+                                  });
+                                  if (editingDishId === item.id) {
+                                    resetDishComposer();
+                                  }
+                                  flash(`Deleted "${item.name}"`);
+                                  await loadTab('menu');
+                                } catch (err) {
+                                  fail(err);
+                                }
+                              }}
+                            >
+                              Delete
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               </div>
-              <div style={{ overflowX: 'auto' }}>
-                <table className="hist">
-                  <thead>
-                    <tr>
-                      <th>Dish</th>
-                      <th>Category</th>
-                      <th>Station</th>
-                      <th className="r">Price</th>
-                      <th>Status (86)</th>
-                      <th />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredDishes.map((item) => (
-                      <tr key={item.id}>
-                        <td>
-                          <b>{item.name}</b>
-                        </td>
-                        <td>{item.categoryName}</td>
-                        <td>{item.prepStation}</td>
-                        <td className="r">
-                          {item.priceMinor == null ? 'Ask us' : formatMoney(item.priceMinor)}
-                        </td>
-                        <td>
-                          <button
-                            type="button"
-                            data-testid={`toggle-86-${item.slug}`}
-                            onClick={() => void toggle86(item)}
-                            className={`pill ${item.isAvailable ? 'paid' : 'unpaid'}`}
-                            style={{ cursor: 'pointer', background: 'var(--white)' }}
-                          >
-                            {item.isAvailable ? 'AVAILABLE' : "86'D"}
-                          </button>
-                        </td>
-                        <td className="r" style={{ whiteSpace: 'nowrap' }}>
-                          <button
-                            type="button"
-                            className="mini"
-                            onClick={() => {
-                              setEditingDishId(item.id);
-                              setDishForm({
-                                categoryId: item.categoryId,
-                                name: item.name,
-                                pricePounds:
-                                  item.priceMinor != null ? (item.priceMinor / 100).toFixed(2) : '',
-                                prepStation: item.prepStation,
-                                hasProtein: item.hasProtein,
-                                hasBase: item.hasBase,
-                                hasSpice: item.hasSpice,
-                                isSpecial: item.isSpecial,
-                              });
-                            }}
-                          >
-                            Edit
-                          </button>{' '}
+
+              <details className="panel">
+                <summary className="h3 cursor-pointer">
+                  Categories ({menuData.categories.length}) &amp; Modifier Groups (
+                  {menuData.modifierGroups.length})
+                </summary>
+                <div className="grid2 mt-4">
+                  <div>
+                    <h3 className="text-[12px] font-bold uppercase tracking-[0.1em] text-stone mb-2">
+                      Menu Categories
+                    </h3>
+                    <div className="grid gap-1.5">
+                      {menuData.categories.map((c) => (
+                        <div
+                          key={c.id}
+                          className="flex items-center justify-between gap-2 p-2 border border-line rounded-[4px] bg-canvas text-[13px]"
+                        >
+                          <span>
+                            <b>{c.name}</b> <small className="text-stone">({c.key})</small>
+                          </span>
                           <button
                             type="button"
                             className="mini"
                             onClick={async () => {
                               try {
-                                await apiFetch(`/api/v1/admin/menu/items/${item.id}`, {
+                                await apiFetch(`/api/v1/admin/menu/categories/${c.id}`, {
                                   method: 'DELETE',
                                 });
-                                flash(`Deleted "${item.name}"`);
+                                flash(`Deleted category "${c.name}"`);
                                 await loadTab('menu');
                               } catch (err) {
                                 fail(err);
@@ -575,12 +1249,47 @@ export function AdminClient() {
                           >
                             Delete
                           </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <h3 className="text-[12px] font-bold uppercase tracking-[0.1em] text-stone mb-2">
+                      Modifier Groups
+                    </h3>
+                    <div className="grid gap-1.5">
+                      {menuData.modifierGroups.map((g) => (
+                        <div
+                          key={g.id}
+                          className="flex items-center justify-between gap-2 p-2 border border-line rounded-[4px] bg-canvas text-[13px]"
+                        >
+                          <div className="min-w-0">
+                            <b>{g.name}</b>{' '}
+                            <small className="text-stone">({g.options.length} options)</small>
+                          </div>
+                          <button
+                            type="button"
+                            className="mini"
+                            onClick={async () => {
+                              try {
+                                await apiFetch(`/api/v1/admin/menu/modifier-groups/${g.id}`, {
+                                  method: 'DELETE',
+                                });
+                                flash(`Deleted modifier group "${g.name}"`);
+                                await loadTab('menu');
+                              } catch (err) {
+                                fail(err);
+                              }
+                            }}
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </details>
             </div>
           </div>
         )}
