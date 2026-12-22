@@ -1,6 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+  type FormEvent,
+} from 'react';
 import { useRouter } from 'next/navigation';
 import {
   AdminAuditLogResponseSchema,
@@ -37,6 +45,7 @@ import {
   type ReportPeriod,
   type StaffRole,
 } from '@shabankyo/shared';
+import { ArtworkFrame } from '@/components/ArtworkFrame';
 import { StaffBar } from '@/components/StaffBar';
 import { apiFetch, ApiClientError } from '@/lib/api-client';
 import { getPublicApiUrl } from '@/lib/env';
@@ -83,25 +92,31 @@ async function compressDishImageFile(file: File): Promise<string> {
       const img = new Image();
       img.onerror = () => reject(new Error('Unsupported or corrupted image file'));
       img.onload = () => {
-        const maxDim = 640;
-        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-        const width = Math.max(1, Math.round(img.width * scale));
-        const height = Math.max(1, Math.round(img.height * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          reject(new Error('Canvas context unavailable'));
-          return;
+        const presets: Array<[number, number]> = [
+          [640, 0.82],
+          [480, 0.72],
+          [360, 0.64],
+        ];
+        for (const [maxDim, quality] of presets) {
+          const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+          const width = Math.max(1, Math.round(img.width * scale));
+          const height = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            reject(new Error('Canvas context unavailable'));
+            return;
+          }
+          ctx.drawImage(img, 0, 0, width, height);
+          const dataUrl = canvas.toDataURL('image/jpeg', quality);
+          if (dataUrl.length <= 340_000) {
+            resolve(dataUrl);
+            return;
+          }
         }
-        ctx.drawImage(img, 0, 0, width, height);
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
-        if (dataUrl.length > 340_000) {
-          reject(new Error('Compressed image is too large; use a smaller image or URL'));
-          return;
-        }
-        resolve(dataUrl);
+        reject(new Error('Compressed image is too large; use a smaller image or URL'));
       };
       img.src = String(reader.result);
     };
@@ -136,6 +151,7 @@ export function AdminClient() {
   const [menuAvailFilter, setMenuAvailFilter] = useState<'all' | 'available' | '86'>('all');
   const [editingDishId, setEditingDishId] = useState<string | null>(null);
   const [dishForm, setDishForm] = useState(() => createEmptyDishForm());
+  const [photoDragging, setPhotoDragging] = useState(false);
 
   const [showNewCat, setShowNewCat] = useState(false);
   const [catForm, setCatForm] = useState({ name: '', key: '', sortOrder: '20' });
@@ -350,10 +366,11 @@ export function AdminClient() {
     });
   };
 
-  const handlePhotoUpload = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  const processDishPhotoFile = async (file: File) => {
+    if (!file.type.startsWith('image/')) {
+      fail(new Error('Please select an image file (PNG, JPG, WebP, GIF)'));
+      return;
+    }
     try {
       const dataUrl = await compressDishImageFile(file);
       setDishForm((f) => ({ ...f, imageUrl: dataUrl }));
@@ -361,6 +378,21 @@ export function AdminClient() {
     } catch (err) {
       fail(err);
     }
+  };
+
+  const handlePhotoUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await processDishPhotoFile(file);
+  };
+
+  const handlePhotoDrop = async (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setPhotoDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
+    await processDishPhotoFile(file);
   };
 
   const submitCategory = async () => {
@@ -729,7 +761,7 @@ export function AdminClient() {
               <div className="admin-subpanel">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-bold tracking-[0.12em] uppercase text-stone">
-                    Dish Photo (URL or Upload)
+                    Dish Photo (URL, Drag &amp; Drop, or Upload)
                   </span>
                   {dishForm.imageUrl && (
                     <button
@@ -745,26 +777,48 @@ export function AdminClient() {
                   className="inp"
                   value={dishForm.imageUrl}
                   onChange={(e) => setDishForm((f) => ({ ...f, imageUrl: e.target.value }))}
-                  placeholder="https://… or upload below"
+                  placeholder="https://… or drop/upload a photo below"
                 />
-                <div className="flex items-center gap-3 flex-wrap">
-                  <label className="mini inline-flex items-center cursor-pointer">
-                    <span>Upload Photo</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => void handlePhotoUpload(e)}
+                <div
+                  className={`admin-dropzone ${photoDragging ? 'is-drag' : ''}`}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setPhotoDragging(true);
+                  }}
+                  onDragLeave={() => setPhotoDragging(false)}
+                  onDrop={(e) => void handlePhotoDrop(e)}
+                >
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-[12px] text-stone">
+                      Drop an image here or browse from device
+                    </span>
+                    <label className="mini inline-flex items-center cursor-pointer">
+                      <span>Upload Photo</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => void handlePhotoUpload(e)}
+                      />
+                    </label>
+                  </div>
+                  <div className="dish hov" style={{ maxWidth: 240 }}>
+                    <ArtworkFrame
+                      artKey={
+                        dishForm.name
+                          .toLowerCase()
+                          .replace(/&/g, 'and')
+                          .replace(/[^a-z0-9]+/g, '-')
+                          .replace(/^-|-$/g, '') || 'rice'
+                      }
+                      label={dishForm.name || 'Dish preview'}
+                      imageUrl={dishForm.imageUrl.trim() || null}
+                      isSpecial={dishForm.isSpecial}
                     />
-                  </label>
-                  {dishForm.imageUrl && (
-                    /* eslint-disable-next-line @next/next/no-img-element */
-                    <img
-                      src={dishForm.imageUrl}
-                      alt="Dish preview"
-                      className="admin-thumb-lg"
-                    />
-                  )}
+                  </div>
+                  <small className="text-[11px] text-stone">
+                    Hover to test menu animation (framed in Shabankyo ceramic plate).
+                  </small>
                 </div>
               </div>
 

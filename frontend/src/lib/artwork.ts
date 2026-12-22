@@ -545,3 +545,19 @@ export function getArtworkSvg(key: string, label: string, isSpecial = false): st
   if (DISH[key]) return dishFrame(key, label, isSpecial);
   return dishFrame('rice', label, isSpecial);
 }
+
+/**
+ * Generates the flat Shabankyo stage backdrop (napkin, chopsticks, and subtle plate shadow)
+ * behind uploaded/URL dish photos so they match illustrated dishes identically.
+ */
+export function getDishPhotoBackdropSvg(slug: string, isSpecial = false): string {
+  const r = rng(slug + 'f');
+  const side = r() > 0.5;
+  const body =
+    (side
+      ? `<rect x="300" y="170" width="130" height="150" fill="${isSpecial ? K.crim : '#fff'}" transform="rotate(${n1(rr(r, -14, 8))} 340 240)"/>`
+      : '') +
+    sticks(352, 150, side ? 6 : -5, 0.95) +
+    `<circle cx="191" cy="157" r="118" fill="#000" opacity=".12"/>`;
+  return `<svg class="art" viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="400" height="300" fill="${isSpecial ? K.ink : K.linen}"/>${body}</svg>`;
+}

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { formatMoney, type MenuItemPublic, type ModifierGroup } from '@shabankyo/shared';
+import { ArtworkFrame } from './ArtworkFrame';
 import { useBasket } from './BasketProvider';
 import { Icon } from './Icon';
 
@@ -137,14 +138,13 @@ export function DishModal() {
 
         <div className="ov-body">
           {activeDish.imageUrl && (
-            <div className="mb-4 border border-line rounded-[4px] overflow-hidden bg-canvas">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={activeDish.imageUrl}
-                alt={activeDish.name}
-                className="w-full h-[180px] object-cover block"
-              />
-            </div>
+            <ArtworkFrame
+              artKey={activeDish.slug}
+              label={activeDish.name}
+              imageUrl={activeDish.imageUrl}
+              isSpecial={activeDish.isSpecial}
+              className="hov mb-4"
+            />
           )}
 
           {activeDish.description && (

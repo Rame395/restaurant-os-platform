@@ -1,4 +1,7 @@
-import { getArtworkSvg } from '@/lib/artwork';
+'use client';
+
+import { useEffect, useState } from 'react';
+import { getArtworkSvg, getDishPhotoBackdropSvg } from '@/lib/artwork';
 
 interface ArtworkFrameProps {
   artKey: string;
@@ -15,13 +18,33 @@ export function ArtworkFrame({
   isSpecial = false,
   className = '',
 }: ArtworkFrameProps) {
-  const svgHtml = !imageUrl ? getArtworkSvg(artKey, label, isSpecial) : '';
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [imageUrl]);
+
+  const showPhoto = Boolean(imageUrl && !imgFailed);
+  const svgHtml = showPhoto
+    ? getDishPhotoBackdropSvg(artKey, isSpecial)
+    : getArtworkSvg(artKey, label, isSpecial);
 
   return (
     <div className={`ph ${className}`.trim()}>
-      {imageUrl ? (
+      {showPhoto ? (
         <div className="ph-in">
-          <img src={imageUrl} alt={label} loading="lazy" />
+          <div className="contents" dangerouslySetInnerHTML={{ __html: svgHtml }} />
+          <div className="ph-plate-wrap">
+            <div className="ph-plate dishg">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={imageUrl!}
+                alt={label}
+                loading="lazy"
+                onError={() => setImgFailed(true)}
+              />
+            </div>
+          </div>
         </div>
       ) : (
         <div className="ph-in" dangerouslySetInnerHTML={{ __html: svgHtml }} />
