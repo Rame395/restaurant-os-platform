@@ -27,6 +27,7 @@ const EnvSchema = z.object({
   EMAIL_FROM: z.string().email().default('bookings@shabankyo.local'),
   STRIPE_SECRET_KEY: z.string().min(1).optional(),
   STRIPE_WEBHOOK_SECRET: z.string().min(1).optional(),
+  SENTRY_DSN: z.string().url().optional(),
 });
 
 export type BackendEnv = z.infer<typeof EnvSchema>;

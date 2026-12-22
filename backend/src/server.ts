@@ -1,6 +1,7 @@
 import { loadEnv } from './config/env.js';
 import { buildApp } from './app.js';
 import { startNoShowCronJob } from './jobs/no-show.job.js';
+import { startRetentionCronJob } from './jobs/retention.job.js';
 import { closeControlDb } from './tenant/control-db.js';
 import { closeAllTenantDbs } from './tenant/db-factory.js';
 
@@ -8,10 +9,12 @@ async function start(): Promise<void> {
   const env = loadEnv();
   const app = await buildApp();
   const noShowTask = startNoShowCronJob();
+  const retentionTask = startRetentionCronJob();
 
   const shutdown = async (signal: string) => {
     app.log.info({ signal }, 'Shutting down backend server...');
     noShowTask.stop();
+    retentionTask.stop();
     await app.close();
     await closeAllTenantDbs();
     await closeControlDb();

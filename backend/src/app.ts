@@ -6,6 +6,8 @@ import rateLimit from '@fastify/rate-limit';
 import { ZodError } from 'zod';
 import { loadEnv } from './config/env.js';
 import { AppError } from './lib/errors.js';
+import { captureException } from './lib/telemetry.js';
+import { assertSameOriginCsrf } from './middleware/csrf.js';
 import { registerAdminRoutes } from './routes/admin.routes.js';
 import { registerAuthRoutes } from './routes/auth.routes.js';
 import { registerContactRoutes } from './routes/contact.routes.js';
@@ -64,6 +66,7 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   app.addHook('onRequest', async (request) => {
     if (!request.url.startsWith('/api/')) return;
+    assertSameOriginCsrf(request, allowedOrigins);
     const tenant = await resolveTenantForRequest(request);
     const db = getTenantDb(tenant);
     request.ctx = {
@@ -101,6 +104,12 @@ export async function buildApp(): Promise<FastifyInstance> {
     }
 
     request.log.error(error);
+    captureException(error, {
+      requestId: request.id,
+      tenantSlug: request.ctx?.tenant?.slug,
+      path: request.url,
+      method: request.method,
+    });
     return reply.status(500).send({
       error: 'INTERNAL_SERVER_ERROR',
       message: env.NODE_ENV === 'production' ? 'Internal server error' : String(error),

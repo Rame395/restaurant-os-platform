@@ -13,7 +13,7 @@ export async function registerOrderRoutes(app: FastifyInstance): Promise<void> {
     {
       config: {
         rateLimit: {
-          max: 30,
+          max: 120,
           timeWindow: '1 minute',
         },
       },
