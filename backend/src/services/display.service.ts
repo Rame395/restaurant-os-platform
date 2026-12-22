@@ -69,6 +69,24 @@ export async function verifyDeviceToken(
   return { id: record.id, name: record.name, purpose: record.purpose };
 }
 
+/**
+ * Aggregates non-PII dish progress counts from order lines.
+ */
+function countItems(
+  lines: ReadonlyArray<{ qty: number; status: string }>,
+  forceAllReady: boolean,
+): { itemsTotal: number; itemsReady: number } {
+  const itemsTotal = lines.reduce((sum, l) => sum + l.qty, 0);
+  if (forceAllReady) {
+    return { itemsTotal, itemsReady: itemsTotal };
+  }
+  const itemsReady = lines.reduce(
+    (sum, l) => (l.status === 'READY' || l.status === 'SERVED' ? sum + l.qty : sum),
+    0,
+  );
+  return { itemsTotal, itemsReady };
+}
+
 export async function getHallDisplayBoard(
   ctx: RequestContext,
   now = new Date(),
@@ -106,9 +124,11 @@ export async function getHallDisplayBoard(
       status: true,
       guestName: true,
       receivedAt: true,
+      preparingAt: true,
       readyAt: true,
       updatedAt: true,
       table: { select: { tableNumber: true } },
+      lines: { select: { qty: true, status: true } },
     },
   });
 
@@ -116,6 +136,12 @@ export async function getHallDisplayBoard(
 
   const preparing = orders
     .filter((o) => o.status === 'RECEIVED' || o.status === 'PREPARING')
+    .sort((a, b) => {
+      const aRank = a.status === 'PREPARING' ? 0 : 1;
+      const bRank = b.status === 'PREPARING' ? 0 : 1;
+      if (aRank !== bRank) return aRank - bRank;
+      return a.receivedAt.getTime() - b.receivedAt.getTime();
+    })
     .map((o) => ({
       id: o.id,
       orderNumber: o.orderNumber,
@@ -123,6 +149,9 @@ export async function getHallDisplayBoard(
       tableNumber: o.table?.tableNumber ?? null,
       guestInitial: formatFirstNameInitial(o.guestName),
       status: 'PREPARING' as const,
+      stage: o.status === 'PREPARING' ? ('PREPARING' as const) : ('RECEIVED' as const),
+      ...countItems(o.lines, false),
+      preparingAt: o.preparingAt ? o.preparingAt.toISOString() : null,
       readyAt: null,
       receivedAt: o.receivedAt.toISOString(),
     }));
@@ -147,6 +176,9 @@ export async function getHallDisplayBoard(
         tableNumber: o.table?.tableNumber ?? null,
         guestInitial: formatFirstNameInitial(o.guestName),
         status: 'READY' as const,
+        stage: 'READY' as const,
+        ...countItems(o.lines, true),
+        preparingAt: o.preparingAt ? o.preparingAt.toISOString() : null,
         readyAt: readyAt.toISOString(),
         receivedAt: o.receivedAt.toISOString(),
       };

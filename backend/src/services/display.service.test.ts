@@ -95,7 +95,7 @@ describe('display.service', () => {
     });
   });
 
-  it('builds hall display board with Preparing & fresh Ready orders, fading expired ready orders and stripping PII', async () => {
+  it('builds hall display board with kitchen stages, dish counts, Preparing before Received, fading expired ready orders and stripping PII', async () => {
     const now = new Date('2026-12-21T12:10:00.000Z');
     const orders = [
       {
@@ -105,9 +105,27 @@ describe('display.service', () => {
         status: 'RECEIVED',
         guestName: 'Maya Patel',
         receivedAt: new Date('2026-12-21T12:08:00.000Z'),
+        preparingAt: null,
         readyAt: null,
         updatedAt: new Date('2026-12-21T12:08:00.000Z'),
         table: { tableNumber: 5 },
+        lines: [{ qty: 2, status: 'PENDING' }],
+      },
+      {
+        id: 'o4',
+        orderNumber: 1046,
+        type: 'DINE_IN',
+        status: 'PREPARING',
+        guestName: 'Ravi Shah',
+        receivedAt: new Date('2026-12-21T12:09:00.000Z'),
+        preparingAt: new Date('2026-12-21T12:09:20.000Z'),
+        readyAt: null,
+        updatedAt: new Date('2026-12-21T12:09:20.000Z'),
+        table: { tableNumber: 8 },
+        lines: [
+          { qty: 1, status: 'READY' },
+          { qty: 1, status: 'PREPARING' },
+        ],
       },
       {
         id: 'o2',
@@ -116,9 +134,11 @@ describe('display.service', () => {
         status: 'READY',
         guestName: 'Sam Lee',
         receivedAt: new Date('2026-12-21T12:00:00.000Z'),
+        preparingAt: new Date('2026-12-21T12:02:00.000Z'),
         readyAt: new Date('2026-12-21T12:07:00.000Z'), // 3 min ago -> keep (fade=5m)
         updatedAt: new Date('2026-12-21T12:07:00.000Z'),
         table: null,
+        lines: [{ qty: 3, status: 'READY' }],
       },
       {
         id: 'o3',
@@ -127,9 +147,11 @@ describe('display.service', () => {
         status: 'READY',
         guestName: 'Expired Guest',
         receivedAt: new Date('2026-12-21T11:50:00.000Z'),
+        preparingAt: new Date('2026-12-21T11:53:00.000Z'),
         readyAt: new Date('2026-12-21T12:02:00.000Z'), // 8 min ago -> faded out (>5m)
         updatedAt: new Date('2026-12-21T12:02:00.000Z'),
         table: null,
+        lines: [{ qty: 1, status: 'READY' }],
       },
     ];
 
@@ -158,18 +180,34 @@ describe('display.service', () => {
     });
 
     const board = await getHallDisplayBoard(ctx, now);
-    expect(board.preparing).toHaveLength(1);
-    expect(board.preparing[0]?.orderNumber).toBe(1043);
-    expect(board.preparing[0]?.tableNumber).toBe(5);
-    expect(board.preparing[0]?.guestInitial).toBe('M.');
+    expect(board.preparing).toHaveLength(2);
+    // PREPARING orders appear ahead of RECEIVED orders
+    expect(board.preparing[0]?.orderNumber).toBe(1046);
+    expect(board.preparing[0]?.stage).toBe('PREPARING');
+    expect(board.preparing[0]?.itemsTotal).toBe(2);
+    expect(board.preparing[0]?.itemsReady).toBe(1);
+    expect(board.preparing[0]?.tableNumber).toBe(8);
+    expect(board.preparing[0]?.guestInitial).toBe('R.');
+
+    expect(board.preparing[1]?.orderNumber).toBe(1043);
+    expect(board.preparing[1]?.stage).toBe('RECEIVED');
+    expect(board.preparing[1]?.itemsTotal).toBe(2);
+    expect(board.preparing[1]?.itemsReady).toBe(0);
+    expect(board.preparing[1]?.tableNumber).toBe(5);
+    expect(board.preparing[1]?.guestInitial).toBe('M.');
 
     expect(board.ready).toHaveLength(1);
     expect(board.ready[0]?.orderNumber).toBe(1044);
+    expect(board.ready[0]?.stage).toBe('READY');
+    expect(board.ready[0]?.itemsTotal).toBe(3);
+    expect(board.ready[0]?.itemsReady).toBe(3);
     expect(board.ready[0]?.guestInitial).toBe('S.');
 
     const serialized = JSON.stringify(board);
     expect(serialized).not.toContain('Maya');
     expect(serialized).not.toContain('Patel');
+    expect(serialized).not.toContain('Ravi');
+    expect(serialized).not.toContain('Shah');
     expect(serialized).not.toContain('Lee');
     expect(board.offers).toHaveLength(1);
   });

@@ -272,6 +272,10 @@ export async function updateOrderLineStatus(
     lineId,
     status,
   });
+  realtimeBus.publish(ctx.tenant.id, 'display', 'ORDER_LINE_UPDATED', {
+    orderId,
+    status,
+  });
 
   return { id: lineId, status };
 }

@@ -151,6 +151,7 @@ export function connectDisplayStream(
     'ORDER_CREATED',
     'ORDER_UPDATED',
     'ORDER_STATUS_CHANGED',
+    'ORDER_LINE_UPDATED',
     'ORDER_CANCELLED',
     'ORDER_PAID',
   ];

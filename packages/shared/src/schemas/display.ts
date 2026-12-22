@@ -8,6 +8,10 @@ export const DisplayOrderCardSchema = z.object({
   tableNumber: z.number().int().nullable(),
   guestInitial: z.string().nullable(),
   status: z.enum(['PREPARING', 'READY']),
+  stage: z.enum(['RECEIVED', 'PREPARING', 'READY']),
+  itemsTotal: z.number().int().nonnegative(),
+  itemsReady: z.number().int().nonnegative(),
+  preparingAt: z.string().nullable(),
   readyAt: z.string().nullable(),
   receivedAt: z.string(),
 });
