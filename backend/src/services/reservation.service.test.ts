@@ -242,4 +242,127 @@ describe('reservation.service', () => {
     });
     expect(auditMock).toHaveBeenCalledTimes(1);
   });
+
+  it('rejects party sizes below minSeats on a specific table', async () => {
+    const ctx = {
+      tenant: {
+        id: 't1',
+        name: 'Shabankyo',
+        slug: 'shabankyo',
+        domain: null,
+        plan: 'PRO',
+        status: 'ACTIVE',
+        databaseUrlEncrypted: 'unused',
+      },
+      db: {
+        featureFlags: { findUnique: vi.fn().mockResolvedValue({ reservations: true }) },
+        settings: { findUnique: vi.fn().mockResolvedValue({ ...baseSettings(), allowGuestTablePick: true }) },
+        specialDay: { findUnique: vi.fn().mockResolvedValue(null) },
+        openingHours: {
+          findUnique: vi.fn().mockResolvedValue({
+            weekday: 1,
+            openTime: '12:00',
+            closeTime: '22:00',
+            isClosed: false,
+          }),
+        },
+        diningTable: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 'tbl-9',
+            tableNumber: 9,
+            minSeats: 3,
+            seats: 6,
+            isActive: true,
+          }),
+        },
+      } as unknown as RequestContext['db'],
+      user: null,
+      requestId: 'req-1',
+      ip: '127.0.0.1',
+    } satisfies RequestContext;
+
+    await expect(
+      createReservation(ctx, {
+        tableNumber: 9,
+        date: '2030-05-01',
+        time: '19:00',
+        partySize: 2,
+        guestName: 'Amina Patel',
+        guestPhone: '07700900333',
+        guestEmail: 'amina@example.com',
+      }),
+    ).rejects.toThrow(/requires at least 3/);
+  });
+
+  it('auto-assigns tightest-fitting available table on preferred floor when tableNumber is omitted', async () => {
+    const resCreate = vi.fn().mockResolvedValue({
+      id: 'res-auto-1',
+      ref: 'SBK-AUTO',
+      date: '2030-05-01',
+      time: '19:00',
+      partySize: 3,
+      guestName: 'Leo Wu',
+      guestEmail: 'leo@example.com',
+      notes: null,
+      status: 'CONFIRMED',
+      manageToken: 'tok-auto-1',
+    });
+
+    const ctx = {
+      tenant: {
+        id: 't1',
+        name: 'Shabankyo',
+        slug: 'shabankyo',
+        domain: null,
+        plan: 'PRO',
+        status: 'ACTIVE',
+        databaseUrlEncrypted: 'unused',
+      },
+      db: {
+        featureFlags: { findUnique: vi.fn().mockResolvedValue({ reservations: true }) },
+        settings: { findUnique: vi.fn().mockResolvedValue({ ...baseSettings(), allowGuestTablePick: false }) },
+        specialDay: { findUnique: vi.fn().mockResolvedValue(null) },
+        openingHours: {
+          findUnique: vi.fn().mockResolvedValue({
+            weekday: 1,
+            openTime: '12:00',
+            closeTime: '22:00',
+            isClosed: false,
+          }),
+        },
+        diningTable: {
+          findMany: vi.fn().mockResolvedValue([
+            { id: 'tbl-21', tableNumber: 21, minSeats: 1, seats: 4, isActive: true },
+            { id: 'tbl-22', tableNumber: 22, minSeats: 2, seats: 6, isActive: true },
+          ]),
+        },
+        reservation: {
+          findMany: vi.fn().mockResolvedValue([]),
+          create: resCreate,
+        },
+        tableSession: { findMany: vi.fn().mockResolvedValue([]) },
+        customer: { upsert: vi.fn().mockResolvedValue({ id: 'cust-1' }) },
+      } as unknown as RequestContext['db'],
+      user: null,
+      requestId: 'req-1',
+      ip: '127.0.0.1',
+    } satisfies RequestContext;
+
+    const pass = await createReservation(ctx, {
+      preferredFloorId: 'floor-rooftop',
+      date: '2030-05-01',
+      time: '19:00',
+      partySize: 3,
+      guestName: 'Leo Wu',
+      guestPhone: '07700900444',
+      guestEmail: 'leo@example.com',
+    });
+
+    expect(pass.tableNumber).toBe(21);
+    expect(resCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ tableId: 'tbl-21' }),
+      }),
+    );
+  });
 });

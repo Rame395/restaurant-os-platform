@@ -1,4 +1,5 @@
 import {
+  AdminFloorViewSchema,
   AdminHoursResponseSchema,
   AdminMenuCategoryViewSchema,
   AdminMenuItemViewSchema,
@@ -15,8 +16,13 @@ import {
   AdminTableViewSchema,
   AdminZoneViewSchema,
   FeatureFlagsSchema,
+  FloorFixtureSchema,
   TableQrLinkResponseSchema,
   ThemeTokensSchema,
+  type AdminFloorInput,
+  type AdminFloorLayoutSave,
+  type AdminFloorUpdate,
+  type AdminFloorView,
   type AdminHoursResponse,
   type AdminMenuCategoryInput,
   type AdminMenuCategoryView,
@@ -41,6 +47,7 @@ import {
   type AdminZoneView,
   type CreateSpecialDayRequest,
   type CreateStaffRequest,
+  type FloorFixture,
   type TableQrLinkResponse,
   type UpdateAdminSettingsRequest,
   type UpdateOpeningHoursRequest,
@@ -689,40 +696,292 @@ export async function deleteModifierGroup(ctx: RequestContext, id: string): Prom
   realtimeBus.publish(ctx.tenant.id, 'pos', 'MENU_UPDATED', { modifierGroupKey: existing.key });
 }
 
-/* ---------- Tables & Zones CRUD ---------- */
+/* ---------- Floors, Tables & Zones CRUD ---------- */
+
+function parseFloorFixtures(raw: unknown): FloorFixture[] {
+  if (!Array.isArray(raw)) return [];
+  const parsed: FloorFixture[] = [];
+  for (const item of raw) {
+    const res = FloorFixtureSchema.safeParse(item);
+    if (res.success) parsed.push(res.data);
+  }
+  return parsed;
+}
+
+function serializeFloor(
+  f: {
+    id: string;
+    key: string;
+    name: string;
+    level: number;
+    canvasWidth: number;
+    canvasHeight: number;
+    fixtures: unknown;
+    isActive: boolean;
+    sortOrder: number;
+    _count?: { tables: number };
+  },
+  explicitCount?: number,
+): AdminFloorView {
+  return AdminFloorViewSchema.parse({
+    id: f.id,
+    key: f.key,
+    name: f.name,
+    level: f.level,
+    canvasWidth: f.canvasWidth,
+    canvasHeight: f.canvasHeight,
+    fixtures: parseFloorFixtures(f.fixtures),
+    isActive: f.isActive,
+    sortOrder: f.sortOrder,
+    tableCount: explicitCount ?? f._count?.tables ?? 0,
+  });
+}
+
+function serializeAdminTable(t: {
+  id: string;
+  tableNumber: number;
+  label: string | null;
+  minSeats: number;
+  seats: number;
+  floorId: string | null;
+  floor: { name: string } | null;
+  zoneId: string;
+  zone: { name: string };
+  shape: AdminTableView['shape'];
+  posX: number;
+  posY: number;
+  width: number;
+  height: number;
+  rotationDeg: number;
+  status: AdminTableView['status'];
+  isActive: boolean;
+}): AdminTableView {
+  return AdminTableViewSchema.parse({
+    id: t.id,
+    tableNumber: t.tableNumber,
+    label: t.label ?? null,
+    minSeats: t.minSeats,
+    seats: t.seats,
+    floorId: t.floorId ?? null,
+    floorName: t.floor?.name ?? '',
+    zoneId: t.zoneId,
+    zoneName: t.zone.name,
+    shape: t.shape,
+    posX: t.posX,
+    posY: t.posY,
+    width: t.width,
+    height: t.height,
+    rotationDeg: t.rotationDeg,
+    status: t.status,
+    isActive: t.isActive,
+  });
+}
 
 export async function listAdminTables(ctx: RequestContext): Promise<AdminTablesResponse> {
-  const [zones, tables] = await Promise.all([
+  const [floors, zones, tables] = await Promise.all([
+    ctx.db.floor.findMany({
+      orderBy: [{ sortOrder: 'asc' }, { level: 'asc' }],
+      include: { _count: { select: { tables: true } } },
+    }),
     ctx.db.floorZone.findMany({ orderBy: { sortOrder: 'asc' } }),
     ctx.db.diningTable.findMany({
       orderBy: { tableNumber: 'asc' },
-      include: { zone: { select: { name: true } } },
+      include: {
+        zone: { select: { name: true } },
+        floor: { select: { name: true } },
+      },
     }),
   ]);
 
   return AdminTablesResponseSchema.parse({
+    floors: floors.map((f) => serializeFloor(f)),
     zones: zones.map((z) =>
       AdminZoneViewSchema.parse({
         id: z.id,
         key: z.key,
         name: z.name,
+        floorId: z.floorId ?? null,
         sortOrder: z.sortOrder,
       }),
     ),
-    tables: tables.map((t) =>
-      AdminTableViewSchema.parse({
-        id: t.id,
-        tableNumber: t.tableNumber,
-        seats: t.seats,
-        zoneId: t.zoneId,
-        zoneName: t.zone.name,
-        posX: t.posX,
-        posY: t.posY,
-        status: t.status,
-        isActive: t.isActive,
-      }),
-    ),
+    tables: tables.map(serializeAdminTable),
   });
+}
+
+export async function createFloor(
+  ctx: RequestContext,
+  input: AdminFloorInput,
+): Promise<AdminFloorView> {
+  const exists = await ctx.db.floor.findUnique({ where: { key: input.key } });
+  if (exists) throw new ConflictError(`Floor key "${input.key}" already exists`);
+
+  const created = await ctx.db.$transaction(async (tx) => {
+    const floor = await tx.floor.create({
+      data: {
+        key: input.key,
+        name: input.name,
+        level: input.level,
+        canvasWidth: input.canvasWidth,
+        canvasHeight: input.canvasHeight,
+        fixtures: input.fixtures as Prisma.InputJsonValue,
+        isActive: input.isActive,
+        sortOrder: input.sortOrder,
+      },
+    });
+    await writeAudit(
+      tx as unknown as Parameters<typeof writeAudit>[0],
+      ctx,
+      'FLOOR_CREATED',
+      'Floor',
+      floor.id,
+      { key: floor.key, name: floor.name, level: floor.level },
+    );
+    return floor;
+  });
+
+  realtimeBus.publish(ctx.tenant.id, 'floor', 'FLOOR_UPDATED', {});
+  realtimeBus.publish(ctx.tenant.id, 'public-floor', 'FLOOR_UPDATED', {});
+
+  return serializeFloor(created, 0);
+}
+
+export async function updateFloor(
+  ctx: RequestContext,
+  id: string,
+  input: AdminFloorUpdate,
+): Promise<AdminFloorView> {
+  const existing = await ctx.db.floor.findUnique({
+    where: { id },
+    include: { _count: { select: { tables: true } } },
+  });
+  if (!existing) throw new NotFoundError('Floor not found');
+
+  if (input.isActive === false) {
+    const otherActive = await ctx.db.floor.count({
+      where: { isActive: true, id: { not: id } },
+    });
+    if (otherActive === 0) {
+      throw new ConflictError('Cannot deactivate the last active floor');
+    }
+  }
+
+  const updated = await ctx.db.$transaction(async (tx) => {
+    const floor = await tx.floor.update({
+      where: { id },
+      data: {
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.level !== undefined ? { level: input.level } : {}),
+        ...(input.canvasWidth !== undefined ? { canvasWidth: input.canvasWidth } : {}),
+        ...(input.canvasHeight !== undefined ? { canvasHeight: input.canvasHeight } : {}),
+        ...(input.fixtures !== undefined ? { fixtures: input.fixtures as Prisma.InputJsonValue } : {}),
+        ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+        ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
+      },
+      include: { _count: { select: { tables: true } } },
+    });
+    await writeAudit(
+      tx as unknown as Parameters<typeof writeAudit>[0],
+      ctx,
+      'FLOOR_UPDATED',
+      'Floor',
+      floor.id,
+      { name: floor.name, level: floor.level, isActive: floor.isActive },
+    );
+    return floor;
+  });
+
+  realtimeBus.publish(ctx.tenant.id, 'floor', 'FLOOR_UPDATED', {});
+  realtimeBus.publish(ctx.tenant.id, 'public-floor', 'FLOOR_UPDATED', {});
+
+  return serializeFloor(updated);
+}
+
+export async function deleteFloor(ctx: RequestContext, id: string): Promise<void> {
+  const existing = await ctx.db.floor.findUnique({
+    where: { id },
+    include: { _count: { select: { tables: true } } },
+  });
+  if (!existing) throw new NotFoundError('Floor not found');
+
+  const otherFloors = await ctx.db.floor.count({ where: { id: { not: id } } });
+  if (otherFloors === 0) {
+    throw new ConflictError('Cannot delete the only floor on the venue');
+  }
+  if (existing._count.tables > 0) {
+    throw new ConflictError(
+      'Move or delete tables on this floor before deleting the floor',
+    );
+  }
+
+  await ctx.db.$transaction(async (tx) => {
+    await tx.floorZone.updateMany({ where: { floorId: id }, data: { floorId: null } });
+    await tx.floor.delete({ where: { id } });
+    await writeAudit(
+      tx as unknown as Parameters<typeof writeAudit>[0],
+      ctx,
+      'FLOOR_DELETED',
+      'Floor',
+      id,
+      { key: existing.key, name: existing.name },
+    );
+  });
+
+  realtimeBus.publish(ctx.tenant.id, 'floor', 'FLOOR_UPDATED', {});
+  realtimeBus.publish(ctx.tenant.id, 'public-floor', 'FLOOR_UPDATED', {});
+}
+
+export async function saveFloorLayout(
+  ctx: RequestContext,
+  id: string,
+  input: AdminFloorLayoutSave,
+): Promise<AdminFloorView> {
+  const existing = await ctx.db.floor.findUnique({ where: { id } });
+  if (!existing) throw new NotFoundError('Floor not found');
+
+  const updated = await ctx.db.$transaction(async (tx) => {
+    const floor = await tx.floor.update({
+      where: { id },
+      data: {
+        canvasWidth: input.canvasWidth,
+        canvasHeight: input.canvasHeight,
+        fixtures: input.fixtures as Prisma.InputJsonValue,
+      },
+      include: { _count: { select: { tables: true } } },
+    });
+
+    for (const tbl of input.tables) {
+      await tx.diningTable.updateMany({
+        where: { id: tbl.id, floorId: id },
+        data: {
+          posX: Math.min(input.canvasWidth - tbl.width, Math.max(0, tbl.posX)),
+          posY: Math.min(input.canvasHeight - tbl.height, Math.max(0, tbl.posY)),
+          width: tbl.width,
+          height: tbl.height,
+          rotationDeg: tbl.rotationDeg,
+          shape: tbl.shape,
+        },
+      });
+    }
+
+    await writeAudit(
+      tx as unknown as Parameters<typeof writeAudit>[0],
+      ctx,
+      'FLOOR_LAYOUT_SAVED',
+      'Floor',
+      floor.id,
+      {
+        name: floor.name,
+        tablesUpdated: input.tables.length,
+        fixturesCount: input.fixtures.length,
+      },
+    );
+    return floor;
+  });
+
+  realtimeBus.publish(ctx.tenant.id, 'floor', 'FLOOR_UPDATED', {});
+  realtimeBus.publish(ctx.tenant.id, 'public-floor', 'FLOOR_UPDATED', {});
+
+  return serializeFloor(updated);
 }
 
 export async function createFloorZone(
@@ -732,11 +991,25 @@ export async function createFloorZone(
   const exists = await ctx.db.floorZone.findUnique({ where: { key: input.key } });
   if (exists) throw new ConflictError(`Zone key "${input.key}" already exists`);
 
+  let resolvedFloorId = input.floorId ?? null;
+  if (resolvedFloorId) {
+    const floor = await ctx.db.floor.findUnique({ where: { id: resolvedFloorId } });
+    if (!floor) throw new NotFoundError('Floor not found');
+  } else {
+    const firstFloor = await ctx.db.floor.findFirst({
+      where: { isActive: true },
+      orderBy: [{ sortOrder: 'asc' }, { level: 'asc' }],
+      select: { id: true },
+    });
+    resolvedFloorId = firstFloor?.id ?? null;
+  }
+
   const created = await ctx.db.$transaction(async (tx) => {
     const zone = await tx.floorZone.create({
       data: {
         key: input.key,
         name: input.name,
+        floorId: resolvedFloorId,
         sortOrder: input.sortOrder,
         translations: { en: input.name },
       },
@@ -747,7 +1020,7 @@ export async function createFloorZone(
       'FLOOR_ZONE_CREATED',
       'FloorZone',
       zone.id,
-      { key: zone.key, name: zone.name },
+      { key: zone.key, name: zone.name, floorId: zone.floorId },
     );
     return zone;
   });
@@ -756,6 +1029,7 @@ export async function createFloorZone(
     id: created.id,
     key: created.key,
     name: created.name,
+    floorId: created.floorId ?? null,
     sortOrder: created.sortOrder,
   });
 }
@@ -764,24 +1038,44 @@ export async function createDiningTable(
   ctx: RequestContext,
   input: AdminTableInput,
 ): Promise<AdminTableView> {
-  const [zone, dup] = await Promise.all([
+  if (input.minSeats > input.seats) {
+    throw new ValidationError('Minimum party size cannot exceed maximum seats');
+  }
+
+  const [zone, dup, explicitFloor, firstFloor] = await Promise.all([
     ctx.db.floorZone.findUnique({ where: { id: input.zoneId } }),
     ctx.db.diningTable.findUnique({ where: { tableNumber: input.tableNumber } }),
+    input.floorId ? ctx.db.floor.findUnique({ where: { id: input.floorId } }) : Promise.resolve(null),
+    ctx.db.floor.findFirst({
+      where: { isActive: true },
+      orderBy: [{ sortOrder: 'asc' }, { level: 'asc' }],
+      select: { id: true },
+    }),
   ]);
   if (!zone) throw new NotFoundError('Floor zone not found');
+  if (input.floorId && !explicitFloor) throw new NotFoundError('Floor not found');
   if (dup) throw new ConflictError(`Table ${input.tableNumber} already exists`);
+
+  const resolvedFloorId = input.floorId ?? zone.floorId ?? firstFloor?.id ?? null;
 
   const created = await ctx.db.$transaction(async (tx) => {
     const t = await tx.diningTable.create({
       data: {
         tableNumber: input.tableNumber,
+        label: input.label?.trim() || null,
+        minSeats: input.minSeats,
         seats: input.seats,
+        floorId: resolvedFloorId,
         zoneId: input.zoneId,
+        shape: input.shape,
         posX: input.posX,
         posY: input.posY,
+        width: input.width,
+        height: input.height,
+        rotationDeg: input.rotationDeg,
         isActive: input.isActive,
       },
-      include: { zone: { select: { name: true } } },
+      include: { zone: { select: { name: true } }, floor: { select: { name: true } } },
     });
     await writeAudit(
       tx as unknown as Parameters<typeof writeAudit>[0],
@@ -789,7 +1083,7 @@ export async function createDiningTable(
       'DINING_TABLE_CREATED',
       'DiningTable',
       t.id,
-      { tableNumber: t.tableNumber, seats: t.seats },
+      { tableNumber: t.tableNumber, seats: t.seats, floorId: t.floorId },
     );
     return t;
   });
@@ -797,17 +1091,7 @@ export async function createDiningTable(
   realtimeBus.publish(ctx.tenant.id, 'floor', 'FLOOR_UPDATED', {});
   realtimeBus.publish(ctx.tenant.id, 'public-floor', 'FLOOR_UPDATED', {});
 
-  return AdminTableViewSchema.parse({
-    id: created.id,
-    tableNumber: created.tableNumber,
-    seats: created.seats,
-    zoneId: created.zoneId,
-    zoneName: created.zone.name,
-    posX: created.posX,
-    posY: created.posY,
-    status: created.status,
-    isActive: created.isActive,
-  });
+  return serializeAdminTable(created);
 }
 
 export async function updateDiningTable(
@@ -815,27 +1099,43 @@ export async function updateDiningTable(
   id: string,
   input: AdminTableInput,
 ): Promise<AdminTableView> {
-  const [existing, zone, dup] = await Promise.all([
+  if (input.minSeats > input.seats) {
+    throw new ValidationError('Minimum party size cannot exceed maximum seats');
+  }
+
+  const [existing, zone, dup, explicitFloor] = await Promise.all([
     ctx.db.diningTable.findUnique({ where: { id } }),
     ctx.db.floorZone.findUnique({ where: { id: input.zoneId } }),
     ctx.db.diningTable.findFirst({ where: { tableNumber: input.tableNumber, id: { not: id } } }),
+    input.floorId ? ctx.db.floor.findUnique({ where: { id: input.floorId } }) : Promise.resolve(null),
   ]);
   if (!existing) throw new NotFoundError('Table not found');
   if (!zone) throw new NotFoundError('Floor zone not found');
+  if (input.floorId && !explicitFloor) throw new NotFoundError('Floor not found');
   if (dup) throw new ConflictError(`Table ${input.tableNumber} already exists`);
+
+  const resolvedFloorId =
+    input.floorId !== undefined ? input.floorId : existing.floorId ?? zone.floorId ?? null;
 
   const updated = await ctx.db.$transaction(async (tx) => {
     const t = await tx.diningTable.update({
       where: { id },
       data: {
         tableNumber: input.tableNumber,
+        label: input.label !== undefined ? input.label?.trim() || null : existing.label,
+        minSeats: input.minSeats,
         seats: input.seats,
+        floorId: resolvedFloorId,
         zoneId: input.zoneId,
+        shape: input.shape,
         posX: input.posX,
         posY: input.posY,
+        width: input.width,
+        height: input.height,
+        rotationDeg: input.rotationDeg,
         isActive: input.isActive,
       },
-      include: { zone: { select: { name: true } } },
+      include: { zone: { select: { name: true } }, floor: { select: { name: true } } },
     });
     await writeAudit(
       tx as unknown as Parameters<typeof writeAudit>[0],
@@ -843,7 +1143,7 @@ export async function updateDiningTable(
       'DINING_TABLE_UPDATED',
       'DiningTable',
       t.id,
-      { tableNumber: t.tableNumber, seats: t.seats, isActive: t.isActive },
+      { tableNumber: t.tableNumber, seats: t.seats, floorId: t.floorId, isActive: t.isActive },
     );
     return t;
   });
@@ -851,17 +1151,7 @@ export async function updateDiningTable(
   realtimeBus.publish(ctx.tenant.id, 'floor', 'FLOOR_UPDATED', {});
   realtimeBus.publish(ctx.tenant.id, 'public-floor', 'FLOOR_UPDATED', {});
 
-  return AdminTableViewSchema.parse({
-    id: updated.id,
-    tableNumber: updated.tableNumber,
-    seats: updated.seats,
-    zoneId: updated.zoneId,
-    zoneName: updated.zone.name,
-    posX: updated.posX,
-    posY: updated.posY,
-    status: updated.status,
-    isActive: updated.isActive,
-  });
+  return serializeAdminTable(updated);
 }
 
 export async function deleteDiningTable(ctx: RequestContext, id: string): Promise<void> {
@@ -1489,6 +1779,7 @@ export async function getAdminSettings(ctx: RequestContext): Promise<AdminSettin
     noShowGraceMin: settings.noShowGraceMin,
     autoAcceptOnlineOrders: settings.autoAcceptOnlineOrders,
     requireTableCleaning: settings.requireTableCleaning,
+    allowGuestTablePick: settings.allowGuestTablePick ?? true,
     kdsWarnMinutes: settings.kdsWarnMinutes,
     kdsLateMinutes: settings.kdsLateMinutes,
     displayFadeMinutes: settings.displayFadeMinutes,

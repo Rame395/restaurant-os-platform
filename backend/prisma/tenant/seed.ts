@@ -170,6 +170,13 @@ const OPENING_HOURS: Array<[number, string, string]> = [
   [6, '12:00', '23:00'],
 ];
 
+const DEFAULT_GROUND_FIXTURES = [
+  { id: 'fx-window', type: 'WINDOW', label: 'Street Window', x: 40, y: 12, width: 520, height: 24, rotationDeg: 0 },
+  { id: 'fx-bar', type: 'BAR', label: 'Drinks & Sushi Bar', x: 790, y: 40, width: 130, height: 260, rotationDeg: 0 },
+  { id: 'fx-entrance', type: 'ENTRANCE', label: 'Main Entrance', x: 40, y: 516, width: 170, height: 32, rotationDeg: 0 },
+  { id: 'fx-patio', type: 'PATIO', label: 'Garden Patio', x: 540, y: 400, width: 380, height: 140, rotationDeg: 0 },
+];
+
 const ZONES = [
   { key: 'window', name: 'Window', sortOrder: 1, translations: { en: 'Window', ja: '窓際', zh: '靠窗', th: 'ริมหน้าต่าง' } },
   { key: 'main', name: 'Main floor', sortOrder: 2, translations: { en: 'Main floor', ja: 'メインフロア', zh: '大厅', th: 'โซนหลัก' } },
@@ -177,19 +184,29 @@ const ZONES = [
   { key: 'patio', name: 'Patio', sortOrder: 4, translations: { en: 'Patio', ja: 'テラス', zh: '露台', th: 'ลานด้านนอก' } },
 ];
 
-const TABLES = [
-  { tableNumber: 1, seats: 2, zone: 'window', posX: 0, posY: 0 },
-  { tableNumber: 2, seats: 2, zone: 'window', posX: 1, posY: 0 },
-  { tableNumber: 3, seats: 2, zone: 'main', posX: 0, posY: 1 },
-  { tableNumber: 4, seats: 2, zone: 'main', posX: 1, posY: 1 },
-  { tableNumber: 5, seats: 4, zone: 'main', posX: 2, posY: 1 },
-  { tableNumber: 6, seats: 4, zone: 'main', posX: 3, posY: 1 },
-  { tableNumber: 7, seats: 4, zone: 'main', posX: 0, posY: 2 },
-  { tableNumber: 8, seats: 4, zone: 'main', posX: 1, posY: 2 },
-  { tableNumber: 9, seats: 6, zone: 'booth', posX: 0, posY: 3 },
-  { tableNumber: 10, seats: 6, zone: 'booth', posX: 1, posY: 3 },
-  { tableNumber: 11, seats: 4, zone: 'patio', posX: 0, posY: 4 },
-  { tableNumber: 12, seats: 4, zone: 'patio', posX: 1, posY: 4 },
+const TABLES: Array<{
+  tableNumber: number;
+  minSeats: number;
+  seats: number;
+  zone: string;
+  shape: 'RECTANGLE' | 'SQUARE' | 'ROUND' | 'BOOTH' | 'BAR';
+  posX: number;
+  posY: number;
+  width: number;
+  height: number;
+}> = [
+  { tableNumber: 1, minSeats: 1, seats: 2, zone: 'window', shape: 'ROUND', posX: 60, posY: 60, width: 96, height: 96 },
+  { tableNumber: 2, minSeats: 1, seats: 2, zone: 'window', shape: 'ROUND', posX: 260, posY: 60, width: 96, height: 96 },
+  { tableNumber: 3, minSeats: 1, seats: 2, zone: 'main', shape: 'RECTANGLE', posX: 60, posY: 180, width: 124, height: 84 },
+  { tableNumber: 4, minSeats: 1, seats: 2, zone: 'main', shape: 'RECTANGLE', posX: 240, posY: 180, width: 124, height: 84 },
+  { tableNumber: 5, minSeats: 1, seats: 4, zone: 'main', shape: 'RECTANGLE', posX: 420, posY: 180, width: 124, height: 84 },
+  { tableNumber: 6, minSeats: 1, seats: 4, zone: 'main', shape: 'RECTANGLE', posX: 600, posY: 180, width: 124, height: 84 },
+  { tableNumber: 7, minSeats: 1, seats: 4, zone: 'main', shape: 'RECTANGLE', posX: 60, posY: 296, width: 124, height: 84 },
+  { tableNumber: 8, minSeats: 1, seats: 4, zone: 'main', shape: 'RECTANGLE', posX: 260, posY: 296, width: 124, height: 84 },
+  { tableNumber: 9, minSeats: 2, seats: 6, zone: 'booth', shape: 'BOOTH', posX: 60, posY: 420, width: 160, height: 92 },
+  { tableNumber: 10, minSeats: 2, seats: 6, zone: 'booth', shape: 'BOOTH', posX: 280, posY: 420, width: 160, height: 92 },
+  { tableNumber: 11, minSeats: 1, seats: 4, zone: 'patio', shape: 'ROUND', posX: 580, posY: 426, width: 96, height: 96 },
+  { tableNumber: 12, minSeats: 1, seats: 4, zone: 'patio', shape: 'ROUND', posX: 750, posY: 426, width: 96, height: 96 },
 ];
 
 const DEV_STAFF: Array<{
@@ -240,6 +257,7 @@ export async function seedTenantDatabase(
       noShowGraceMin: 20,
       autoAcceptOnlineOrders: true,
       requireTableCleaning: false,
+      allowGuestTablePick: true,
       kdsWarnMinutes: 15,
       kdsLateMinutes: 25,
       displayFadeMinutes: 5,
@@ -332,7 +350,22 @@ export async function seedTenantDatabase(
     return;
   }
 
-  // Zones & 12 Tables
+  // Default Ground Floor, Zones & 12 Tables
+  const groundFloor = await db.floor.upsert({
+    where: { key: 'ground' },
+    update: {},
+    create: {
+      key: 'ground',
+      name: 'Ground Floor',
+      level: 0,
+      canvasWidth: 960,
+      canvasHeight: 560,
+      fixtures: DEFAULT_GROUND_FIXTURES,
+      isActive: true,
+      sortOrder: 1,
+    },
+  });
+
   const zoneIds = new Map<string, string>();
   for (const z of ZONES) {
     const zone = await db.floorZone.upsert({
@@ -341,6 +374,7 @@ export async function seedTenantDatabase(
       create: {
         key: z.key,
         name: z.name,
+        floorId: groundFloor.id,
         sortOrder: z.sortOrder,
         translations: z.translations,
       },
@@ -356,10 +390,16 @@ export async function seedTenantDatabase(
       update: {},
       create: {
         tableNumber: tbl.tableNumber,
+        minSeats: tbl.minSeats,
         seats: tbl.seats,
+        floorId: groundFloor.id,
         zoneId,
+        shape: tbl.shape,
         posX: tbl.posX,
         posY: tbl.posY,
+        width: tbl.width,
+        height: tbl.height,
+        rotationDeg: 0,
         status: 'AVAILABLE',
         isActive: true,
       },

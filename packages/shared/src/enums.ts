@@ -54,6 +54,21 @@ export type ReservationStatus = z.infer<typeof ReservationStatusSchema>;
 export const TableStatusSchema = z.enum(['AVAILABLE', 'RESERVED', 'OCCUPIED', 'NEEDS_CLEANING']);
 export type TableStatus = z.infer<typeof TableStatusSchema>;
 
+export const TableShapeSchema = z.enum(['RECTANGLE', 'SQUARE', 'ROUND', 'BOOTH', 'BAR']);
+export type TableShape = z.infer<typeof TableShapeSchema>;
+
+export const FloorFixtureTypeSchema = z.enum([
+  'WINDOW',
+  'BAR',
+  'ENTRANCE',
+  'KITCHEN',
+  'STAIRS',
+  'STAGE',
+  'WALL',
+  'PATIO',
+]);
+export type FloorFixtureType = z.infer<typeof FloorFixtureTypeSchema>;
+
 export const OfferTypeSchema = z.enum(['FOOD', 'EVENT', 'PROMO']);
 export type OfferType = z.infer<typeof OfferTypeSchema>;
 

@@ -1,6 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
+  AdminFloorInputSchema,
+  AdminFloorLayoutSaveSchema,
+  AdminFloorUpdateSchema,
   AdminMenuCategoryInputSchema,
   AdminMenuItemInputSchema,
   AdminModifierGroupInputSchema,
@@ -19,6 +22,7 @@ import {
 import { requireRole } from '../middleware/auth.js';
 import {
   createDiningTable,
+  createFloor,
   createFloorZone,
   createMenuCategory,
   createMenuItem,
@@ -29,6 +33,7 @@ import {
   createStaffMember,
   deleteCustomerDataByEmail,
   deleteDiningTable,
+  deleteFloor,
   deleteMenuCategory,
   deleteMenuItem,
   deleteModifierGroup,
@@ -45,9 +50,11 @@ import {
   listAdminStaff,
   listAdminTables,
   revokeStaffSessions,
+  saveFloorLayout,
   toggleMenuItemAvailability,
   updateAdminSettings,
   updateDiningTable,
+  updateFloor,
   updateMenuItem,
   updateOffer,
   updateOpeningHours,
@@ -138,9 +145,29 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
     },
   );
 
-  /* Tables & Zones */
+  /* Floors, Tables & Zones */
   app.get('/api/v1/admin/tables', { preHandler: [adminGuard] }, async (request) => {
     return listAdminTables(request.ctx);
+  });
+  app.post('/api/v1/admin/floors', { preHandler: [adminGuard] }, async (request, reply) => {
+    const body = AdminFloorInputSchema.parse(request.body);
+    const created = await createFloor(request.ctx, body);
+    return reply.status(201).send(created);
+  });
+  app.put('/api/v1/admin/floors/:id', { preHandler: [adminGuard] }, async (request) => {
+    const { id } = IdParamSchema.parse(request.params);
+    const body = AdminFloorUpdateSchema.parse(request.body);
+    return updateFloor(request.ctx, id, body);
+  });
+  app.delete('/api/v1/admin/floors/:id', { preHandler: [adminGuard] }, async (request) => {
+    const { id } = IdParamSchema.parse(request.params);
+    await deleteFloor(request.ctx, id);
+    return { ok: true };
+  });
+  app.put('/api/v1/admin/floors/:id/layout', { preHandler: [adminGuard] }, async (request) => {
+    const { id } = IdParamSchema.parse(request.params);
+    const body = AdminFloorLayoutSaveSchema.parse(request.body);
+    return saveFloorLayout(request.ctx, id, body);
   });
   app.post('/api/v1/admin/zones', { preHandler: [adminGuard] }, async (request, reply) => {
     const body = AdminZoneInputSchema.parse(request.body);

@@ -1,13 +1,51 @@
 import { z } from 'zod';
-import { ReservationStatusSchema, TableStatusSchema } from '../enums.js';
+import {
+  FloorFixtureTypeSchema,
+  ReservationStatusSchema,
+  TableShapeSchema,
+  TableStatusSchema,
+} from '../enums.js';
 import { TranslationsMapSchema } from './menu.js';
+
+export const FloorFixtureSchema = z.object({
+  id: z.string().min(1),
+  type: FloorFixtureTypeSchema,
+  label: z.string().trim().min(1).max(60),
+  x: z.number().int().min(0).max(2000),
+  y: z.number().int().min(0).max(1400),
+  width: z.number().int().min(16).max(1600),
+  height: z.number().int().min(16).max(1200),
+  rotationDeg: z.number().int().min(-360).max(360).default(0),
+});
+export type FloorFixture = z.infer<typeof FloorFixtureSchema>;
+
+export const PublicFloorSchema = z.object({
+  id: z.string(),
+  key: z.string(),
+  name: z.string(),
+  level: z.number().int(),
+  canvasWidth: z.number().int(),
+  canvasHeight: z.number().int(),
+  fixtures: z.array(FloorFixtureSchema).default([]),
+  sortOrder: z.number().int(),
+});
+export type PublicFloor = z.infer<typeof PublicFloorSchema>;
 
 export const FloorTableSlotSchema = z.object({
   id: z.string(),
   tableNumber: z.number().int(),
+  label: z.string().nullable().default(null),
+  minSeats: z.number().int().min(1).default(1),
   seats: z.number().int(),
+  floorId: z.string().nullable().default(null),
+  zoneId: z.string().default(''),
+  zoneName: z.string().default(''),
+  shape: TableShapeSchema.default('RECTANGLE'),
   posX: z.number().int(),
   posY: z.number().int(),
+  width: z.number().int().default(124),
+  height: z.number().int().default(84),
+  rotationDeg: z.number().int().default(0),
   status: TableStatusSchema,
   reservedTime: z.string().nullable(),
 });
@@ -17,6 +55,7 @@ export const FloorZoneWithTablesSchema = z.object({
   id: z.string(),
   key: z.string(),
   name: z.string(),
+  floorId: z.string().nullable().default(null),
   sortOrder: z.number().int(),
   translations: TranslationsMapSchema,
   tables: z.array(FloorTableSlotSchema),
@@ -40,13 +79,17 @@ export const FloorAvailabilityResponseSchema = z.object({
   closedReason: z.string().nullable(),
   bookingMinutes: z.number().int(),
   maxPartySize: z.number().int(),
+  allowGuestTablePick: z.boolean().default(true),
+  floors: z.array(PublicFloorSchema).default([]),
   zones: z.array(FloorZoneWithTablesSchema),
   upcomingBookings: z.array(PublicBookedItemSchema),
 });
 export type FloorAvailabilityResponse = z.infer<typeof FloorAvailabilityResponseSchema>;
 
 export const CreateReservationRequestSchema = z.object({
-  tableNumber: z.number().int().positive(),
+  tableNumber: z.number().int().positive().optional(),
+  preferredFloorId: z.string().min(1).optional(),
+  preferredZoneId: z.string().min(1).optional(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD'),
   time: z.string().regex(/^\d{2}:\d{2}$/, 'Time must be HH:mm'),
   partySize: z.number().int().min(1).max(20),
@@ -118,11 +161,19 @@ export type StaffReservation = z.infer<typeof StaffReservationSchema>;
 export const StaffFloorTableSchema = z.object({
   id: z.string(),
   tableNumber: z.number().int(),
+  label: z.string().nullable().default(null),
+  minSeats: z.number().int().min(1).default(1),
   seats: z.number().int(),
+  floorId: z.string().nullable().default(null),
+  floorName: z.string().default(''),
   zoneKey: z.string(),
   zoneName: z.string(),
+  shape: TableShapeSchema.default('RECTANGLE'),
   posX: z.number().int(),
   posY: z.number().int(),
+  width: z.number().int().default(124),
+  height: z.number().int().default(84),
+  rotationDeg: z.number().int().default(0),
   status: TableStatusSchema,
   mergedGroupId: z.string().nullable(),
   activeSessionId: z.string().nullable(),
@@ -133,11 +184,13 @@ export type StaffFloorTable = z.infer<typeof StaffFloorTableSchema>;
 
 export const StaffFloorResponseSchema = z.object({
   date: z.string(),
+  floors: z.array(PublicFloorSchema).default([]),
   zones: z.array(
     z.object({
       id: z.string(),
       key: z.string(),
       name: z.string(),
+      floorId: z.string().nullable().default(null),
       sortOrder: z.number().int(),
     }),
   ),

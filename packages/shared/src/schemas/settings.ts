@@ -45,6 +45,7 @@ export const PublicSettingsResponseSchema = z.object({
   email: z.string(),
   vatNumber: z.string().nullable().optional(),
   requireTableCleaning: z.boolean().optional(),
+  allowGuestTablePick: z.boolean().optional(),
   currency: z.string(),
   currencySymbol: z.string(),
   vatRateBp: z.number().int(),

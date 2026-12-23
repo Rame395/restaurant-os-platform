@@ -15,6 +15,7 @@ import { apiFetch, ApiClientError } from '@/lib/api-client';
 import { connectPublicFloorStream } from '@/lib/realtime';
 import { useBasket } from './BasketProvider';
 import { BrandLogo } from './BrandLogo';
+import { FloorMapCanvas, type FloorMapTableNode } from './FloorMapCanvas';
 import { Icon } from './Icon';
 
 interface ReservationsClientProps {
@@ -126,6 +127,13 @@ export function ReservationsClient({
   const [partySize, setPartySize] = useState(
     Math.min(initialAvailability.maxPartySize, Math.max(1, initialParty)),
   );
+  const [activeFloorId, setActiveFloorId] = useState<string>(
+    initialAvailability.floors[0]?.id ?? '',
+  );
+  const [preferredZoneId, setPreferredZoneId] = useState<string>('');
+  const [viewMode, setViewMode] = useState<'map' | 'list'>(
+    initialAvailability.floors.length > 0 ? 'map' : 'list',
+  );
   const [selectedTableNumber, setSelectedTableNumber] = useState<number | null>(null);
   const [guestName, setGuestName] = useState('');
   const [guestPhone, setGuestPhone] = useState('');
@@ -197,6 +205,42 @@ export function ReservationsClient({
     );
   }, [availability, selectedTableNumber]);
 
+  const activeFloor = useMemo(() => {
+    if (availability.floors.length === 0) return null;
+    return availability.floors.find((f) => f.id === activeFloorId) ?? availability.floors[0]!;
+  }, [availability.floors, activeFloorId]);
+
+  const floorZones = useMemo(() => {
+    if (!activeFloor) return availability.zones;
+    const matched = availability.zones.filter(
+      (z) => !z.floorId || z.floorId === activeFloor.id || z.tables.some((t) => t.floorId === activeFloor.id),
+    );
+    return matched.length > 0 ? matched : availability.zones;
+  }, [availability.zones, activeFloor]);
+
+  const activeFloorMapTables: FloorMapTableNode[] = useMemo(() => {
+    const allTables = availability.zones.flatMap((z) => z.tables);
+    const filtered = activeFloor
+      ? allTables.filter((tb) => (tb.floorId ?? availability.floors[0]?.id) === activeFloor.id)
+      : allTables;
+    return filtered.map((tb) => ({
+      id: tb.id,
+      tableNumber: tb.tableNumber,
+      label: tb.label ?? null,
+      minSeats: tb.minSeats ?? 1,
+      seats: tb.seats,
+      zoneName: tb.zoneName,
+      shape: tb.shape ?? 'RECTANGLE',
+      posX: tb.posX,
+      posY: tb.posY,
+      width: tb.width ?? 124,
+      height: tb.height ?? 84,
+      rotationDeg: tb.rotationDeg ?? 0,
+      status: tb.status,
+      reservedTime: tb.reservedTime,
+    }));
+  }, [availability.zones, availability.floors, activeFloor]);
+
   const formattedDate = useMemo(() => {
     return new Date(`${date}T12:00:00Z`).toLocaleDateString(intlLocale, {
       weekday: 'short',
@@ -210,9 +254,21 @@ export function ReservationsClient({
     e.preventDefault();
     setError(null);
 
-    if (!selectedTable) {
-      setError(t('err_table'));
-      return;
+    if (availability.allowGuestTablePick) {
+      if (!selectedTable) {
+        setError(t('err_table'));
+        return;
+      }
+      if (selectedTable.seats < partySize) {
+        setError(t('err_small'));
+        return;
+      }
+      if (partySize < (selectedTable.minSeats ?? 1)) {
+        setError(
+          `Table ${selectedTable.tableNumber} requires at least ${selectedTable.minSeats} guests.`,
+        );
+        return;
+      }
     }
     if (
       !guestName.trim() ||
@@ -222,17 +278,18 @@ export function ReservationsClient({
       setError(t('err_required'));
       return;
     }
-    if (selectedTable.seats < partySize) {
-      setError(t('err_small'));
-      return;
-    }
 
     setSubmitting(true);
     try {
       const created = await apiFetch('/api/v1/reservations', {
         method: 'POST',
         body: {
-          tableNumber: selectedTable.tableNumber,
+          ...(availability.allowGuestTablePick && selectedTable
+            ? { tableNumber: selectedTable.tableNumber }
+            : {
+                preferredFloorId: activeFloor?.id,
+                preferredZoneId: preferredZoneId || undefined,
+              }),
           date,
           time,
           partySize,
@@ -246,7 +303,7 @@ export function ReservationsClient({
       });
 
       const matchedZone = availability.zones.find((z) =>
-        z.tables.some((tb) => tb.tableNumber === selectedTable.tableNumber),
+        z.tables.some((tb) => tb.tableNumber === created.tableNumber),
       );
       setPassMeta({
         email: guestEmail.trim(),
@@ -303,7 +360,47 @@ export function ReservationsClient({
       <div className="res-grid">
         <div className="grid gap-6">
           <div className="panel">
-            <h2 className="h3">{t('floor')}</h2>
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+              <h2 className="h3" style={{ marginBottom: 0 }}>
+                {t('floor')}
+              </h2>
+              {availability.floors.length > 0 && (
+                <div className="seg sm" style={{ width: 'auto' }}>
+                  <button
+                    type="button"
+                    className={viewMode === 'map' ? 'active' : ''}
+                    onClick={() => setViewMode('map')}
+                  >
+                    Floor Map
+                  </button>
+                  <button
+                    type="button"
+                    className={viewMode === 'list' ? 'active' : ''}
+                    onClick={() => setViewMode('list')}
+                  >
+                    Zone List
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {availability.floors.length > 1 && (
+              <div className="floor-tabs" role="tablist" aria-label="Select floor">
+                {availability.floors.map((fl) => (
+                  <button
+                    key={fl.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeFloor?.id === fl.id}
+                    className={`floor-tab ${activeFloor?.id === fl.id ? 'active' : ''}`}
+                    onClick={() => setActiveFloorId(fl.id)}
+                  >
+                    <span>{fl.name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
             <div className="legend">
               <span>
                 <i className="dot" />
@@ -325,24 +422,79 @@ export function ReservationsClient({
 
             {availability.isClosed ? (
               <p className="err">{availability.closedReason || t('closed')}</p>
+            ) : !availability.allowGuestTablePick ? (
+              <div className="p-4 border border-line rounded-[4px] bg-canvas text-[14px] text-stone grid gap-2">
+                <b className="text-ink">Automatic best-table assignment is active.</b>
+                <p>
+                  Choose your preferred floor and area on the right, and our host team will assign the best matching table for your party.
+                </p>
+              </div>
+            ) : viewMode === 'map' && activeFloor ? (
+              <FloorMapCanvas
+                floor={activeFloor}
+                tables={activeFloorMapTables}
+                mode="public"
+                partySize={partySize}
+                selectedTableNumber={selectedTableNumber}
+                seatsLabel={t('seats')}
+                formatPublicStatus={(tb, isSel, unfitReason) => {
+                  if (unfitReason) return unfitReason;
+                  return statusLabel(
+                    {
+                      id: tb.id,
+                      tableNumber: tb.tableNumber,
+                      label: tb.label,
+                      minSeats: tb.minSeats,
+                      seats: tb.seats,
+                      floorId: activeFloor.id,
+                      zoneId: '',
+                      zoneName: tb.zoneName ?? '',
+                      shape: tb.shape,
+                      posX: tb.posX,
+                      posY: tb.posY,
+                      width: tb.width,
+                      height: tb.height,
+                      rotationDeg: tb.rotationDeg,
+                      status: tb.status,
+                      reservedTime: tb.reservedTime ?? null,
+                    },
+                    isSel,
+                  );
+                }}
+                onSelectTable={(tb) => {
+                  if (tb.status !== 'AVAILABLE') return;
+                  if (partySize > tb.seats || partySize < tb.minSeats) return;
+                  setSelectedTableNumber((prev) =>
+                    prev === tb.tableNumber ? null : tb.tableNumber,
+                  );
+                  setError(null);
+                }}
+              />
             ) : (
               <div>
-                {availability.zones.map((zone) => {
+                {floorZones.map((zone) => {
                   const zoneLabel = zone.translations[locale] || zone.name;
+                  const zoneTables = activeFloor
+                    ? zone.tables.filter(
+                        (tb) => (tb.floorId ?? availability.floors[0]?.id) === activeFloor.id,
+                      )
+                    : zone.tables;
+                  if (zoneTables.length === 0) return null;
                   return (
                     <div key={zone.id}>
                       <div className="zone">{zoneLabel}</div>
                       <div className="tables">
-                        {zone.tables.map((tb) => {
+                        {zoneTables.map((tb) => {
                           const isSel = selectedTableNumber === tb.tableNumber;
                           const stCls = statusCss(tb.status);
-                          const disabled = tb.status !== 'AVAILABLE';
+                          const unfit = partySize > tb.seats || partySize < (tb.minSeats ?? 1);
+                          const disabled = tb.status !== 'AVAILABLE' || unfit;
                           return (
                             <button
                               key={tb.id}
                               type="button"
                               data-testid={`res-table-${tb.tableNumber}`}
-                              className={`tbl ${stCls} ${isSel ? 'sel' : ''}`}
+                              className={`tbl ${stCls} ${isSel ? 'sel' : ''} ${unfit ? 'unfit' : ''}`}
                               aria-disabled={disabled}
                               onClick={() => {
                                 if (disabled) return;
@@ -352,16 +504,22 @@ export function ReservationsClient({
                                 setError(null);
                               }}
                             >
+                              {tb.label && <span className="floor-tbl-lbl">{tb.label}</span>}
                               <b>{tb.tableNumber}</b>
                               <small>
-                                {tb.seats} {t('seats')}
+                                {(tb.minSeats ?? 1) > 1 ? `${tb.minSeats}–${tb.seats}` : tb.seats}{' '}
+                                {t('seats')}
                               </small>
                               <em>
                                 <i
                                   className={`dot ${isSel ? 'selected' : stCls}`}
                                   style={isSel ? { background: '#fff' } : undefined}
                                 />
-                                {statusLabel(tb, isSel)}
+                                {unfit
+                                  ? partySize > tb.seats
+                                    ? `Max ${tb.seats}`
+                                    : `Min ${tb.minSeats}`
+                                  : statusLabel(tb, isSel)}
                               </em>
                             </button>
                           );
@@ -456,14 +614,48 @@ export function ReservationsClient({
             </select>
           </label>
 
-          <div className="selrow">
-            <span>{t('selected_table')}</span>
-            <b>
-              {selectedTable
-                ? `${t('table')} ${selectedTable.tableNumber} · ${selectedTable.seats} ${t('seats')}`
-                : '—'}
-            </b>
-          </div>
+          {availability.allowGuestTablePick ? (
+            <div className="selrow">
+              <span>{t('selected_table')}</span>
+              <b>
+                {selectedTable
+                  ? `${t('table')} ${selectedTable.tableNumber} · ${selectedTable.seats} ${t('seats')}`
+                  : '—'}
+              </b>
+            </div>
+          ) : (
+            <div className="grid2">
+              {availability.floors.length > 0 && (
+                <label className="field">
+                  <span>Floor preference</span>
+                  <select
+                    value={activeFloor?.id ?? ''}
+                    onChange={(e) => setActiveFloorId(e.target.value)}
+                  >
+                    {availability.floors.map((fl) => (
+                      <option key={fl.id} value={fl.id}>
+                        {fl.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <label className="field">
+                <span>Area preference</span>
+                <select
+                  value={preferredZoneId}
+                  onChange={(e) => setPreferredZoneId(e.target.value)}
+                >
+                  <option value="">Any available area</option>
+                  {floorZones.map((z) => (
+                    <option key={z.id} value={z.id}>
+                      {z.translations[locale] || z.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          )}
 
           <label className="field">
             <span>{t('name')}</span>

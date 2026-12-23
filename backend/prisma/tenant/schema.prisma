@@ -126,6 +126,14 @@ enum CashShiftStatus {
   CLOSED
 }
 
+enum TableShape {
+  RECTANGLE
+  SQUARE
+  ROUND
+  BOOTH
+  BAR
+}
+
 model Settings {
   id                     String   @id @default("default")
   name                   String
@@ -146,6 +154,7 @@ model Settings {
   noShowGraceMin         Int      @default(20)
   autoAcceptOnlineOrders Boolean  @default(true)
   requireTableCleaning   Boolean  @default(false)
+  allowGuestTablePick    Boolean  @default(true)
   kdsWarnMinutes         Int      @default(15)
   kdsLateMinutes         Int      @default(25)
   displayFadeMinutes     Int      @default(5)
@@ -277,36 +286,67 @@ model MenuItemModifierGroup {
   @@id([menuItemId, modifierGroupId])
 }
 
+model Floor {
+  id           String        @id @default(cuid())
+  key          String        @unique
+  name         String
+  level        Int           @default(0)
+  canvasWidth  Int           @default(960)
+  canvasHeight Int           @default(560)
+  fixtures     Json          @default("[]")
+  isActive     Boolean       @default(true)
+  sortOrder    Int           @default(0)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  zones        FloorZone[]
+  tables       DiningTable[]
+
+  @@index([sortOrder])
+  @@index([level])
+}
+
 model FloorZone {
   id           String        @id @default(cuid())
   key          String        @unique
   name         String
+  floorId      String?
   sortOrder    Int           @default(0)
   translations Json          @default("{}")
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
+  floor        Floor?        @relation(fields: [floorId], references: [id], onDelete: SetNull)
   tables       DiningTable[]
 
   @@index([sortOrder])
+  @@index([floorId])
 }
 
 model DiningTable {
   id            String         @id @default(cuid())
   tableNumber   Int            @unique
+  label         String?
+  minSeats      Int            @default(1)
   seats         Int
+  floorId       String?
   zoneId        String
+  shape         TableShape     @default(RECTANGLE)
   posX          Int            @default(0)
   posY          Int            @default(0)
+  width         Int            @default(112)
+  height        Int            @default(84)
+  rotationDeg   Int            @default(0)
   status        TableStatus    @default(AVAILABLE)
   isActive      Boolean        @default(true)
   mergedGroupId String?
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
+  floor         Floor?         @relation(fields: [floorId], references: [id], onDelete: SetNull)
   zone          FloorZone      @relation(fields: [zoneId], references: [id], onDelete: Restrict)
   reservations  Reservation[]
   sessions      TableSession[]
   orders        Order[]
 
+  @@index([floorId])
   @@index([zoneId])
   @@index([status])
 }

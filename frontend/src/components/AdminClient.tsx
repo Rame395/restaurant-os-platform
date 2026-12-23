@@ -46,6 +46,7 @@ import {
   type ReportPeriod,
   type StaffRole,
 } from '@shabankyo/shared';
+import { AdminFloorDesigner } from '@/components/AdminFloorDesigner';
 import { ArtworkFrame } from '@/components/ArtworkFrame';
 import { StaffBar } from '@/components/StaffBar';
 import { apiFetch, ApiClientError } from '@/lib/api-client';
@@ -171,6 +172,7 @@ export function AdminClient() {
 
   const [zoneForm, setZoneForm] = useState({ key: '', name: '', sortOrder: '10' });
   const [tableForm, setTableForm] = useState({ tableNumber: '', seats: '4', zoneId: '' });
+  void zoneForm; void setZoneForm; void tableForm; void setTableForm;
   const [specialForm, setSpecialForm] = useState({
     date: '',
     label: '',
@@ -586,7 +588,7 @@ export function AdminClient() {
           {(
             [
               ['menu', 'Menu & 86'],
-              ['tables', 'Tables & Zones'],
+              ['tables', 'Floors & Tables'],
               ['hours', 'Hours'],
               ['promos', 'Promos & Offers'],
               ['staff', 'Staff'],
@@ -1370,208 +1372,14 @@ export function AdminClient() {
           </div>
         )}
 
-        {/* 2. Tables & Zones */}
+        {/* 2. Floors, Tables & Zones */}
         {tab === 'tables' && tablesData && (
-          <div className="admin-split">
-            <div className="grid gap-5">
-              <form
-                className="panel form"
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  try {
-                    await apiFetch('/api/v1/admin/zones', {
-                      method: 'POST',
-                      body: {
-                        key: zoneForm.key,
-                        name: zoneForm.name,
-                        sortOrder: Number(zoneForm.sortOrder) || 10,
-                      },
-                    });
-                    flash(`Created zone "${zoneForm.name}"`);
-                    setZoneForm({ key: '', name: '', sortOrder: '10' });
-                    await loadTab('tables');
-                  } catch (err) {
-                    fail(err);
-                  }
-                }}
-              >
-                <h2 className="h3">Add zone</h2>
-                <label className="field">
-                  <span>Key (lowercase)</span>
-                  <input
-                    required
-                    value={zoneForm.key}
-                    onChange={(e) => setZoneForm((f) => ({ ...f, key: e.target.value }))}
-                  />
-                </label>
-                <label className="field">
-                  <span>Name</span>
-                  <input
-                    required
-                    value={zoneForm.name}
-                    onChange={(e) => setZoneForm((f) => ({ ...f, name: e.target.value }))}
-                  />
-                </label>
-                <button type="submit" className="btn">
-                  Add zone
-                </button>
-              </form>
-
-              <form
-                className="panel form"
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  try {
-                    await apiFetch('/api/v1/admin/tables', {
-                      method: 'POST',
-                      body: {
-                        tableNumber: Number(tableForm.tableNumber),
-                        seats: Number(tableForm.seats),
-                        zoneId: tableForm.zoneId,
-                        isActive: true,
-                      },
-                    });
-                    flash(`Added Table ${tableForm.tableNumber}`);
-                    setTableForm((f) => ({ ...f, tableNumber: '' }));
-                    await loadTab('tables');
-                  } catch (err) {
-                    fail(err);
-                  }
-                }}
-              >
-                <h2 className="h3">Add table</h2>
-                <div className="grid2">
-                  <label className="field">
-                    <span>Number</span>
-                    <input
-                      type="number"
-                      min="1"
-                      required
-                      value={tableForm.tableNumber}
-                      onChange={(e) => setTableForm((f) => ({ ...f, tableNumber: e.target.value }))}
-                    />
-                  </label>
-                  <label className="field">
-                    <span>Seats</span>
-                    <input
-                      type="number"
-                      min="1"
-                      required
-                      value={tableForm.seats}
-                      onChange={(e) => setTableForm((f) => ({ ...f, seats: e.target.value }))}
-                    />
-                  </label>
-                </div>
-                <label className="field">
-                  <span>Zone</span>
-                  <select
-                    value={tableForm.zoneId}
-                    onChange={(e) => setTableForm((f) => ({ ...f, zoneId: e.target.value }))}
-                  >
-                    {tablesData.zones.map((z) => (
-                      <option key={z.id} value={z.id}>
-                        {z.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <button type="submit" className="btn">
-                  Add table
-                </button>
-              </form>
-            </div>
-
-            <div className="panel">
-              <h2 className="h3">Tables ({tablesData.tables.length})</h2>
-              <table className="hist">
-                <thead>
-                  <tr>
-                    <th>Table</th>
-                    <th>Zone</th>
-                    <th>Seats</th>
-                    <th>Status</th>
-                    <th>Active</th>
-                    <th />
-                  </tr>
-                </thead>
-                <tbody>
-                  {tablesData.tables.map((t) => (
-                    <tr key={t.id}>
-                      <td>
-                        <b>Table {t.tableNumber}</b>
-                      </td>
-                      <td>{t.zoneName}</td>
-                      <td>{t.seats}</td>
-                      <td>{t.status}</td>
-                      <td>
-                        <button
-                          type="button"
-                          className={`pill ${t.isActive ? 'paid' : 'unpaid'}`}
-                          style={{ cursor: 'pointer', background: 'var(--white)' }}
-                          onClick={async () => {
-                            try {
-                              await apiFetch(`/api/v1/admin/tables/${t.id}`, {
-                                method: 'PUT',
-                                body: {
-                                  tableNumber: t.tableNumber,
-                                  seats: t.seats,
-                                  zoneId: t.zoneId,
-                                  posX: t.posX,
-                                  posY: t.posY,
-                                  isActive: !t.isActive,
-                                },
-                              });
-                              flash(`Updated Table ${t.tableNumber}`);
-                              await loadTab('tables');
-                            } catch (err) {
-                              fail(err);
-                            }
-                          }}
-                        >
-                          {t.isActive ? 'ACTIVE' : 'DISABLED'}
-                        </button>
-                      </td>
-                      <td className="r" style={{ whiteSpace: 'nowrap' }}>
-                        <button
-                          type="button"
-                          className="mini"
-                          onClick={async () => {
-                            try {
-                              const qr = await apiFetch(`/api/v1/admin/tables/${t.id}/qr-link`, {
-                                schema: TableQrLinkResponseSchema,
-                              });
-                              const url = `${window.location.origin}${qr.path}`;
-                              await navigator.clipboard.writeText(url);
-                              flash(`Copied signed QR URL for Table ${qr.tableNumber}`);
-                            } catch (err) {
-                              fail(err);
-                            }
-                          }}
-                        >
-                          Copy QR Link
-                        </button>{' '}
-                        <button
-                          type="button"
-                          className="mini"
-                          onClick={async () => {
-                            try {
-                              await apiFetch(`/api/v1/admin/tables/${t.id}`, { method: 'DELETE' });
-                              flash(`Deleted Table ${t.tableNumber}`);
-                              await loadTab('tables');
-                            } catch (err) {
-                              fail(err);
-                            }
-                          }}
-                        >
-                          Delete
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <AdminFloorDesigner
+            tablesData={tablesData}
+            onReload={() => loadTab('tables')}
+            onFlash={flash}
+            onFail={fail}
+          />
         )}
 
         {/* 3. Hours */}
@@ -2230,6 +2038,7 @@ export function AdminClient() {
                   [
                     ['requireTableCleaning', 'Require table cleaning after payment'],
                     ['autoAcceptOnlineOrders', 'Auto-accept online orders'],
+                    ['allowGuestTablePick', 'Allow guests to pick exact table when booking online'],
                   ] as const
                 ).map(([k, lbl]) => (
                   <label key={k} className="flex items-center gap-2">
@@ -2291,6 +2100,7 @@ export function AdminClient() {
                         retentionDays: settingsData.retentionDays,
                         requireTableCleaning: settingsData.requireTableCleaning,
                         autoAcceptOnlineOrders: settingsData.autoAcceptOnlineOrders,
+                        allowGuestTablePick: settingsData.allowGuestTablePick,
                         featureFlags: settingsData.featureFlags,
                       },
                       schema: AdminSettingsResponseSchema,

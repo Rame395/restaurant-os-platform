@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { RequestContext } from '../tenant/context.js';
 import {
+  createDiningTable,
+  createFloor,
   createMenuItem,
   createPromo,
+  saveFloorLayout,
   toggleMenuItemAvailability,
   updateAdminSettings,
   updateStaffMember,
@@ -279,5 +282,112 @@ describe('admin.service', () => {
     expect(created.translations).toEqual({ ja: '車海老炒め' });
     expect(created.modifierGroupIds).toEqual(['grp-protein', 'grp-toppings']);
     expect(created.hasProtein).toBe(true);
+  });
+
+  it('validates minSeats <= seats on dining table creation', async () => {
+    const ctx = makeCtx({
+      floorZone: { findUnique: vi.fn().mockResolvedValue({ id: 'z1', floorId: 'f1' }) },
+      diningTable: { findUnique: vi.fn().mockResolvedValue(null) },
+      floor: {
+        findUnique: vi.fn().mockResolvedValue({ id: 'f1' }),
+        findFirst: vi.fn().mockResolvedValue({ id: 'f1' }),
+      },
+    });
+
+    await expect(
+      createDiningTable(ctx, {
+        tableNumber: 30,
+        minSeats: 6,
+        seats: 4,
+        zoneId: 'z1',
+        shape: 'RECTANGLE',
+        posX: 40,
+        posY: 40,
+        width: 120,
+        height: 84,
+        rotationDeg: 0,
+        isActive: true,
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+  });
+
+  it('creates a floor and saves batch floor layout atomically with AuditLog', async () => {
+    const floorCreate = vi.fn().mockResolvedValue({
+      id: 'floor-rooftop',
+      key: 'rooftop',
+      name: 'Rooftop Terrace',
+      level: 2,
+      canvasWidth: 960,
+      canvasHeight: 560,
+      fixtures: [],
+      isActive: true,
+      sortOrder: 2,
+    });
+    const floorUpdate = vi.fn().mockResolvedValue({
+      id: 'floor-rooftop',
+      key: 'rooftop',
+      name: 'Rooftop Terrace',
+      level: 2,
+      canvasWidth: 960,
+      canvasHeight: 560,
+      fixtures: [
+        { id: 'fx-1', type: 'PATIO', label: 'Skyline Edge', x: 20, y: 20, width: 400, height: 40, rotationDeg: 0 },
+      ],
+      isActive: true,
+      sortOrder: 2,
+      _count: { tables: 1 },
+    });
+    const tableUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const auditCreate = vi.fn().mockResolvedValue({});
+
+    const txMock = {
+      floor: { create: floorCreate, update: floorUpdate },
+      diningTable: { updateMany: tableUpdateMany },
+      auditLog: { create: auditCreate },
+    };
+
+    const ctx = makeCtx({
+      floor: {
+        findUnique: vi.fn().mockImplementation(async ({ where }) =>
+          where.id === 'floor-rooftop' ? { id: 'floor-rooftop', name: 'Rooftop Terrace' } : null,
+        ),
+      },
+      $transaction: vi.fn(async (cb: (tx: typeof txMock) => Promise<unknown>) => cb(txMock)),
+    });
+
+    const created = await createFloor(ctx, {
+      key: 'rooftop',
+      name: 'Rooftop Terrace',
+      level: 2,
+      canvasWidth: 960,
+      canvasHeight: 560,
+      fixtures: [],
+      isActive: true,
+      sortOrder: 2,
+    });
+    expect(created.name).toBe('Rooftop Terrace');
+
+    const saved = await saveFloorLayout(ctx, 'floor-rooftop', {
+      canvasWidth: 960,
+      canvasHeight: 560,
+      fixtures: [
+        { id: 'fx-1', type: 'PATIO', label: 'Skyline Edge', x: 20, y: 20, width: 400, height: 40, rotationDeg: 0 },
+      ],
+      tables: [
+        { id: 'tbl-20', posX: 940, posY: 600, width: 100, height: 80, rotationDeg: 45, shape: 'ROUND' },
+      ],
+    });
+    expect(saved.fixtures).toHaveLength(1);
+    expect(tableUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          posX: 860, // clamped to canvasWidth - width (960 - 100)
+          posY: 480, // clamped to canvasHeight - height (560 - 80)
+          rotationDeg: 45,
+          shape: 'ROUND',
+        }),
+      }),
+    );
+    expect(auditCreate).toHaveBeenCalledTimes(2);
   });
 });

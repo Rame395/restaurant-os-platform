@@ -1,7 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import {
   FloorAvailabilityResponseSchema,
+  FloorFixtureSchema,
   ManageReservationResponseSchema,
+  PublicFloorSchema,
   ReservationPassResponseSchema,
   StaffFloorResponseSchema,
   type CreateReservationRequest,
@@ -131,6 +133,37 @@ function validateBookingTiming(
   return { slotStartAt, slotEndAt };
 }
 
+function serializePublicFloors(
+  floors: Array<{
+    id: string;
+    key: string;
+    name: string;
+    level: number;
+    canvasWidth: number;
+    canvasHeight: number;
+    fixtures: unknown;
+    sortOrder: number;
+  }>,
+) {
+  return floors.map((f) => {
+    const rawFx = Array.isArray(f.fixtures) ? f.fixtures : [];
+    const fixtures = rawFx
+      .map((item) => FloorFixtureSchema.safeParse(item))
+      .filter((r) => r.success)
+      .map((r) => r.data);
+    return PublicFloorSchema.parse({
+      id: f.id,
+      key: f.key,
+      name: f.name,
+      level: f.level,
+      canvasWidth: f.canvasWidth,
+      canvasHeight: f.canvasHeight,
+      fixtures,
+      sortOrder: f.sortOrder,
+    });
+  });
+}
+
 export async function getPublicAvailability(
   ctx: RequestContext,
   query: { date?: string; time?: string },
@@ -155,7 +188,13 @@ export async function getPublicAvailability(
   const slotStartAt = zonedDateTimeToUtc(dateYmd, requestedTime, settings.timezone);
   const slotEndAt = new Date(slotStartAt.getTime() + settings.bookingMinutes * 60_000);
 
-  const [zones, tables, openSessions, reservationsOnDate] = await Promise.all([
+  const [floors, zones, tables, openSessions, reservationsOnDate] = await Promise.all([
+    ctx.db.floor?.findMany
+      ? ctx.db.floor.findMany({
+          where: { isActive: true },
+          orderBy: [{ sortOrder: 'asc' }, { level: 'asc' }],
+        })
+      : Promise.resolve([]),
     ctx.db.floorZone.findMany({ orderBy: { sortOrder: 'asc' } }),
     ctx.db.diningTable.findMany({
       where: { isActive: true },
@@ -198,9 +237,18 @@ export async function getPublicAvailability(
         return {
           id: t.id,
           tableNumber: t.tableNumber,
+          label: t.label ?? null,
+          minSeats: t.minSeats ?? 1,
           seats: t.seats,
+          floorId: t.floorId ?? zone.floorId ?? null,
+          zoneId: zone.id,
+          zoneName: zone.name,
+          shape: t.shape ?? 'RECTANGLE',
           posX: t.posX,
           posY: t.posY,
+          width: t.width ?? 124,
+          height: t.height ?? 84,
+          rotationDeg: t.rotationDeg ?? 0,
           status,
           reservedTime: overlapping ? overlapping.time : null,
         };
@@ -210,6 +258,7 @@ export async function getPublicAvailability(
       id: zone.id,
       key: zone.key,
       name: zone.name,
+      floorId: zone.floorId ?? null,
       sortOrder: zone.sortOrder,
       translations: (zone.translations ?? {}) as Record<string, string>,
       tables: zoneTables,
@@ -235,6 +284,8 @@ export async function getPublicAvailability(
     closedReason: hours.closedReason,
     bookingMinutes: settings.bookingMinutes,
     maxPartySize,
+    allowGuestTablePick: settings.allowGuestTablePick ?? true,
+    floors: serializePublicFloors(floors),
     zones: zoneViews,
     upcomingBookings,
   });
@@ -297,28 +348,77 @@ export async function createReservation(
   const hours = await resolveHoursForDate(ctx, input.date);
   const { slotStartAt, slotEndAt } = validateBookingTiming(settings, hours, input.date, input.time);
 
-  const table = await ctx.db.diningTable.findUnique({
-    where: { tableNumber: input.tableNumber },
-  });
-  if (!table || !table.isActive) {
-    throw new ValidationError(`Table ${input.tableNumber} is not available`);
-  }
-  if (table.seats < input.partySize) {
-    throw new ValidationError('That table seats fewer than your party.');
-  }
+  const allowPick = settings.allowGuestTablePick ?? true;
+  let table: { id: string; tableNumber: number; seats: number; minSeats?: number; isActive: boolean } | null =
+    null;
 
-  // Service-layer overlap pre-check
-  const conflict = await ctx.db.reservation.findFirst({
-    where: {
-      tableId: table.id,
-      status: { in: ['CONFIRMED', 'SEATED'] },
-      slotStartAt: { lt: slotEndAt },
-      slotEndAt: { gt: slotStartAt },
-    },
-    select: { id: true },
-  });
-  if (conflict) {
-    throw new ConflictError('That table has just been taken for this time.');
+  if (input.tableNumber && allowPick) {
+    const picked = await ctx.db.diningTable.findUnique({
+      where: { tableNumber: input.tableNumber },
+    });
+    if (!picked || !picked.isActive) {
+      throw new ValidationError(`Table ${input.tableNumber} is not available`);
+    }
+    if (picked.seats < input.partySize) {
+      throw new ValidationError('That table seats fewer than your party.');
+    }
+    const minSeats = picked.minSeats ?? 1;
+    if (input.partySize < minSeats) {
+      throw new ValidationError(
+        `Table ${input.tableNumber} requires at least ${minSeats} guests.`,
+      );
+    }
+
+    const conflict = await ctx.db.reservation.findFirst({
+      where: {
+        tableId: picked.id,
+        status: { in: ['CONFIRMED', 'SEATED'] },
+        slotStartAt: { lt: slotEndAt },
+        slotEndAt: { gt: slotStartAt },
+      },
+      select: { id: true },
+    });
+    if (conflict) {
+      throw new ConflictError('That table has just been taken for this time.');
+    }
+    table = picked;
+  } else {
+    const nowTz = getNowInTimezone(settings.timezone);
+    const isToday = input.date === nowTz.date;
+    const [candidates, overlapping, openSessions] = await Promise.all([
+      ctx.db.diningTable.findMany({
+        where: {
+          isActive: true,
+          seats: { gte: input.partySize },
+          ...(input.preferredFloorId ? { floorId: input.preferredFloorId } : {}),
+          ...(input.preferredZoneId ? { zoneId: input.preferredZoneId } : {}),
+        },
+        orderBy: [{ seats: 'asc' }, { tableNumber: 'asc' }],
+      }),
+      ctx.db.reservation.findMany({
+        where: {
+          status: { in: ['CONFIRMED', 'SEATED'] },
+          slotStartAt: { lt: slotEndAt },
+          slotEndAt: { gt: slotStartAt },
+        },
+        select: { tableId: true },
+      }),
+      isToday
+        ? ctx.db.tableSession.findMany({ where: { status: 'OPEN' }, select: { tableId: true } })
+        : Promise.resolve([]),
+    ]);
+
+    const busyIds = new Set([
+      ...overlapping.map((r) => r.tableId),
+      ...openSessions.map((s) => s.tableId),
+    ]);
+    const match = candidates.find(
+      (c) => (c.minSeats ?? 1) <= input.partySize && !busyIds.has(c.id),
+    );
+    if (!match) {
+      throw new ConflictError('No suitable table is available for your party at this time.');
+    }
+    table = match;
   }
 
   const normalizedEmail = input.guestEmail.trim().toLowerCase();
@@ -469,6 +569,12 @@ export async function updateReservationByManageToken(
   if (targetTable.seats < nextParty) {
     throw new ValidationError('That table seats fewer than your party.');
   }
+  const minSeats = targetTable.minSeats ?? 1;
+  if (nextParty < minSeats) {
+    throw new ValidationError(
+      `Table ${targetTable.tableNumber} requires at least ${minSeats} guests.`,
+    );
+  }
 
   const hours = await resolveHoursForDate(ctx, nextDate);
   const { slotStartAt, slotEndAt } = validateBookingTiming(settings, hours, nextDate, nextTime);
@@ -614,12 +720,18 @@ export async function getStaffFloorState(
   const dateYmd =
     dateQuery && /^\d{4}-\d{2}-\d{2}$/.test(dateQuery) ? dateQuery : getNowInTimezone(tz).date;
 
-  const [zones, tables, openSessions, reservations] = await Promise.all([
+  const [floors, zones, tables, openSessions, reservations] = await Promise.all([
+    ctx.db.floor?.findMany
+      ? ctx.db.floor.findMany({
+          where: { isActive: true },
+          orderBy: [{ sortOrder: 'asc' }, { level: 'asc' }],
+        })
+      : Promise.resolve([]),
     ctx.db.floorZone.findMany({ orderBy: { sortOrder: 'asc' } }),
     ctx.db.diningTable.findMany({
       where: { isActive: true },
       orderBy: { tableNumber: 'asc' },
-      include: { zone: true },
+      include: { zone: true, floor: { select: { name: true } } },
     }),
     ctx.db.tableSession.findMany({
       where: { status: 'OPEN' },
@@ -641,10 +753,12 @@ export async function getStaffFloorState(
 
   return StaffFloorResponseSchema.parse({
     date: dateYmd,
+    floors: serializePublicFloors(floors),
     zones: zones.map((z) => ({
       id: z.id,
       key: z.key,
       name: z.name,
+      floorId: z.floorId ?? null,
       sortOrder: z.sortOrder,
     })),
     tables: tables.map((t) => {
@@ -663,11 +777,19 @@ export async function getStaffFloorState(
       return {
         id: t.id,
         tableNumber: t.tableNumber,
+        label: t.label ?? null,
+        minSeats: t.minSeats ?? 1,
         seats: t.seats,
+        floorId: t.floorId ?? t.zone.floorId ?? null,
+        floorName: t.floor?.name ?? '',
         zoneKey: t.zone.key,
         zoneName: zName(t.zone.name),
+        shape: t.shape ?? 'RECTANGLE',
         posX: t.posX,
         posY: t.posY,
+        width: t.width ?? 124,
+        height: t.height ?? 84,
+        rotationDeg: t.rotationDeg ?? 0,
         status: derivedStatus,
         mergedGroupId: t.mergedGroupId,
         activeSessionId: activeSession?.id ?? null,

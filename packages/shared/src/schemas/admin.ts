@@ -4,8 +4,10 @@ import {
   OfferTypeSchema,
   PrepStationSchema,
   StaffRoleSchema,
+  TableShapeSchema,
   TableStatusSchema,
 } from '../enums.js';
+import { FloorFixtureSchema } from './reservations.js';
 import {
   FeatureFlagsSchema,
   OpeningHoursItemSchema,
@@ -132,12 +134,73 @@ export const ToggleMenuAvailabilityRequestSchema = z.object({
 });
 export type ToggleMenuAvailabilityRequest = z.infer<typeof ToggleMenuAvailabilityRequestSchema>;
 
-/* ---------- Admin Tables & Zones ---------- */
+/* ---------- Admin Floors, Tables & Zones ---------- */
+
+export const AdminFloorViewSchema = z.object({
+  id: z.string(),
+  key: z.string(),
+  name: z.string(),
+  level: z.number().int(),
+  canvasWidth: z.number().int(),
+  canvasHeight: z.number().int(),
+  fixtures: z.array(FloorFixtureSchema).default([]),
+  isActive: z.boolean(),
+  sortOrder: z.number().int(),
+  tableCount: z.number().int().default(0),
+});
+export type AdminFloorView = z.infer<typeof AdminFloorViewSchema>;
+
+export const AdminFloorInputSchema = z.object({
+  key: z
+    .string()
+    .trim()
+    .regex(/^[a-z0-9-]+$/, 'Floor key must be lowercase alphanumeric/hyphen')
+    .min(2)
+    .max(40),
+  name: z.string().trim().min(2).max(80),
+  level: z.number().int().min(-5).max(50).default(0),
+  canvasWidth: z.number().int().min(480).max(2000).default(960),
+  canvasHeight: z.number().int().min(320).max(1400).default(560),
+  fixtures: z.array(FloorFixtureSchema).default([]),
+  isActive: z.boolean().default(true),
+  sortOrder: z.number().int().min(0).max(999).default(10),
+});
+export type AdminFloorInput = z.infer<typeof AdminFloorInputSchema>;
+
+export const AdminFloorUpdateSchema = z.object({
+  name: z.string().trim().min(2).max(80).optional(),
+  level: z.number().int().min(-5).max(50).optional(),
+  canvasWidth: z.number().int().min(480).max(2000).optional(),
+  canvasHeight: z.number().int().min(320).max(1400).optional(),
+  fixtures: z.array(FloorFixtureSchema).optional(),
+  isActive: z.boolean().optional(),
+  sortOrder: z.number().int().min(0).max(999).optional(),
+});
+export type AdminFloorUpdate = z.infer<typeof AdminFloorUpdateSchema>;
+
+export const AdminFloorLayoutTableItemSchema = z.object({
+  id: z.string().min(1),
+  posX: z.number().int().min(0).max(2000),
+  posY: z.number().int().min(0).max(1400),
+  width: z.number().int().min(44).max(400),
+  height: z.number().int().min(44).max(400),
+  rotationDeg: z.number().int().min(-360).max(360),
+  shape: TableShapeSchema,
+});
+
+export const AdminFloorLayoutSaveSchema = z.object({
+  canvasWidth: z.number().int().min(480).max(2000),
+  canvasHeight: z.number().int().min(320).max(1400),
+  fixtures: z.array(FloorFixtureSchema),
+  tables: z.array(AdminFloorLayoutTableItemSchema),
+});
+export type AdminFloorLayoutSave = z.infer<typeof AdminFloorLayoutSaveSchema>;
 
 export const AdminZoneViewSchema = z.object({
   id: z.string(),
   key: z.string(),
   name: z.string(),
+  floorId: z.string().nullable().default(null),
   sortOrder: z.number().int(),
 });
 export type AdminZoneView = z.infer<typeof AdminZoneViewSchema>;
@@ -150,6 +213,7 @@ export const AdminZoneInputSchema = z.object({
     .min(2)
     .max(40),
   name: z.string().trim().min(2).max(80),
+  floorId: z.string().min(1).nullable().optional(),
   sortOrder: z.number().int().min(0).max(999).default(10),
 });
 export type AdminZoneInput = z.infer<typeof AdminZoneInputSchema>;
@@ -157,11 +221,19 @@ export type AdminZoneInput = z.infer<typeof AdminZoneInputSchema>;
 export const AdminTableViewSchema = z.object({
   id: z.string(),
   tableNumber: z.number().int(),
+  label: z.string().nullable().default(null),
+  minSeats: z.number().int().default(1),
   seats: z.number().int(),
+  floorId: z.string().nullable().default(null),
+  floorName: z.string().default(''),
   zoneId: z.string(),
   zoneName: z.string(),
+  shape: TableShapeSchema.default('RECTANGLE'),
   posX: z.number().int(),
   posY: z.number().int(),
+  width: z.number().int().default(124),
+  height: z.number().int().default(84),
+  rotationDeg: z.number().int().default(0),
   status: TableStatusSchema,
   isActive: z.boolean(),
 });
@@ -169,15 +241,23 @@ export type AdminTableView = z.infer<typeof AdminTableViewSchema>;
 
 export const AdminTableInputSchema = z.object({
   tableNumber: z.number().int().min(1).max(999),
+  label: z.string().trim().max(40).nullable().optional(),
+  minSeats: z.number().int().min(1).max(30).default(1),
   seats: z.number().int().min(1).max(30),
+  floorId: z.string().min(1).nullable().optional(),
   zoneId: z.string().min(1),
-  posX: z.number().int().min(0).max(100).default(0),
-  posY: z.number().int().min(0).max(100).default(0),
+  shape: TableShapeSchema.default('RECTANGLE'),
+  posX: z.number().int().min(0).max(2000).default(40),
+  posY: z.number().int().min(0).max(1400).default(40),
+  width: z.number().int().min(44).max(400).default(124),
+  height: z.number().int().min(44).max(400).default(84),
+  rotationDeg: z.number().int().min(-360).max(360).default(0),
   isActive: z.boolean().default(true),
 });
 export type AdminTableInput = z.infer<typeof AdminTableInputSchema>;
 
 export const AdminTablesResponseSchema = z.object({
+  floors: z.array(AdminFloorViewSchema).default([]),
   zones: z.array(AdminZoneViewSchema),
   tables: z.array(AdminTableViewSchema),
 });
@@ -341,6 +421,7 @@ export const AdminSettingsResponseSchema = z.object({
   noShowGraceMin: z.number().int(),
   autoAcceptOnlineOrders: z.boolean(),
   requireTableCleaning: z.boolean(),
+  allowGuestTablePick: z.boolean().default(true),
   kdsWarnMinutes: z.number().int(),
   kdsLateMinutes: z.number().int(),
   displayFadeMinutes: z.number().int(),
@@ -365,6 +446,7 @@ export const UpdateAdminSettingsRequestSchema = z.object({
   noShowGraceMin: z.number().int().min(5).max(120).optional(),
   autoAcceptOnlineOrders: z.boolean().optional(),
   requireTableCleaning: z.boolean().optional(),
+  allowGuestTablePick: z.boolean().optional(),
   kdsWarnMinutes: z.number().int().min(1).max(120).optional(),
   kdsLateMinutes: z.number().int().min(2).max(180).optional(),
   displayFadeMinutes: z.number().int().min(1).max(60).optional(),

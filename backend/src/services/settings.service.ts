@@ -41,6 +41,7 @@ export async function getPublicSettings(ctx: RequestContext): Promise<PublicSett
     email: settings.email,
     vatNumber: settings.vatNumber,
     requireTableCleaning: settings.requireTableCleaning,
+    allowGuestTablePick: settings.allowGuestTablePick ?? true,
     currency: settings.currency,
     currencySymbol: settings.currencySymbol,
     vatRateBp: settings.vatRateBp,

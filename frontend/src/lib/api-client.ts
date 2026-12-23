@@ -1,4 +1,4 @@
-import type { ZodType } from 'zod';
+import type { ZodType, ZodTypeDef } from 'zod';
 import { getPublicApiUrl, getServerApiUrl } from './env';
 
 export class ApiClientError extends Error {
@@ -15,7 +15,7 @@ export class ApiClientError extends Error {
 export interface ApiFetchOptions<T> {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
-  schema?: ZodType<T>;
+  schema?: ZodType<T, ZodTypeDef, unknown>;
   headers?: Record<string, string>;
   tenantHost?: string;
   tenantSlug?: string;

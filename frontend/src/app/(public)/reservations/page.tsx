@@ -50,6 +50,8 @@ export default async function ReservationsPage({
       closedReason: null,
       bookingMinutes: 120,
       maxPartySize: 6,
+      allowGuestTablePick: true,
+      floors: [],
       zones: [],
       upcomingBookings: [],
     };
