@@ -1,4 +1,5 @@
 import cron, { type ScheduledTask } from 'node-cron';
+import { withTenantAdvisoryLock } from '../lib/advisory-lock.js';
 import type { RequestContext } from '../tenant/context.js';
 import { getControlDb } from '../tenant/control-db.js';
 import { getTenantDb } from '../tenant/db-factory.js';
@@ -60,13 +61,15 @@ export function startRetentionCronJob(): ScheduledTask {
       for (const tenant of activeTenants) {
         try {
           const db = getTenantDb(tenant);
-          await purgeExpiredRecordsForTenant({
-            tenant,
-            db,
-            user: null,
-            requestId: 'cron-retention',
-            ip: '127.0.0.1',
-          });
+          await withTenantAdvisoryLock(db, `cron:retention:${tenant.id}`, () =>
+            purgeExpiredRecordsForTenant({
+              tenant,
+              db,
+              user: null,
+              requestId: 'cron-retention',
+              ip: '127.0.0.1',
+            }),
+          );
         } catch (err) {
           console.error(`Retention cron error for tenant "${tenant.slug}":`, err);
         }

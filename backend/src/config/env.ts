@@ -28,6 +28,9 @@ const EnvSchema = z.object({
   STRIPE_SECRET_KEY: z.string().min(1).optional(),
   STRIPE_WEBHOOK_SECRET: z.string().min(1).optional(),
   SENTRY_DSN: z.string().url().optional(),
+  REDIS_URL: z.string().min(1).optional(),
+  TENANT_DB_MAX_CLIENTS: z.coerce.number().int().min(1).max(500).default(50),
+  TENANT_DB_IDLE_TTL_MS: z.coerce.number().int().min(10_000).default(900_000),
 });
 
 export type BackendEnv = z.infer<typeof EnvSchema>;

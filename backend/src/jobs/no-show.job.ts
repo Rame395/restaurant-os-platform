@@ -1,4 +1,5 @@
 import cron, { type ScheduledTask } from 'node-cron';
+import { withTenantAdvisoryLock } from '../lib/advisory-lock.js';
 import { processNoShowsForTenant } from '../services/reservation.service.js';
 import { getControlDb } from '../tenant/control-db.js';
 import { getTenantDb } from '../tenant/db-factory.js';
@@ -15,14 +16,16 @@ export function startNoShowCronJob(): ScheduledTask {
       for (const tenant of activeTenants) {
         try {
           const db = getTenantDb(tenant);
-          const count = await processNoShowsForTenant({
-            tenant,
-            db,
-            user: null,
-            requestId: 'cron-no-show',
-            ip: '127.0.0.1',
-          });
-          if (count > 0) {
+          const count = await withTenantAdvisoryLock(db, `cron:no-show:${tenant.id}`, () =>
+            processNoShowsForTenant({
+              tenant,
+              db,
+              user: null,
+              requestId: 'cron-no-show',
+              ip: '127.0.0.1',
+            }),
+          );
+          if (count && count > 0) {
             console.info(
               JSON.stringify({
                 event: 'no_show_auto_released',

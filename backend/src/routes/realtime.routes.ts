@@ -7,9 +7,11 @@ import { verifyDeviceToken } from '../services/display.service.js';
 
 const StreamQuerySchema = z.object({
   channels: z.string().default('kitchen'),
+  lastEventId: z.string().optional(),
 });
 const DisplayStreamQuerySchema = z.object({
   token: z.string().optional(),
+  lastEventId: z.string().optional(),
 });
 
 const ALLOWED_CHANNELS = new Set(['kitchen', 'floor', 'display', 'pos']);
@@ -44,6 +46,24 @@ function openSseStream(
 
   reply.raw.writeHead(200, headers);
   reply.raw.write(`event: connected\ndata: ${JSON.stringify({ channels: activeChannels })}\n\n`);
+
+  const headerLastIdRaw = request.headers['last-event-id'];
+  const headerLastId = Array.isArray(headerLastIdRaw) ? headerLastIdRaw[0] : headerLastIdRaw;
+  const queryLastId = (request.query as { lastEventId?: string } | undefined)?.lastEventId;
+  const lastEventId = headerLastId?.trim() || queryLastId?.trim();
+
+  if (lastEventId) {
+    const replayEvents = activeChannels
+      .flatMap((ch) => realtimeBus.getEventsSince(request.ctx.tenant.id, ch, lastEventId))
+      .sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+    for (const evt of replayEvents) {
+      try {
+        reply.raw.write(`id: ${evt.id}\nevent: ${evt.type}\ndata: ${JSON.stringify(evt)}\n\n`);
+      } catch {
+        break;
+      }
+    }
+  }
 
   const unsubscribers = activeChannels.map((channel) =>
     realtimeBus.subscribe(request.ctx.tenant.id, channel, (event) => {
