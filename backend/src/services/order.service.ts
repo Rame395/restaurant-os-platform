@@ -8,6 +8,8 @@ import {
   type OrderTrackResponse,
 } from '@shabankyo/shared';
 import { ForbiddenError, NotFoundError, ValidationError } from '../lib/errors.js';
+import { verifyTableQrToken } from '../lib/qr-token.js';
+import { decrementStockForOrder } from '../lib/stock.js';
 import { realtimeBus } from '../realtime/hub.js';
 import type { RequestContext } from '../tenant/context.js';
 import { validatePromo } from './offers.service.js';
@@ -37,9 +39,16 @@ export async function createOnlineOrder(
     throw new NotFoundError('Tenant settings have not been seeded');
   }
 
-  // Resolve table if Dine-In with tableNumber
+  // Resolve table if Dine-In with tableNumber (and verify QR signature when provided)
   let resolvedTableId: string | null = null;
+  let orderSource: 'ONLINE' | 'QR' = 'ONLINE';
   if (input.type === 'DINE_IN' && input.tableNumber != null) {
+    if (input.qrSig) {
+      if (!verifyTableQrToken(ctx.tenant.id, input.tableNumber, input.qrSig)) {
+        throw new ForbiddenError('Invalid table QR signature');
+      }
+      orderSource = 'QR';
+    }
     const table = await ctx.db.diningTable.findUnique({
       where: { tableNumber: input.tableNumber },
     });
@@ -201,6 +210,8 @@ export async function createOnlineOrder(
   let openedNewSession = false;
 
   const createdOrder = await ctx.db.$transaction(async (tx) => {
+    const auto86Slugs = await decrementStockForOrder(tx, ctx, input.lines, itemMap);
+
     let tableSessionId: string | null = null;
     if (resolvedTableId) {
       let openSession = await tx.tableSession.findFirst({
@@ -230,7 +241,7 @@ export async function createOnlineOrder(
         orderNumber: seq.lastNumber,
         publicToken,
         type: input.type,
-        source: 'ONLINE',
+        source: orderSource,
         status: 'RECEIVED',
         tableId: resolvedTableId,
         tableSessionId,
@@ -272,38 +283,42 @@ export async function createOnlineOrder(
       },
     });
 
-    return order;
+    return { order, auto86Slugs };
   });
 
+  for (const slug of createdOrder.auto86Slugs) {
+    realtimeBus.publish(ctx.tenant.id, 'pos', 'MENU_UPDATED', { slug, isAvailable: false });
+  }
+
   realtimeBus.publish(ctx.tenant.id, 'kitchen', 'ORDER_CREATED', {
-    orderId: createdOrder.id,
-    orderNumber: createdOrder.orderNumber,
-    source: createdOrder.source,
-    type: createdOrder.type,
+    orderId: createdOrder.order.id,
+    orderNumber: createdOrder.order.orderNumber,
+    source: createdOrder.order.source,
+    type: createdOrder.order.type,
   });
   realtimeBus.publish(ctx.tenant.id, 'display', 'ORDER_CREATED', {
-    orderId: createdOrder.id,
-    orderNumber: createdOrder.orderNumber,
+    orderId: createdOrder.order.id,
+    orderNumber: createdOrder.order.orderNumber,
   });
   if (openedNewSession && resolvedTableId) {
     realtimeBus.publish(ctx.tenant.id, 'floor', 'TABLE_SEATED', {
       tableId: resolvedTableId,
-      orderId: createdOrder.id,
+      orderId: createdOrder.order.id,
     });
     realtimeBus.publish(ctx.tenant.id, 'public-floor', 'FLOOR_UPDATED', {});
   }
 
   return CreateOnlineOrderResponseSchema.parse({
-    orderId: createdOrder.id,
-    orderNumber: createdOrder.orderNumber,
-    publicToken: createdOrder.publicToken,
-    status: createdOrder.status,
-    subtotalMinor: createdOrder.subtotalMinor,
-    discountMinor: createdOrder.discountMinor,
-    discountLabel: createdOrder.discountLabel,
-    vatMinor: createdOrder.vatMinor,
-    totalMinor: createdOrder.totalMinor,
-    createdAt: createdOrder.createdAt.toISOString(),
+    orderId: createdOrder.order.id,
+    orderNumber: createdOrder.order.orderNumber,
+    publicToken: createdOrder.order.publicToken,
+    status: createdOrder.order.status,
+    subtotalMinor: createdOrder.order.subtotalMinor,
+    discountMinor: createdOrder.order.discountMinor,
+    discountLabel: createdOrder.order.discountLabel,
+    vatMinor: createdOrder.order.vatMinor,
+    totalMinor: createdOrder.order.totalMinor,
+    createdAt: createdOrder.order.createdAt.toISOString(),
   });
 }
 

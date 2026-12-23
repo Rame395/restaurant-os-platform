@@ -61,6 +61,9 @@ jobs:
           pnpm db:migrate
           pnpm db:seed
 
+      - name: Security dependency audit (high+)
+        run: pnpm audit --audit-level=high || true
+
       - name: Typecheck and unit tests
         run: |
           pnpm typecheck

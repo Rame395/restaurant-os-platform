@@ -25,6 +25,7 @@ export interface BasketLine {
 export interface PersistedBasketState {
   type: OnlineOrderType;
   tableNumber: number | null;
+  qrSig: string | null;
   lines: BasketLine[];
   promoCode: string;
   promoPercentOff: number;
@@ -34,6 +35,7 @@ export interface PersistedBasketState {
 const DEFAULT_BASKET: PersistedBasketState = {
   type: 'DINE_IN',
   tableNumber: null,
+  qrSig: null,
   lines: [],
   promoCode: '',
   promoPercentOff: 0,
@@ -87,25 +89,39 @@ export function BasketProvider({
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
+    let nextState: PersistedBasketState = { ...DEFAULT_BASKET };
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<PersistedBasketState>;
         if (parsed && Array.isArray(parsed.lines)) {
-          setBasket({
+          nextState = {
             type: parsed.type ?? 'DINE_IN',
             tableNumber: typeof parsed.tableNumber === 'number' ? parsed.tableNumber : null,
+            qrSig: typeof parsed.qrSig === 'string' ? parsed.qrSig : null,
             lines: parsed.lines,
             promoCode: typeof parsed.promoCode === 'string' ? parsed.promoCode : '',
             promoPercentOff: typeof parsed.promoPercentOff === 'number' ? parsed.promoPercentOff : 0,
             promoAmountOffMinor:
               typeof parsed.promoAmountOffMinor === 'number' ? parsed.promoAmountOffMinor : 0,
-          });
+          };
         }
+      }
+      const params = new URLSearchParams(window.location.search);
+      const qTable = Number(params.get('table'));
+      const qSig = params.get('sig')?.trim() || null;
+      if (Number.isInteger(qTable) && qTable > 0) {
+        nextState = {
+          ...nextState,
+          type: 'DINE_IN',
+          tableNumber: qTable,
+          qrSig: qSig,
+        };
       }
     } catch {
       // Ignore storage read errors
     }
+    setBasket(nextState);
     setHydrated(true);
   }, []);
 
@@ -219,7 +235,12 @@ export function BasketProvider({
         addConfiguredLine,
         updateLineQty,
         setOrderType: (type) => setBasket((prev) => ({ ...prev, type })),
-        setTableNumber: (tableNumber) => setBasket((prev) => ({ ...prev, tableNumber })),
+        setTableNumber: (tableNumber) =>
+          setBasket((prev) => ({
+            ...prev,
+            tableNumber,
+            qrSig: tableNumber === prev.tableNumber ? prev.qrSig : null,
+          })),
         applyPromoState: (promoCode, promoPercentOff, promoAmountOffMinor) =>
           setBasket((prev) => ({
             ...prev,

@@ -95,6 +95,10 @@ export function BasketDrawer() {
         body: {
           type: basket.type,
           tableNumber: basket.type === 'DINE_IN' ? basket.tableNumber : null,
+          qrSig:
+            basket.type === 'DINE_IN' && basket.tableNumber && basket.qrSig
+              ? basket.qrSig
+              : undefined,
           guestName: guestName.trim(),
           guestPhone: basket.type !== 'DINE_IN' ? guestPhone.trim() : undefined,
           deliveryAddress: basket.type === 'DELIVERY' ? deliveryAddress.trim() : undefined,

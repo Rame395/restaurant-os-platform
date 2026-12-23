@@ -121,6 +121,11 @@ enum TableSessionStatus {
   CLOSED
 }
 
+enum CashShiftStatus {
+  OPEN
+  CLOSED
+}
+
 model Settings {
   id                     String   @id @default("default")
   name                   String
@@ -214,6 +219,7 @@ model MenuItem {
   hasSpice       Boolean                 @default(false)
   isAvailable    Boolean                 @default(true)
   isSpecial      Boolean                 @default(false)
+  stockRemaining Int?
   sortOrder      Int                     @default(0)
   imageUrl       String?
   prepStation    PrepStation             @default(WOK)
@@ -529,6 +535,8 @@ model Payment {
   splitGuests    Int?
   providerRef    String?
   idempotencyKey String?       @unique
+  refundReason   String?
+  refundedAt     DateTime?
   staffId        String?
   paidAt         DateTime      @default(now())
   createdAt      DateTime      @default(now())
@@ -610,4 +618,27 @@ model AuditLog {
 
   @@index([action, createdAt])
   @@index([entityType, entityId])
+}
+
+model CashDrawerShift {
+  id                String          @id @default(cuid())
+  status            CashShiftStatus @default(OPEN)
+  openingFloatMinor Int             @default(0)
+  expectedCashMinor Int?
+  countedCashMinor  Int?
+  varianceMinor     Int?
+  cashSalesMinor    Int             @default(0)
+  cardSalesMinor    Int             @default(0)
+  splitSalesMinor   Int             @default(0)
+  stripeSalesMinor  Int             @default(0)
+  refundsMinor      Int             @default(0)
+  notes             String?
+  openedById        String?
+  closedById        String?
+  openedAt          DateTime        @default(now())
+  closedAt          DateTime?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  @@index([status, openedAt])
 }

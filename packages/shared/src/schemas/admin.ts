@@ -89,6 +89,7 @@ export const AdminMenuItemViewSchema = z.object({
   hasSpice: z.boolean(),
   isAvailable: z.boolean(),
   isSpecial: z.boolean(),
+  stockRemaining: z.number().int().nonnegative().nullable().optional(),
   sortOrder: z.number().int(),
   imageUrl: z.string().nullable(),
   prepStation: PrepStationSchema,
@@ -118,6 +119,7 @@ export const AdminMenuItemInputSchema = z.object({
   hasSpice: z.boolean().default(false),
   isAvailable: z.boolean().default(true),
   isSpecial: z.boolean().default(false),
+  stockRemaining: z.number().int().nonnegative().max(10_000).nullable().optional(),
   prepStation: PrepStationSchema.default('WOK'),
   allergens: z.array(AllergenSchema).default([]),
   translations: z.record(z.string(), z.string()).optional(),
@@ -180,6 +182,13 @@ export const AdminTablesResponseSchema = z.object({
   tables: z.array(AdminTableViewSchema),
 });
 export type AdminTablesResponse = z.infer<typeof AdminTablesResponseSchema>;
+
+export const TableQrLinkResponseSchema = z.object({
+  tableNumber: z.number().int(),
+  path: z.string(),
+  sig: z.string(),
+});
+export type TableQrLinkResponse = z.infer<typeof TableQrLinkResponseSchema>;
 
 /* ---------- Opening Hours & Special Days ---------- */
 

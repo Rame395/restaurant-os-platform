@@ -15,6 +15,7 @@ import {
   AdminTableViewSchema,
   AdminZoneViewSchema,
   FeatureFlagsSchema,
+  TableQrLinkResponseSchema,
   ThemeTokensSchema,
   type AdminHoursResponse,
   type AdminMenuCategoryInput,
@@ -40,6 +41,7 @@ import {
   type AdminZoneView,
   type CreateSpecialDayRequest,
   type CreateStaffRequest,
+  type TableQrLinkResponse,
   type UpdateAdminSettingsRequest,
   type UpdateOpeningHoursRequest,
   type UpdateStaffRequest,
@@ -54,6 +56,7 @@ import type { Prisma } from '../generated/tenant-client/index.js';
 import { realtimeBus } from '../realtime/hub.js';
 import type { RequestContext } from '../tenant/context.js';
 import { hashSecret } from './auth.service.js';
+import { signTableQrToken } from '../lib/qr-token.js';
 
 function slugify(value: string): string {
   return (
@@ -144,6 +147,7 @@ function serializeAdminMenuItem(item: {
   hasSpice: boolean;
   isAvailable: boolean;
   isSpecial: boolean;
+  stockRemaining?: number | null;
   sortOrder: number;
   imageUrl?: string | null;
   prepStation: AdminMenuItemView['prepStation'];
@@ -171,6 +175,7 @@ function serializeAdminMenuItem(item: {
     hasSpice: item.hasSpice,
     isAvailable: item.isAvailable,
     isSpecial: item.isSpecial,
+    stockRemaining: item.stockRemaining ?? null,
     sortOrder: item.sortOrder,
     imageUrl: item.imageUrl ?? null,
     prepStation: item.prepStation,
@@ -354,6 +359,7 @@ export async function createMenuItem(
         hasSpice: resolvedFlags.hasSpice,
         isAvailable: input.isAvailable,
         isSpecial: input.isSpecial,
+        stockRemaining: input.stockRemaining ?? null,
         prepStation: input.prepStation,
         allergens: input.allergens,
         sortOrder: input.sortOrder ?? (maxSort._max.sortOrder ?? 0) + 1,
@@ -429,6 +435,7 @@ export async function updateMenuItem(
         hasSpice: resolvedFlags.hasSpice,
         isAvailable: input.isAvailable,
         isSpecial: input.isSpecial,
+        ...(input.stockRemaining !== undefined ? { stockRemaining: input.stockRemaining } : {}),
         prepStation: input.prepStation,
         allergens: input.allergens,
       },
@@ -887,6 +894,20 @@ export async function deleteDiningTable(ctx: RequestContext, id: string): Promis
 
   realtimeBus.publish(ctx.tenant.id, 'floor', 'FLOOR_UPDATED', {});
   realtimeBus.publish(ctx.tenant.id, 'public-floor', 'FLOOR_UPDATED', {});
+}
+
+export async function getTableQrLink(
+  ctx: RequestContext,
+  tableId: string,
+): Promise<TableQrLinkResponse> {
+  const table = await ctx.db.diningTable.findUnique({ where: { id: tableId } });
+  if (!table) throw new NotFoundError('Table not found');
+  const sig = signTableQrToken(ctx.tenant.id, table.tableNumber);
+  return TableQrLinkResponseSchema.parse({
+    tableNumber: table.tableNumber,
+    sig,
+    path: `/menu?table=${table.tableNumber}&sig=${sig}`,
+  });
 }
 
 /* ---------- Opening Hours & Special Days ---------- */
@@ -1411,6 +1432,33 @@ export async function updateStaffMember(
     lastLoginAt: updated.lastLoginAt ? updated.lastLoginAt.toISOString() : null,
     createdAt: updated.createdAt.toISOString(),
   });
+}
+
+export async function revokeStaffSessions(ctx: RequestContext, id: string): Promise<void> {
+  const existing = await ctx.db.staffUser.findUnique({ where: { id } });
+  if (!existing) throw new NotFoundError('Staff member not found');
+
+  if (existing.role === 'OWNER' && ctx.user?.role !== 'OWNER') {
+    throw new ForbiddenError('Only an Owner can revoke Owner sessions');
+  }
+
+  await ctx.db.$transaction([
+    ctx.db.staffUser.update({
+      where: { id },
+      data: { tokenVersion: { increment: 1 } },
+    }),
+    ctx.db.auditLog.create({
+      data: {
+        actorId: ctx.user?.id ?? null,
+        actorEmail: ctx.user?.email ?? null,
+        action: 'STAFF_SESSIONS_REVOKED',
+        entityType: 'StaffUser',
+        entityId: id,
+        ip: ctx.ip,
+        details: { targetEmail: existing.email, targetRole: existing.role },
+      },
+    }),
+  ]);
 }
 
 /* ---------- Settings & Feature Flags ---------- */

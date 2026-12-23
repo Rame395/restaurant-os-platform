@@ -36,6 +36,7 @@ export const MenuItemPublicSchema = z.object({
   subgroup: z.string().nullable(),
   isAvailable: z.boolean(),
   isSpecial: z.boolean(),
+  stockRemaining: z.number().int().nonnegative().nullable().optional(),
   imageUrl: z.string().nullable(),
   prepStation: PrepStationSchema,
   allergens: z.array(AllergenSchema),

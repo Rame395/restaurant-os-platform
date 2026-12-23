@@ -1,8 +1,18 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { resetEnvCacheForTest } from '../config/env.js';
+import { signTableQrToken } from '../lib/qr-token.js';
 import type { RequestContext } from '../tenant/context.js';
 import { createOnlineOrder, trackOrderByToken } from './order.service.js';
 
 describe('order.service', () => {
+  beforeEach(() => {
+    process.env.CONTROL_DATABASE_URL = 'postgresql://u:p@localhost:5432/restaurant_control';
+    process.env.DEFAULT_TENANT_DATABASE_URL = 'postgresql://u:p@localhost:5432/restaurant_shabankyo';
+    process.env.JWT_SECRET = 'test-secret-that-is-at-least-32-characters-long';
+    process.env.TENANT_ENCRYPTION_KEY =
+      '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+    resetEnvCacheForTest();
+  });
   it('calculates authoritative server totals with modifier +100p and promo, creating RECEIVED order', async () => {
     const orderCreateMock = vi.fn().mockImplementation(async ({ data }) => ({
       id: 'ord-1',
@@ -217,5 +227,112 @@ describe('order.service', () => {
     expect(tracked.guestInitial).toBe('Jess C.');
     expect(tracked).not.toHaveProperty('guestPhone');
     expect(tracked).not.toHaveProperty('deliveryAddress');
+  });
+
+  it('decrements tracked stockRemaining to 0 (Auto-86), and validates signed QR table tokens', async () => {
+    const menuItemUpdate = vi.fn().mockResolvedValue({});
+    const auditLogCreate = vi.fn().mockResolvedValue({});
+    const orderCreateMock = vi.fn().mockImplementation(async ({ data }) => ({
+      id: 'ord-qr-1',
+      orderNumber: data.orderNumber,
+      publicToken: data.publicToken,
+      status: data.status,
+      subtotalMinor: data.subtotalMinor,
+      discountMinor: data.discountMinor,
+      discountLabel: data.discountLabel,
+      vatMinor: data.vatMinor,
+      totalMinor: data.totalMinor,
+      createdAt: new Date('2026-12-21T12:00:00.000Z'),
+    }));
+
+    const txMock = {
+      menuItem: {
+        findMany: vi.fn().mockResolvedValue([
+          { id: 'item-duck', slug: 'tamarind-duck', name: 'Tamarind Duck', stockRemaining: 2 },
+        ]),
+        update: menuItemUpdate,
+      },
+      tableSession: {
+        findFirst: vi.fn().mockResolvedValue({ id: 'sess-7' }),
+      },
+      orderSequence: {
+        upsert: vi.fn().mockResolvedValue({ id: 'default', lastNumber: 1099 }),
+      },
+      order: { create: orderCreateMock },
+      auditLog: { create: auditLogCreate },
+    };
+
+    const ctx = {
+      tenant: {
+        id: 't1',
+        name: 'Shabankyo',
+        slug: 'shabankyo',
+        domain: null,
+        plan: 'PRO',
+        status: 'ACTIVE',
+        databaseUrlEncrypted: 'unused',
+      },
+      db: {
+        featureFlags: { findUnique: vi.fn().mockResolvedValue({ onlineOrdering: true }) },
+        settings: {
+          findUnique: vi.fn().mockResolvedValue({ vatRateBp: 2000, pricesIncludeVat: true }),
+        },
+        diningTable: {
+          findUnique: vi.fn().mockResolvedValue({ id: 'tbl-7', tableNumber: 7, isActive: true }),
+        },
+        menuItem: {
+          findMany: vi.fn().mockResolvedValue([
+            {
+              id: 'item-duck',
+              name: 'Tamarind Duck',
+              priceMinor: 1499,
+              isAvailable: true,
+              stockRemaining: 2,
+              prepStation: 'GRILL',
+              allergens: [],
+              modifierGroups: [],
+            },
+          ]),
+        },
+        $transaction: vi.fn(async (cb: (tx: typeof txMock) => Promise<unknown>) => cb(txMock)),
+      } as unknown as RequestContext['db'],
+      user: null,
+      requestId: 'req-qr-1',
+      ip: '127.0.0.1',
+    } satisfies RequestContext;
+
+    await expect(
+      createOnlineOrder(ctx, {
+        type: 'DINE_IN',
+        tableNumber: 7,
+        qrSig: '00000000000000000000000000000000',
+        guestName: 'Tamper Guest',
+        lines: [{ menuItemId: 'item-duck', qty: 1, selectedOptionIds: [] }],
+      }),
+    ).rejects.toMatchObject({ statusCode: 403 });
+
+    const validSig = signTableQrToken('t1', 7);
+    await createOnlineOrder(ctx, {
+      type: 'DINE_IN',
+      tableNumber: 7,
+      qrSig: validSig,
+      guestName: 'Sam Patel',
+      lines: [{ menuItemId: 'item-duck', qty: 2, selectedOptionIds: [] }],
+    });
+
+    expect(orderCreateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ source: 'QR' }),
+      }),
+    );
+    expect(menuItemUpdate).toHaveBeenCalledWith({
+      where: { id: 'item-duck' },
+      data: { stockRemaining: 0, isAvailable: false },
+    });
+    expect(auditLogCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ action: 'MENU_ITEM_AUTO_86' }),
+      }),
+    );
   });
 });

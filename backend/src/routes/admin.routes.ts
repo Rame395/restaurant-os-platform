@@ -38,11 +38,13 @@ import {
   exportCustomerDataByEmail,
   getAdminHours,
   getAdminSettings,
+  getTableQrLink,
   listAdminMenu,
   listAdminOffers,
   listAdminPromos,
   listAdminStaff,
   listAdminTables,
+  revokeStaffSessions,
   toggleMenuItemAvailability,
   updateAdminSettings,
   updateDiningTable,
@@ -160,6 +162,10 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
     await deleteDiningTable(request.ctx, id);
     return { ok: true };
   });
+  app.get('/api/v1/admin/tables/:id/qr-link', { preHandler: [adminGuard] }, async (request) => {
+    const { id } = IdParamSchema.parse(request.params);
+    return getTableQrLink(request.ctx, id);
+  });
 
   /* Opening Hours & Special Days */
   app.get('/api/v1/admin/hours', { preHandler: [adminGuard] }, async (request) => {
@@ -233,6 +239,15 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
     const body = UpdateStaffRequestSchema.parse(request.body);
     return updateStaffMember(request.ctx, id, body);
   });
+  app.post(
+    '/api/v1/admin/staff/:id/revoke-sessions',
+    { preHandler: [adminGuard] },
+    async (request) => {
+      const { id } = IdParamSchema.parse(request.params);
+      await revokeStaffSessions(request.ctx, id);
+      return { ok: true };
+    },
+  );
 
   /* Settings */
   app.get('/api/v1/admin/settings', { preHandler: [adminGuard] }, async (request) => {

@@ -27,6 +27,7 @@ import {
   CreateDeviceTokenResponseSchema,
   DeviceTokenListResponseSchema,
   formatMoney,
+  TableQrLinkResponseSchema,
   type AdminAuditLogResponse,
   type AdminHoursResponse,
   type AdminMenuItemView,
@@ -72,6 +73,7 @@ function createEmptyDishForm(defaultCategoryId = '') {
     pricePounds: '',
     subgroup: '',
     sortOrder: '',
+    stockRemaining: '',
     imageUrl: '',
     prepStation: 'WOK' as PrepStation,
     isAvailable: true,
@@ -354,6 +356,7 @@ export function AdminClient() {
       pricePounds: item.priceMinor != null ? (item.priceMinor / 100).toFixed(2) : '',
       subgroup: item.subgroup ?? '',
       sortOrder: asDuplicate ? '' : String(item.sortOrder),
+      stockRemaining: item.stockRemaining != null ? String(item.stockRemaining) : '',
       imageUrl: item.imageUrl ?? '',
       prepStation: item.prepStation,
       isAvailable: item.isAvailable,
@@ -473,6 +476,7 @@ export function AdminClient() {
     try {
       const pricePounds = parseFloat(dishForm.pricePounds);
       const parsedSort = parseInt(dishForm.sortOrder, 10);
+      const parsedStock = parseInt(dishForm.stockRemaining, 10);
       const translations: Record<string, string> = {};
       if (dishForm.transJa.trim()) translations.ja = dishForm.transJa.trim();
       if (dishForm.transZh.trim()) translations.zh = dishForm.transZh.trim();
@@ -488,6 +492,10 @@ export function AdminClient() {
             : null,
         subgroup: dishForm.subgroup.trim() || null,
         imageUrl: dishForm.imageUrl.trim() || null,
+        stockRemaining:
+          dishForm.stockRemaining.trim() && Number.isFinite(parsedStock) && parsedStock >= 0
+            ? parsedStock
+            : null,
         ...(dishForm.sortOrder.trim() && Number.isFinite(parsedSort) && parsedSort >= 0
           ? { sortOrder: parsedSort }
           : {}),
@@ -754,6 +762,17 @@ export function AdminClient() {
                     value={dishForm.sortOrder}
                     onChange={(e) => setDishForm((f) => ({ ...f, sortOrder: e.target.value }))}
                     placeholder="Auto"
+                  />
+                </label>
+                <label className="field">
+                  <span>Portions Left (Auto-86, blank = unlimited)</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="10000"
+                    value={dishForm.stockRemaining}
+                    onChange={(e) => setDishForm((f) => ({ ...f, stockRemaining: e.target.value }))}
+                    placeholder="Unlimited"
                   />
                 </label>
               </div>
@@ -1176,6 +1195,9 @@ export function AdminClient() {
                                 <div className="flex items-center gap-1.5 flex-wrap">
                                   <b>{item.name}</b>
                                   {item.isSpecial && <span className="k-st">SPECIAL</span>}
+                                  {item.stockRemaining != null && (
+                                    <span className="k-st">{item.stockRemaining} left</span>
+                                  )}
                                 </div>
                                 {item.description && (
                                   <small className="text-[11.5px] text-stone block truncate max-w-[260px]">
@@ -1509,7 +1531,25 @@ export function AdminClient() {
                           {t.isActive ? 'ACTIVE' : 'DISABLED'}
                         </button>
                       </td>
-                      <td className="r">
+                      <td className="r" style={{ whiteSpace: 'nowrap' }}>
+                        <button
+                          type="button"
+                          className="mini"
+                          onClick={async () => {
+                            try {
+                              const qr = await apiFetch(`/api/v1/admin/tables/${t.id}/qr-link`, {
+                                schema: TableQrLinkResponseSchema,
+                              });
+                              const url = `${window.location.origin}${qr.path}`;
+                              await navigator.clipboard.writeText(url);
+                              flash(`Copied signed QR URL for Table ${qr.tableNumber}`);
+                            } catch (err) {
+                              fail(err);
+                            }
+                          }}
+                        >
+                          Copy QR Link
+                        </button>{' '}
                         <button
                           type="button"
                           className="mini"
@@ -2071,7 +2111,23 @@ export function AdminClient() {
                           {s.active ? 'ACTIVE' : 'DISABLED'}
                         </span>
                       </td>
-                      <td className="r">
+                      <td className="r" style={{ whiteSpace: 'nowrap' }}>
+                        <button
+                          type="button"
+                          className="mini"
+                          onClick={async () => {
+                            try {
+                              await apiFetch(`/api/v1/admin/staff/${s.id}/revoke-sessions`, {
+                                method: 'POST',
+                              });
+                              flash(`Revoked active sessions for ${s.name}`);
+                            } catch (err) {
+                              fail(err);
+                            }
+                          }}
+                        >
+                          Revoke Sessions
+                        </button>{' '}
                         <button
                           type="button"
                           className="mini"

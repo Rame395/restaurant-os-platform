@@ -1,22 +1,35 @@
 import {
+  CashDrawerShiftViewSchema,
+  CashShiftStatusResponseSchema,
   DailySalesSummaryResponseSchema,
   formatMoney,
   PaymentSummarySchema,
   ReceiptResponseSchema,
   SettlePaymentResponseSchema,
+  type CashShiftStatusResponse,
+  type CloseCashShiftRequest,
   type DailySalesSummaryResponse,
+  type OpenCashShiftRequest,
   type PaymentMethod,
   type ReceiptResponse,
+  type RefundPaymentRequest,
   type SettlePaymentRequest,
   type SettlePaymentResponse,
   type TableStatus,
   VisitRecordSummarySchema,
 } from '@shabankyo/shared';
 import { loadEnv } from '../config/env.js';
-import { ConflictError, NotFoundError, ValidationError } from '../lib/errors.js';
+import {
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  UnauthorizedError,
+  ValidationError,
+} from '../lib/errors.js';
 import { getNowInTimezone, zonedDateTimeToUtc } from '../lib/timezone.js';
 import { realtimeBus } from '../realtime/hub.js';
 import type { RequestContext } from '../tenant/context.js';
+import { verifySecret } from './auth.service.js';
 import { resolvePaymentProvider } from './payment-provider.js';
 import { serializeOrder, STAFF_ORDER_INCLUDE } from './pos.service.js';
 
@@ -195,10 +208,13 @@ export async function settleOrderPayment(
     stripeSecretKey: env.STRIPE_SECRET_KEY,
   });
 
-  // Pre-fetch order snapshot for provider capture
+  // Pre-fetch order snapshot for provider capture (supports partial & mixed-tender payments)
   const preOrder = await ctx.db.order.findUnique({
     where: { id: orderId },
-    include: { lines: true },
+    include: {
+      lines: true,
+      payments: true,
+    },
   });
   if (!preOrder) throw new NotFoundError('Order not found');
   if (preOrder.status === 'CANCELLED' || preOrder.status === 'VOIDED') {
@@ -214,10 +230,28 @@ export async function settleOrderPayment(
     throw new ValidationError('All "Ask us" items must be priced before completing payment');
   }
 
+  const alreadyPaidMinor = (preOrder.payments ?? [])
+    .filter((p) => p.status === 'SUCCEEDED')
+    .reduce((sum, p) => sum + p.amountMinor, 0);
+  const remainingBeforeMinor = Math.max(0, preOrder.totalMinor - alreadyPaidMinor);
+  const chargeMinor = input.amountMinor ?? remainingBeforeMinor;
+
+  if (chargeMinor <= 0) {
+    throw new ValidationError('Order balance is already settled');
+  }
+  if (chargeMinor > remainingBeforeMinor) {
+    throw new ValidationError(
+      `Payment amount (${formatMoney(chargeMinor, settings.currencySymbol)}) exceeds remaining balance (${formatMoney(remainingBeforeMinor, settings.currencySymbol)})`,
+    );
+  }
+
+  const isFinalPayment = alreadyPaidMinor + chargeMinor >= preOrder.totalMinor;
+  const remainingAfterMinor = Math.max(0, preOrder.totalMinor - (alreadyPaidMinor + chargeMinor));
+
   const captureResult = await provider.capturePayment({
     orderId: preOrder.id,
     orderNumber: preOrder.orderNumber,
-    amountMinor: preOrder.totalMinor,
+    amountMinor: chargeMinor,
     currency: settings.currency,
     method: input.method,
     tenderedMinor: input.tenderedMinor,
@@ -253,7 +287,7 @@ export async function settleOrderPayment(
         orderId: order.id,
         method: input.method,
         status: captureResult.status,
-        amountMinor: order.totalMinor,
+        amountMinor: chargeMinor,
         tenderedMinor: captureResult.tenderedMinor,
         changeMinor: captureResult.changeMinor,
         splitGuests: captureResult.splitGuests,
@@ -264,12 +298,12 @@ export async function settleOrderPayment(
       },
     });
 
-    const shouldComplete = order.status === 'SERVED' || order.status === 'COLLECTED';
+    const shouldComplete =
+      isFinalPayment && (order.status === 'SERVED' || order.status === 'COLLECTED');
     const orderUpdate = await tx.order.updateMany({
       where: { id: order.id, version: order.version, isPaid: false },
       data: {
-        isPaid: true,
-        paidAt: now,
+        ...(isFinalPayment ? { isPaid: true, paidAt: now } : {}),
         version: order.version + 1,
         ...(shouldComplete ? { status: 'COMPLETED', completedAt: now } : {}),
       },
@@ -294,14 +328,15 @@ export async function settleOrderPayment(
       data: {
         actorId: ctx.user?.id ?? null,
         actorEmail: ctx.user?.email ?? null,
-        action: 'PAYMENT_COMPLETED',
+        action: isFinalPayment ? 'PAYMENT_COMPLETED' : 'PAYMENT_PARTIAL',
         entityType: 'Order',
         entityId: order.id,
         ip: ctx.ip,
         details: {
           orderNumber: order.orderNumber,
           method: input.method,
-          amountMinor: order.totalMinor,
+          amountMinor: chargeMinor,
+          remainingMinor: remainingAfterMinor,
           tenderedMinor: captureResult.tenderedMinor,
           changeMinor: captureResult.changeMinor,
           splitGuests: captureResult.splitGuests,
@@ -345,7 +380,7 @@ export async function settleOrderPayment(
       visitedAt: Date;
     } | null = null;
 
-    if (order.tableSessionId && order.tableSession?.status === 'OPEN') {
+    if (isFinalPayment && order.tableSessionId && order.tableSession?.status === 'OPEN') {
       const remainingUnpaid = await tx.order.count({
         where: {
           tableSessionId: order.tableSessionId,
@@ -518,6 +553,8 @@ export async function settleOrderPayment(
       providerRef: txResult.payment.providerRef,
       paidAt: txResult.payment.paidAt.toISOString(),
     }),
+    paidMinor: alreadyPaidMinor + chargeMinor,
+    remainingMinor: remainingAfterMinor,
     tableSessionClosed: txResult.tableSessionClosed,
     freedTableNumber: txResult.freedTableNumber,
     newTableStatus: txResult.newTableStatus,
@@ -624,4 +661,305 @@ export async function getDailySalesSummary(
     averageOrderMinor: paidOrders.length > 0 ? Math.round(revenueMinor / paidOrders.length) : 0,
     orders: serialized,
   });
+}
+
+/**
+ * Refunds an individual succeeded payment with mandatory Manager/Owner PIN authorization.
+ * Re-opens `order.isPaid` if total remaining succeeded payments drop below `order.totalMinor`.
+ */
+export async function refundPayment(
+  ctx: RequestContext,
+  orderId: string,
+  input: RefundPaymentRequest,
+): Promise<{ order: ReturnType<typeof serializeOrder>; refundedPaymentId: string }> {
+  const managers = await ctx.db.staffUser.findMany({
+    where: { active: true, role: { in: ['OWNER', 'MANAGER'] } },
+  });
+  let authorizedManager = null;
+  for (const mgr of managers) {
+    if (await verifySecret(mgr.pinHash, input.managerPin)) {
+      authorizedManager = mgr;
+      break;
+    }
+  }
+  if (!authorizedManager) {
+    throw new UnauthorizedError('Invalid Manager / Owner PIN');
+  }
+
+  const now = new Date();
+  const updatedOrder = await ctx.db.$transaction(async (tx) => {
+    const order = await tx.order.findUnique({
+      where: { id: orderId },
+      include: STAFF_ORDER_INCLUDE,
+    });
+    if (!order) throw new NotFoundError('Order not found');
+
+    const targetPayment = order.payments.find((p) => p.id === input.paymentId);
+    if (!targetPayment) throw new NotFoundError('Payment record not found');
+    if (targetPayment.status !== 'SUCCEEDED') {
+      throw new ValidationError(`Payment is already in ${targetPayment.status} status`);
+    }
+
+    await tx.payment.update({
+      where: { id: targetPayment.id },
+      data: {
+        status: 'REFUNDED',
+        refundReason: input.reason.trim(),
+        refundedAt: now,
+      },
+    });
+
+    const remainingPaidMinor = order.payments
+      .filter((p) => p.id !== targetPayment.id && p.status === 'SUCCEEDED')
+      .reduce((sum, p) => sum + p.amountMinor, 0);
+    const stillFullyPaid = remainingPaidMinor >= order.totalMinor;
+
+    const refreshed = await tx.order.update({
+      where: { id: order.id },
+      data: {
+        isPaid: stillFullyPaid,
+        paidAt: stillFullyPaid ? order.paidAt : null,
+        version: { increment: 1 },
+      },
+      include: STAFF_ORDER_INCLUDE,
+    });
+
+    await tx.auditLog.create({
+      data: {
+        actorId: authorizedManager.id,
+        actorEmail: authorizedManager.email,
+        action: 'PAYMENT_REFUNDED',
+        entityType: 'Payment',
+        entityId: targetPayment.id,
+        ip: ctx.ip,
+        details: {
+          orderId: order.id,
+          orderNumber: order.orderNumber,
+          method: targetPayment.method,
+          amountMinor: targetPayment.amountMinor,
+          reason: input.reason.trim(),
+          authorizedBy: authorizedManager.name,
+        },
+      },
+    });
+
+    return refreshed;
+  });
+
+  const serialized = serializeOrder(updatedOrder);
+  realtimeBus.publish(ctx.tenant.id, 'pos', 'ORDER_UPDATED', serialized);
+  return { order: serialized, refundedPaymentId: input.paymentId };
+}
+
+function serializeCashShift(row: {
+  id: string;
+  status: 'OPEN' | 'CLOSED';
+  openingFloatMinor: number;
+  expectedCashMinor: number | null;
+  countedCashMinor: number | null;
+  varianceMinor: number | null;
+  cashSalesMinor: number;
+  cardSalesMinor: number;
+  splitSalesMinor: number;
+  stripeSalesMinor: number;
+  refundsMinor: number;
+  notes: string | null;
+  openedAt: Date;
+  closedAt: Date | null;
+}) {
+  return CashDrawerShiftViewSchema.parse({
+    id: row.id,
+    status: row.status,
+    openingFloatMinor: row.openingFloatMinor,
+    expectedCashMinor: row.expectedCashMinor,
+    countedCashMinor: row.countedCashMinor,
+    varianceMinor: row.varianceMinor,
+    cashSalesMinor: row.cashSalesMinor,
+    cardSalesMinor: row.cardSalesMinor,
+    splitSalesMinor: row.splitSalesMinor,
+    stripeSalesMinor: row.stripeSalesMinor,
+    refundsMinor: row.refundsMinor,
+    notes: row.notes,
+    openedAt: row.openedAt.toISOString(),
+    closedAt: row.closedAt ? row.closedAt.toISOString() : null,
+  });
+}
+
+async function computeShiftTally(
+  db: RequestContext['db'],
+  openedAt: Date,
+  openingFloatMinor: number,
+) {
+  const payments = await db.payment.findMany({
+    where: {
+      OR: [{ paidAt: { gte: openedAt } }, { refundedAt: { gte: openedAt } }],
+    },
+    select: {
+      method: true,
+      status: true,
+      amountMinor: true,
+      paidAt: true,
+      refundedAt: true,
+    },
+  });
+
+  let cashSalesMinor = 0;
+  let cardSalesMinor = 0;
+  let splitSalesMinor = 0;
+  let stripeSalesMinor = 0;
+  let refundsMinor = 0;
+  let cashRefundsMinor = 0;
+
+  for (const p of payments) {
+    if (p.paidAt >= openedAt && (p.status === 'SUCCEEDED' || p.status === 'REFUNDED')) {
+      if (p.method === 'CASH') cashSalesMinor += p.amountMinor;
+      else if (p.method === 'CARD') cardSalesMinor += p.amountMinor;
+      else if (p.method === 'SPLIT') splitSalesMinor += p.amountMinor;
+      else if (p.method === 'STRIPE') stripeSalesMinor += p.amountMinor;
+    }
+    if (p.status === 'REFUNDED' && p.refundedAt && p.refundedAt >= openedAt) {
+      refundsMinor += p.amountMinor;
+      if (p.method === 'CASH') cashRefundsMinor += p.amountMinor;
+    }
+  }
+
+  return {
+    cashSalesMinor,
+    cardSalesMinor,
+    splitSalesMinor,
+    stripeSalesMinor,
+    refundsMinor,
+    expectedCashMinor: openingFloatMinor + cashSalesMinor - cashRefundsMinor,
+  };
+}
+
+export async function getCashShiftStatus(ctx: RequestContext): Promise<CashShiftStatusResponse> {
+  const [settings, activeShift, recentClosed] = await Promise.all([
+    ctx.db.settings.findUnique({ where: { id: 'default' } }),
+    ctx.db.cashDrawerShift.findFirst({
+      where: { status: 'OPEN' },
+      orderBy: { openedAt: 'desc' },
+    }),
+    ctx.db.cashDrawerShift.findMany({
+      where: { status: 'CLOSED' },
+      orderBy: { closedAt: 'desc' },
+      take: 10,
+    }),
+  ]);
+  if (!settings) throw new NotFoundError('Tenant settings have not been seeded');
+
+  const tally = activeShift
+    ? await computeShiftTally(ctx.db, activeShift.openedAt, activeShift.openingFloatMinor)
+    : {
+        cashSalesMinor: 0,
+        cardSalesMinor: 0,
+        splitSalesMinor: 0,
+        stripeSalesMinor: 0,
+        refundsMinor: 0,
+        expectedCashMinor: 0,
+      };
+
+  return CashShiftStatusResponseSchema.parse({
+    currencySymbol: settings.currencySymbol,
+    activeShift: activeShift ? serializeCashShift(activeShift) : null,
+    liveExpectedCashMinor: tally.expectedCashMinor,
+    liveCashSalesMinor: tally.cashSalesMinor,
+    liveCardSalesMinor: tally.cardSalesMinor,
+    liveSplitSalesMinor: tally.splitSalesMinor,
+    liveStripeSalesMinor: tally.stripeSalesMinor,
+    liveRefundsMinor: tally.refundsMinor,
+    recentClosed: recentClosed.map(serializeCashShift),
+  });
+}
+
+export async function openCashShift(
+  ctx: RequestContext,
+  input: OpenCashShiftRequest,
+): Promise<CashShiftStatusResponse> {
+  const existing = await ctx.db.cashDrawerShift.findFirst({ where: { status: 'OPEN' } });
+  if (existing) {
+    throw new ConflictError('A cash drawer shift is already open');
+  }
+
+  await ctx.db.$transaction(async (tx) => {
+    const shift = await tx.cashDrawerShift.create({
+      data: {
+        status: 'OPEN',
+        openingFloatMinor: input.openingFloatMinor,
+        notes: input.notes?.trim() || null,
+        openedById: ctx.user?.id ?? null,
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        actorId: ctx.user?.id ?? null,
+        actorEmail: ctx.user?.email ?? null,
+        action: 'CASH_SHIFT_OPENED',
+        entityType: 'CashDrawerShift',
+        entityId: shift.id,
+        ip: ctx.ip,
+        details: { openingFloatMinor: input.openingFloatMinor },
+      },
+    });
+  });
+
+  return getCashShiftStatus(ctx);
+}
+
+export async function closeCashShift(
+  ctx: RequestContext,
+  input: CloseCashShiftRequest,
+): Promise<CashShiftStatusResponse> {
+  const active = await ctx.db.cashDrawerShift.findFirst({
+    where: { status: 'OPEN' },
+    orderBy: { openedAt: 'desc' },
+  });
+  if (!active) {
+    throw new ConflictError('No open cash drawer shift to close');
+  }
+
+  const tally = await computeShiftTally(ctx.db, active.openedAt, active.openingFloatMinor);
+  const varianceMinor = input.countedCashMinor - tally.expectedCashMinor;
+  const now = new Date();
+
+  await ctx.db.$transaction(async (tx) => {
+    await tx.cashDrawerShift.update({
+      where: { id: active.id },
+      data: {
+        status: 'CLOSED',
+        expectedCashMinor: tally.expectedCashMinor,
+        countedCashMinor: input.countedCashMinor,
+        varianceMinor,
+        cashSalesMinor: tally.cashSalesMinor,
+        cardSalesMinor: tally.cardSalesMinor,
+        splitSalesMinor: tally.splitSalesMinor,
+        stripeSalesMinor: tally.stripeSalesMinor,
+        refundsMinor: tally.refundsMinor,
+        notes: input.notes?.trim() || active.notes,
+        closedById: ctx.user?.id ?? null,
+        closedAt: now,
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        actorId: ctx.user?.id ?? null,
+        actorEmail: ctx.user?.email ?? null,
+        action: 'CASH_SHIFT_CLOSED',
+        entityType: 'CashDrawerShift',
+        entityId: active.id,
+        ip: ctx.ip,
+        details: {
+          openingFloatMinor: active.openingFloatMinor,
+          expectedCashMinor: tally.expectedCashMinor,
+          countedCashMinor: input.countedCashMinor,
+          varianceMinor,
+          cashSalesMinor: tally.cashSalesMinor,
+          cardSalesMinor: tally.cardSalesMinor,
+          refundsMinor: tally.refundsMinor,
+        },
+      },
+    });
+  });
+
+  return getCashShiftStatus(ctx);
 }

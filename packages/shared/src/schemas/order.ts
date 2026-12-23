@@ -16,6 +16,7 @@ export const CreateOnlineOrderRequestSchema = z
   .object({
     type: OnlineOrderTypeSchema,
     tableNumber: z.number().int().positive().nullable().optional(),
+    qrSig: z.string().trim().max(128).optional(),
     guestName: z.string().trim().min(1, 'Name is required').max(120),
     guestPhone: z.string().trim().max(40).optional(),
     deliveryAddress: z.string().trim().max(300).optional(),

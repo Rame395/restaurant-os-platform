@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import {
   AuthResponseSchema,
   calculateTotalsMinor,
+  CashShiftStatusResponseSchema,
   DailySalesSummaryResponseSchema,
   formatMoney,
   HeldTicketsListResponseSchema,
@@ -17,6 +18,7 @@ import {
   StaffOrderViewSchema,
   ValidatePromoResponseSchema,
   type AuthUser,
+  type CashShiftStatusResponse,
   type DailySalesSummaryResponse,
   type HeldTicket,
   type MenuCategoryPublic,
@@ -62,6 +64,8 @@ interface TicketState {
   promoFixedMinor: number;
   svcBp: number;
   pay: PaymentMethod;
+  partialPounds: string;
+  alreadyPaidMinor: number;
   tenderedPounds: string;
   guests: number;
   idempotencyKey: string;
@@ -87,6 +91,8 @@ const emptyTicket = (): TicketState => ({
   promoFixedMinor: 0,
   svcBp: 0,
   pay: 'CARD',
+  partialPounds: '',
+  alreadyPaidMinor: 0,
   tenderedPounds: '',
   guests: 2,
   idempotencyKey: makeIdempotencyKey(),
@@ -120,6 +126,16 @@ export function PosClient() {
   const [ordersOpen, setOrdersOpen] = useState(false);
   const [salesOpen, setSalesOpen] = useState(false);
   const [salesSummary, setSalesSummary] = useState<DailySalesSummaryResponse | null>(null);
+  const [shiftOpen, setShiftOpen] = useState(false);
+  const [shiftStatus, setShiftStatus] = useState<CashShiftStatusResponse | null>(null);
+  const [shiftFloatPounds, setShiftFloatPounds] = useState('100.00');
+  const [shiftCountedPounds, setShiftCountedPounds] = useState('');
+  const [shiftNotes, setShiftNotes] = useState('');
+  const [refundTarget, setRefundTarget] = useState<{ orderId: string; orderNumber: number; paymentId: string; amountMinor: number; method: string } | null>(null);
+  const [refundReason, setRefundReason] = useState('');
+  const [refundPin, setRefundPin] = useState('');
+  const [refundErr, setRefundErr] = useState<string | null>(null);
+  const [isOffline, setIsOffline] = useState(false);
   const [receiptData, setReceiptData] = useState<ReceiptResponse | null>(null);
   const [sending, setSending] = useState(false);
   const [paying, setPaying] = useState(false);
@@ -180,6 +196,90 @@ export function PosClient() {
     setSalesOpen(true);
     await loadDailySales();
   };
+
+  const loadShiftStatus = useCallback(async () => {
+    try {
+      const res = await apiFetch('/api/v1/shifts/current', {
+        schema: CashShiftStatusResponseSchema,
+      });
+      setShiftStatus(res);
+    } catch (err) {
+      toast(err instanceof ApiClientError ? err.message : 'Unable to load cash drawer shift');
+    }
+  }, [toast]);
+
+  const openShiftModal = async () => {
+    setShiftOpen(true);
+    await loadShiftStatus();
+  };
+
+  const handleOpenShift = async () => {
+    try {
+      const openingFloatMinor = Math.max(0, Math.round((parseFloat(shiftFloatPounds) || 0) * 100));
+      const res = await apiFetch('/api/v1/shifts/open', {
+        method: 'POST',
+        body: { openingFloatMinor, notes: shiftNotes.trim() || undefined },
+        schema: CashShiftStatusResponseSchema,
+      });
+      setShiftStatus(res);
+      setShiftNotes('');
+      toast('Cash drawer shift opened');
+    } catch (err) {
+      toast(err instanceof ApiClientError ? err.message : 'Failed to open cash drawer shift');
+    }
+  };
+
+  const handleCloseShift = async () => {
+    try {
+      const countedCashMinor = Math.max(0, Math.round((parseFloat(shiftCountedPounds) || 0) * 100));
+      const res = await apiFetch('/api/v1/shifts/close', {
+        method: 'POST',
+        body: { countedCashMinor, notes: shiftNotes.trim() || undefined },
+        schema: CashShiftStatusResponseSchema,
+      });
+      setShiftStatus(res);
+      setShiftCountedPounds('');
+      setShiftNotes('');
+      toast('Z-Read completed & shift closed');
+    } catch (err) {
+      toast(err instanceof ApiClientError ? err.message : 'Failed to close shift');
+    }
+  };
+
+  const submitRefund = async () => {
+    if (!refundTarget) return;
+    setRefundErr(null);
+    try {
+      await apiFetch(`/api/v1/orders/${refundTarget.orderId}/refund`, {
+        method: 'POST',
+        body: {
+          paymentId: refundTarget.paymentId,
+          reason: refundReason,
+          managerPin: refundPin,
+        },
+      });
+      toast(`Refunded payment on #${refundTarget.orderNumber}`);
+      setRefundTarget(null);
+      setRefundReason('');
+      setRefundPin('');
+      await Promise.all([refreshLive(), loadDailySales()]);
+    } catch (err) {
+      setRefundErr(err instanceof ApiClientError ? err.message : 'Unable to process refund');
+    }
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    setIsOffline(!navigator.onLine);
+    const goOff = () => setIsOffline(true);
+    const goOn = () => setIsOffline(false);
+    window.addEventListener('offline', goOff);
+    window.addEventListener('online', goOn);
+    return () => {
+      window.removeEventListener('offline', goOff);
+      window.removeEventListener('online', goOn);
+    };
+  }, []);
 
   useEffect(() => {
     if (!user) return;
@@ -513,9 +613,21 @@ export function PosClient() {
   const completePayment = async () => {
     if (!validateTicketReady()) return;
 
+    const remainingBeforeMinor = Math.max(0, totals.totalMinor - ticket.alreadyPaidMinor);
+    const parsedPartial = parseFloat(ticket.partialPounds);
+    const partialMinor =
+      ticket.partialPounds.trim() && Number.isFinite(parsedPartial) && parsedPartial > 0
+        ? Math.round(parsedPartial * 100)
+        : null;
+    if (partialMinor !== null && partialMinor > remainingBeforeMinor) {
+      toast('Partial amount exceeds remaining balance');
+      return;
+    }
+
+    const chargeTargetMinor = partialMinor ?? remainingBeforeMinor;
     const tenderedMinor = Math.round((parseFloat(ticket.tenderedPounds) || 0) * 100);
-    if (ticket.pay === 'CASH' && tenderedMinor < totals.totalMinor) {
-      toast('Cash tendered is less than the total');
+    if (ticket.pay === 'CASH' && tenderedMinor < chargeTargetMinor) {
+      toast('Cash tendered is less than the charge amount');
       return;
     }
 
@@ -534,6 +646,7 @@ export function PosClient() {
         method: 'POST',
         body: {
           method: ticket.pay,
+          ...(partialMinor !== null ? { amountMinor: partialMinor } : {}),
           tenderedMinor: ticket.pay === 'CASH' ? tenderedMinor : undefined,
           splitGuests: ticket.pay === 'SPLIT' ? ticket.guests : undefined,
           expectedVersion: savedOrder.version,
@@ -542,14 +655,32 @@ export function PosClient() {
         schema: SettlePaymentResponseSchema,
       });
 
-      const msg = payRes.tableSessionClosed
-        ? `Order #${payRes.order.orderNumber} paid · Table ${payRes.freedTableNumber} ${payRes.newTableStatus === 'NEEDS_CLEANING' ? 'needs cleaning' : 'freed'}`
-        : `Order #${payRes.order.orderNumber} paid`;
-      toast(msg);
+      const rem = payRes.remainingMinor ?? 0;
+      if (rem > 0) {
+        toast(
+          `Partial ${ticket.pay} payment recorded · ${formatMoney(rem, settings?.currencySymbol ?? '£')} remaining`,
+        );
+        setTicket((prev) => ({
+          ...prev,
+          orderId: payRes.order.id,
+          orderNumber: payRes.order.orderNumber,
+          expectedVersion: payRes.order.version,
+          alreadyPaidMinor: payRes.paidMinor ?? prev.alreadyPaidMinor + chargeTargetMinor,
+          partialPounds: '',
+          tenderedPounds: '',
+          idempotencyKey: makeIdempotencyKey(),
+        }));
+        await refreshLive();
+      } else {
+        const msg = payRes.tableSessionClosed
+          ? `Order #${payRes.order.orderNumber} paid · Table ${payRes.freedTableNumber} ${payRes.newTableStatus === 'NEEDS_CLEANING' ? 'needs cleaning' : 'freed'}`
+          : `Order #${payRes.order.orderNumber} paid`;
+        toast(msg);
 
-      setTicket(emptyTicket());
-      setPromoInput('');
-      await Promise.all([refreshLive(), openOrderReceipt(payRes.order.id)]);
+        setTicket(emptyTicket());
+        setPromoInput('');
+        await Promise.all([refreshLive(), openOrderReceipt(payRes.order.id)]);
+      }
     } catch (err) {
       toast(err instanceof ApiClientError ? err.message : 'Payment failed');
     } finally {
@@ -623,6 +754,10 @@ export function PosClient() {
         };
       });
 
+    const paidSoFar = o.payments
+      .filter((p) => p.status === 'SUCCEEDED')
+      .reduce((sum, p) => sum + p.amountMinor, 0);
+
     setTicket({
       ...emptyTicket(),
       orderId: o.id,
@@ -633,6 +768,7 @@ export function PosClient() {
       guestName: '',
       lines: mappedLines,
       svcBp: o.serviceChargeBp,
+      alreadyPaidMinor: paidSoFar,
     });
     setOrdersOpen(false);
     setSalesOpen(false);
@@ -651,9 +787,16 @@ export function PosClient() {
     (o) => !['COMPLETED', 'CANCELLED', 'VOIDED'].includes(o.status) || !o.isPaid,
   );
   const floorStatusMap = new Map(floorTables.map((tb) => [tb.tableNumber, tb.status]));
+  const remainingDueMinor = Math.max(0, totals.totalMinor - ticket.alreadyPaidMinor);
+  const parsedPartialMinor =
+    ticket.partialPounds.trim() && Number.isFinite(parseFloat(ticket.partialPounds))
+      ? Math.round(parseFloat(ticket.partialPounds) * 100)
+      : null;
+  const activeChargeMinor =
+    parsedPartialMinor && parsedPartialMinor > 0 ? parsedPartialMinor : remainingDueMinor;
   const tenderedMinor = Math.round((parseFloat(ticket.tenderedPounds) || 0) * 100);
-  const changeDueMinor = Math.max(0, tenderedMinor - totals.totalMinor);
-  const perGuestMinor = Math.round(totals.totalMinor / Math.max(2, ticket.guests));
+  const changeDueMinor = Math.max(0, tenderedMinor - activeChargeMinor);
+  const perGuestMinor = Math.round(activeChargeMinor / Math.max(2, ticket.guests));
   const paymentMethods: PaymentMethod[] = settings.featureFlags.stripe
     ? ['CARD', 'CASH', 'SPLIT', 'STRIPE']
     : ['CARD', 'CASH', 'SPLIT'];
@@ -664,6 +807,9 @@ export function PosClient() {
         user={user}
         rightSlot={
           <>
+            <button type="button" className="sbtn" onClick={() => void openShiftModal()}>
+              <span>Drawer / Z-Read</span>
+            </button>
             <button type="button" className="sbtn" onClick={() => void openSalesModal()}>
               <Icon name="chart" />
               <span>Sales</span>
@@ -679,6 +825,15 @@ export function PosClient() {
           </>
         }
       />
+
+      {isOffline && (
+        <div
+          className="bg-crimson text-white px-4 py-2 text-[13px] font-bold text-center"
+          role="alert"
+        >
+          Offline — network connection lost. Orders cannot be sent until connection returns.
+        </div>
+      )}
 
       <div className="pos">
         <div className="pos-left">
@@ -731,15 +886,22 @@ export function PosClient() {
                   onClick={() => handleDishTap(m)}
                 >
                   <b>{m.name}</b>
-                  {m.priceMinor == null ? (
-                    <span className="ask">
-                      {askPricesMinor[m.id]
-                        ? formatMoney(askPricesMinor[m.id]!, sym)
-                        : 'Set price'}
-                    </span>
-                  ) : (
-                    <span>{formatMoney(m.priceMinor, sym)}</span>
-                  )}
+                  <div className="flex items-center justify-between gap-2 w-full">
+                    {m.priceMinor == null ? (
+                      <span className="ask">
+                        {askPricesMinor[m.id]
+                          ? formatMoney(askPricesMinor[m.id]!, sym)
+                          : 'Set price'}
+                      </span>
+                    ) : (
+                      <span>{formatMoney(m.priceMinor, sym)}</span>
+                    )}
+                    {m.stockRemaining != null && m.stockRemaining > 0 && m.stockRemaining <= 5 && (
+                      <small className="text-[10.5px] font-bold text-res">
+                        {m.stockRemaining} left
+                      </small>
+                    )}
+                  </div>
                 </button>
               ))
             )}
@@ -1006,6 +1168,12 @@ export function PosClient() {
 
             <div>
               <span className="tk-lbl">Payment</span>
+              {ticket.alreadyPaidMinor > 0 && (
+                <div className="flex justify-between text-[12.5px] font-bold text-ok mb-2">
+                  <span>Paid so far: {formatMoney(ticket.alreadyPaidMinor, sym)}</span>
+                  <span>Remaining: {formatMoney(remainingDueMinor, sym)}</span>
+                </div>
+              )}
               <div className="seg sm">
                 {paymentMethods.map((m) => (
                   <button
@@ -1033,7 +1201,7 @@ export function PosClient() {
                       onClick={() =>
                         setTicket((p) => ({
                           ...p,
-                          tenderedPounds: (totals.totalMinor / 100).toFixed(2),
+                          tenderedPounds: (activeChargeMinor / 100).toFixed(2),
                         }))
                       }
                     >
@@ -1135,6 +1303,22 @@ export function PosClient() {
                   Charge via Stripe Terminal / Checkout integration.
                 </p>
               )}
+
+              <div className="mt-2.5">
+                <input
+                  className="inp"
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  inputMode="decimal"
+                  placeholder={`Partial / mixed tender ${sym} (blank = full)`}
+                  aria-label="Partial payment amount"
+                  value={ticket.partialPounds}
+                  onChange={(e) =>
+                    setTicket((p) => ({ ...p, partialPounds: e.target.value }))
+                  }
+                />
+              </div>
             </div>
           </div>
 
@@ -1505,6 +1689,31 @@ export function PosClient() {
                                   >
                                     Receipt
                                   </button>
+                                  {(() => {
+                                    const refundablePay = o.payments.find((p) => p.status === 'SUCCEEDED');
+                                    if (!refundablePay) return null;
+                                    return (
+                                      <>
+                                        {' '}
+                                        <button
+                                          type="button"
+                                          className="mini"
+                                          onClick={() => {
+                                            setRefundTarget({
+                                              orderId: o.id,
+                                              orderNumber: o.orderNumber,
+                                              paymentId: refundablePay.id,
+                                              amountMinor: refundablePay.amountMinor,
+                                              method: refundablePay.method,
+                                            });
+                                            setRefundErr(null);
+                                          }}
+                                        >
+                                          Refund
+                                        </button>
+                                      </>
+                                    );
+                                  })()}
                                 </td>
                               </tr>
                             );
@@ -1723,6 +1932,238 @@ export function PosClient() {
               <button type="button" className="btn" onClick={() => window.print()}>
                 <Icon name="print" />
                 <span>Print</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {shiftOpen && (
+        <div className="ov open">
+          <div className="ov-bg" onClick={() => setShiftOpen(false)} />
+          <div className="modal" role="dialog" aria-modal="true" style={{ width: 'min(660px, 100%)' }}>
+            <div className="ov-head">
+              <h2>Cash Drawer &amp; End-of-Day Z-Read</h2>
+              <button
+                type="button"
+                className="xbtn"
+                onClick={() => setShiftOpen(false)}
+                aria-label="Close"
+              >
+                <Icon name="x" />
+              </button>
+            </div>
+            <div className="ov-body grid gap-4">
+              {!shiftStatus ? (
+                <p className="tk-empty">Loading shift status…</p>
+              ) : (
+                <>
+                  {!shiftStatus.activeShift ? (
+                    <div className="panel form" style={{ padding: 14 }}>
+                      <h3 className="h3">Open Cash Drawer Shift</h3>
+                      <div className="grid2">
+                        <label className="field">
+                          <span>Opening float ({shiftStatus.currencySymbol})</span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={shiftFloatPounds}
+                            onChange={(e) => setShiftFloatPounds(e.target.value)}
+                          />
+                        </label>
+                        <label className="field">
+                          <span>Notes (optional)</span>
+                          <input
+                            value={shiftNotes}
+                            onChange={(e) => setShiftNotes(e.target.value)}
+                            placeholder="Morning float verified"
+                          />
+                        </label>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => void handleOpenShift()}
+                      >
+                        Open Shift
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="grid gap-3">
+                      <div className="stats" style={{ marginBottom: 4 }}>
+                        <div className="stat">
+                          <small>Float</small>
+                          <b>
+                            {formatMoney(
+                              shiftStatus.activeShift.openingFloatMinor,
+                              shiftStatus.currencySymbol,
+                            )}
+                          </b>
+                        </div>
+                        <div className="stat">
+                          <small>Cash Sales</small>
+                          <b>
+                            {formatMoney(
+                              shiftStatus.liveCashSalesMinor,
+                              shiftStatus.currencySymbol,
+                            )}
+                          </b>
+                        </div>
+                        <div className="stat">
+                          <small>Card / Split</small>
+                          <b>
+                            {formatMoney(
+                              shiftStatus.liveCardSalesMinor + shiftStatus.liveSplitSalesMinor,
+                              shiftStatus.currencySymbol,
+                            )}
+                          </b>
+                        </div>
+                        <div className="stat">
+                          <small>Expected Cash</small>
+                          <b>
+                            {formatMoney(
+                              shiftStatus.liveExpectedCashMinor,
+                              shiftStatus.currencySymbol,
+                            )}
+                          </b>
+                        </div>
+                      </div>
+
+                      <div className="panel form" style={{ padding: 14 }}>
+                        <h3 className="h3">Close Shift (Z-Read)</h3>
+                        <div className="grid2">
+                          <label className="field">
+                            <span>Counted drawer cash ({shiftStatus.currencySymbol})</span>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={shiftCountedPounds}
+                              onChange={(e) => setShiftCountedPounds(e.target.value)}
+                              placeholder={(shiftStatus.liveExpectedCashMinor / 100).toFixed(2)}
+                            />
+                          </label>
+                          <label className="field">
+                            <span>Closing notes</span>
+                            <input
+                              value={shiftNotes}
+                              onChange={(e) => setShiftNotes(e.target.value)}
+                              placeholder="End of service reconciliation"
+                            />
+                          </label>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={() => void handleCloseShift()}
+                        >
+                          Close Shift &amp; Record Z-Read
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {shiftStatus.recentClosed.length > 0 && (
+                    <div>
+                      <h3 className="h3 mb-2" style={{ fontSize: 16 }}>
+                        Recent Z-Read Closures
+                      </h3>
+                      <table className="hist">
+                        <thead>
+                          <tr>
+                            <th>Closed</th>
+                            <th className="r">Cash</th>
+                            <th className="r">Card</th>
+                            <th className="r">Expected</th>
+                            <th className="r">Counted</th>
+                            <th className="r">Variance</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {shiftStatus.recentClosed.map((sh) => (
+                            <tr key={sh.id}>
+                              <td>
+                                {sh.closedAt
+                                  ? new Date(sh.closedAt).toLocaleString('en-GB', {
+                                      day: '2-digit',
+                                      month: 'short',
+                                      hour: '2-digit',
+                                      minute: '2-digit',
+                                      timeZone: settings.timezone,
+                                    })
+                                  : '—'}
+                              </td>
+                              <td className="r">
+                                {formatMoney(sh.cashSalesMinor, shiftStatus.currencySymbol)}
+                              </td>
+                              <td className="r">
+                                {formatMoney(
+                                  sh.cardSalesMinor + sh.splitSalesMinor,
+                                  shiftStatus.currencySymbol,
+                                )}
+                              </td>
+                              <td className="r">
+                                {formatMoney(sh.expectedCashMinor ?? 0, shiftStatus.currencySymbol)}
+                              </td>
+                              <td className="r">
+                                {formatMoney(sh.countedCashMinor ?? 0, shiftStatus.currencySymbol)}
+                              </td>
+                              <td className="r">
+                                <span
+                                  className={`pill ${(sh.varianceMinor ?? 0) === 0 ? 'paid' : 'unpaid'}`}
+                                >
+                                  {formatMoney(sh.varianceMinor ?? 0, shiftStatus.currencySymbol)}
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {refundTarget && (
+        <div className="ov open">
+          <div className="ov-bg" onClick={() => setRefundTarget(null)} />
+          <div className="modal" role="dialog" aria-modal="true">
+            <div className="ov-head">
+              <h2>
+                Refund #{refundTarget.orderNumber} ({refundTarget.method}{' '}
+                {formatMoney(refundTarget.amountMinor, sym)})
+              </h2>
+              <button type="button" className="xbtn" onClick={() => setRefundTarget(null)}>
+                <Icon name="x" />
+              </button>
+            </div>
+            <div className="ov-body form">
+              <label className="field">
+                <span>Reason</span>
+                <input
+                  value={refundReason}
+                  onChange={(e) => setRefundReason(e.target.value)}
+                  placeholder="Customer complaint / overcharge"
+                />
+              </label>
+              <label className="field">
+                <span>Manager / Owner PIN</span>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  value={refundPin}
+                  onChange={(e) => setRefundPin(e.target.value)}
+                  placeholder="Enter manager PIN"
+                />
+              </label>
+              {refundErr && <p className="err">{refundErr}</p>}
+              <button type="button" className="btn block" onClick={() => void submitRefund()}>
+                Confirm Refund
               </button>
             </div>
           </div>

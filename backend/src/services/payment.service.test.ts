@@ -4,10 +4,14 @@ import { resetEnvCacheForTest } from '../config/env.js';
 import type { RequestContext } from '../tenant/context.js';
 import { verifyStripeSignature } from '../webhooks/stripe.js';
 import {
+  closeCashShift,
   getDailySalesSummary,
   getOrderReceipt,
+  openCashShift,
+  refundPayment,
   settleOrderPayment,
 } from './payment.service.js';
+import { hashSecret } from './auth.service.js';
 
 function makeBaseSettings(overrides: Record<string, unknown> = {}) {
   return {
@@ -357,14 +361,191 @@ describe('payment.service', () => {
     expect(sales.averageOrderMinor).toBe(1500);
   });
 
-  it('verifies Stripe webhook signatures using HMAC-SHA256', () => {
+  it('verifies Stripe webhook signatures using HMAC-SHA256 and enforces replay timestamp tolerance', () => {
     const secret = 'whsec_test_123';
     const raw = JSON.stringify({ id: 'evt_1', type: 'payment_intent.succeeded' });
-    const ts = '1700000000';
-    const digest = createHmac('sha256', secret).update(`${ts}.${raw}`).digest('hex');
+    const nowSec = 1_700_000_000;
+    const freshTs = String(nowSec - 60);
+    const staleTs = String(nowSec - 400);
 
-    expect(verifyStripeSignature(raw, `t=${ts},v1=${digest}`, secret)).toBe(true);
-    expect(verifyStripeSignature(raw, `t=${ts},v1=deadbeef`, secret)).toBe(false);
-    expect(verifyStripeSignature(raw, undefined, secret)).toBe(false);
+    const freshDigest = createHmac('sha256', secret).update(`${freshTs}.${raw}`).digest('hex');
+    const staleDigest = createHmac('sha256', secret).update(`${staleTs}.${raw}`).digest('hex');
+
+    expect(verifyStripeSignature(raw, `t=${freshTs},v1=${freshDigest}`, secret, { nowSec })).toBe(true);
+    expect(verifyStripeSignature(raw, `t=${staleTs},v1=${staleDigest}`, secret, { nowSec })).toBe(false);
+    expect(verifyStripeSignature(raw, `t=${freshTs},v1=deadbeef`, secret, { nowSec })).toBe(false);
+    expect(verifyStripeSignature(raw, undefined, secret, { nowSec })).toBe(false);
+  });
+
+  it('supports partial mixed-tender payment, manager-PIN refund, and Z-read variance calculation', async () => {
+    const preOrder = makeOrderRow({
+      totalMinor: 1500,
+      payments: [
+        {
+          id: 'pay-prev',
+          method: 'CASH',
+          status: 'SUCCEEDED',
+          amountMinor: 500,
+        },
+      ],
+    });
+    const orderUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const paidOrder = makeOrderRow({
+      isPaid: false,
+      version: 2,
+      payments: [
+        {
+          id: 'pay-prev',
+          method: 'CASH',
+          status: 'SUCCEEDED',
+          amountMinor: 500,
+          tenderedMinor: 500,
+          changeMinor: 0,
+          splitGuests: null,
+          providerRef: null,
+          paidAt: new Date('2026-12-21T12:10:00.000Z'),
+        },
+        {
+          id: 'pay-part-2',
+          method: 'CARD',
+          status: 'SUCCEEDED',
+          amountMinor: 500,
+          tenderedMinor: null,
+          changeMinor: null,
+          splitGuests: null,
+          providerRef: null,
+          paidAt: new Date('2026-12-21T12:15:00.000Z'),
+        },
+      ],
+    });
+
+    const txPartial = {
+      order: {
+        findUnique: vi.fn().mockResolvedValue({ ...preOrder, tableSession: null }),
+        updateMany: orderUpdateMany,
+        findUniqueOrThrow: vi.fn().mockResolvedValue(paidOrder),
+      },
+      payment: { create: vi.fn().mockResolvedValue(paidOrder.payments[1]) },
+      auditLog: { create: vi.fn().mockResolvedValue({}) },
+    };
+
+    const partialCtx = makeCtx({
+      settings: { findUnique: vi.fn().mockResolvedValue(makeBaseSettings()) },
+      featureFlags: { findUnique: vi.fn().mockResolvedValue({ stripe: false }) },
+      order: { findUnique: vi.fn().mockResolvedValue(preOrder) },
+      $transaction: vi.fn(async (cb: (tx: typeof txPartial) => Promise<unknown>) => cb(txPartial)),
+    });
+
+    const partialRes = await settleOrderPayment(partialCtx, 'ord-1', {
+      method: 'CARD',
+      amountMinor: 500,
+    });
+    expect(partialRes.paidMinor).toBe(1000);
+    expect(partialRes.remainingMinor).toBe(500);
+    expect(partialRes.tableSessionClosed).toBe(false);
+
+    // Manager-PIN refund re-opens paid state
+    const mgrPinHash = await hashSecret('2222');
+    const refundOrder = makeOrderRow({
+      isPaid: true,
+      payments: [
+        {
+          id: 'pay-r1',
+          method: 'CASH',
+          status: 'SUCCEEDED',
+          amountMinor: 1500,
+          tenderedMinor: 1500,
+          changeMinor: 0,
+          splitGuests: null,
+          providerRef: null,
+          paidAt: new Date('2026-12-21T12:15:00.000Z'),
+        },
+      ],
+    });
+    const txRefund = {
+      order: {
+        findUnique: vi.fn().mockResolvedValue(refundOrder),
+        update: vi.fn().mockResolvedValue({ ...refundOrder, isPaid: false, paidAt: null, version: 2 }),
+      },
+      payment: { update: vi.fn().mockResolvedValue({}) },
+      auditLog: { create: vi.fn().mockResolvedValue({}) },
+    };
+    const refundCtx = makeCtx({
+      staffUser: {
+        findMany: vi.fn().mockResolvedValue([
+          { id: 'mgr-1', name: 'Manager', email: 'mgr@shabankyo.local', role: 'MANAGER', pinHash: mgrPinHash },
+        ]),
+      },
+      $transaction: vi.fn(async (cb: (tx: typeof txRefund) => Promise<unknown>) => cb(txRefund)),
+    });
+    const refunded = await refundPayment(refundCtx, 'ord-1', {
+      paymentId: 'pay-r1',
+      reason: 'Wrong dish billed',
+      managerPin: '2222',
+    });
+    expect(refunded.order.isPaid).toBe(false);
+
+    // Cash Drawer Shift close computes expectedCash & variance accurately
+    const openedAt = new Date('2026-12-21T10:00:00.000Z');
+    const shiftUpdate = vi.fn().mockResolvedValue({});
+    const closedShiftRow = {
+      id: 'sh-1',
+      status: 'CLOSED' as const,
+      openingFloatMinor: 10_000,
+      expectedCashMinor: 12_500,
+      countedCashMinor: 12_400,
+      varianceMinor: -100,
+      cashSalesMinor: 3_000,
+      cardSalesMinor: 5_000,
+      splitSalesMinor: 0,
+      stripeSalesMinor: 0,
+      refundsMinor: 500,
+      notes: 'End of day',
+      openedAt,
+      closedAt: new Date('2026-12-21T22:00:00.000Z'),
+    };
+
+    const shiftFindFirst = vi
+      .fn()
+      .mockResolvedValueOnce({
+        id: 'sh-1',
+        status: 'OPEN',
+        openingFloatMinor: 10_000,
+        notes: null,
+        openedAt,
+      })
+      .mockResolvedValueOnce(null);
+
+    const txClose = {
+      cashDrawerShift: { update: shiftUpdate },
+      auditLog: { create: vi.fn().mockResolvedValue({}) },
+    };
+    const shiftCtx = makeCtx({
+      settings: { findUnique: vi.fn().mockResolvedValue(makeBaseSettings()) },
+      cashDrawerShift: {
+        findFirst: shiftFindFirst,
+        findMany: vi.fn().mockResolvedValue([closedShiftRow]),
+      },
+      payment: {
+        findMany: vi.fn().mockResolvedValue([
+          { method: 'CASH', status: 'SUCCEEDED', amountMinor: 2500, paidAt: new Date('2026-12-21T12:00:00.000Z'), refundedAt: null },
+          { method: 'CASH', status: 'REFUNDED', amountMinor: 500, paidAt: new Date('2026-12-21T13:00:00.000Z'), refundedAt: new Date('2026-12-21T13:10:00.000Z') },
+          { method: 'CARD', status: 'SUCCEEDED', amountMinor: 5000, paidAt: new Date('2026-12-21T14:00:00.000Z'), refundedAt: null },
+        ]),
+      },
+      $transaction: vi.fn(async (cb: (tx: typeof txClose) => Promise<unknown>) => cb(txClose)),
+    });
+
+    const closed = await closeCashShift(shiftCtx, { countedCashMinor: 12_400, notes: 'End of day' });
+    expect(shiftUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          expectedCashMinor: 12_500,
+          varianceMinor: -100,
+        }),
+      }),
+    );
+    expect(closed.recentClosed[0]?.varianceMinor).toBe(-100);
+    expect(openCashShift).toBeDefined();
   });
 });

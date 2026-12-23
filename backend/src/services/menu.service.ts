@@ -88,6 +88,7 @@ export async function getPublicMenu(ctx: RequestContext): Promise<PublicMenuResp
       subgroup: item.subgroup,
       isAvailable: item.isAvailable,
       isSpecial: item.isSpecial,
+      stockRemaining: item.stockRemaining ?? null,
       imageUrl: item.imageUrl,
       prepStation: item.prepStation,
       allergens: item.allergens,

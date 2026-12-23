@@ -14,6 +14,7 @@ import {
   type UpsertPosOrderRequest,
 } from '@shabankyo/shared';
 import { ConflictError, NotFoundError, ValidationError } from '../lib/errors.js';
+import { decrementStockForOrder } from '../lib/stock.js';
 import { getNowInTimezone, zonedDateTimeToUtc } from '../lib/timezone.js';
 import { realtimeBus } from '../realtime/hub.js';
 import type { RequestContext } from '../tenant/context.js';
@@ -287,6 +288,7 @@ async function preparePosLinesAndTotals(
     totals,
     promoCode: appliedPromo,
     discountLabel: labelParts.length > 0 ? labelParts.join(' + ') : null,
+    itemMap,
   };
 }
 
@@ -333,7 +335,7 @@ export async function createPosOrder(
     tableId = table.id;
   }
 
-  const { preparedLines, totals, promoCode, discountLabel } = await preparePosLinesAndTotals(
+  const { preparedLines, totals, promoCode, discountLabel, itemMap } = await preparePosLinesAndTotals(
     ctx,
     input,
     settings,
@@ -343,7 +345,8 @@ export async function createPosOrder(
   const now = new Date();
   let openedNewSession = false;
 
-  const created = await ctx.db.$transaction(async (tx) => {
+  const txResult = await ctx.db.$transaction(async (tx) => {
+    const auto86Slugs = await decrementStockForOrder(tx, ctx, input.lines, itemMap);
     let tableSessionId: string | null = null;
     let reservationId: string | null = null;
     if (tableId) {
@@ -396,7 +399,7 @@ export async function createPosOrder(
       create: { id: 'default', lastNumber: 1043 },
     });
 
-    return tx.order.create({
+    const order = await tx.order.create({
       data: {
         orderNumber: seq.lastNumber,
         publicToken,
@@ -436,9 +439,14 @@ export async function createPosOrder(
       },
       include: STAFF_ORDER_INCLUDE,
     });
+    return { order, auto86Slugs };
   });
 
-  const serialized = serializeOrder(created);
+  for (const slug of txResult.auto86Slugs) {
+    realtimeBus.publish(ctx.tenant.id, 'pos', 'MENU_UPDATED', { slug, isAvailable: false });
+  }
+
+  const serialized = serializeOrder(txResult.order);
   realtimeBus.publish(ctx.tenant.id, 'kitchen', 'ORDER_CREATED', serialized);
   realtimeBus.publish(ctx.tenant.id, 'display', 'ORDER_CREATED', {
     orderId: serialized.id,

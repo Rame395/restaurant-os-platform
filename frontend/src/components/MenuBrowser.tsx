@@ -60,10 +60,17 @@ export function MenuBrowser({ categories }: { categories: MenuCategoryPublic[] }
 
   const hintFor = (item: MenuItemPublic): string => {
     if (!item.isAvailable) return t('unavailable');
+    const stockNote =
+      item.stockRemaining != null && item.stockRemaining > 0 && item.stockRemaining <= 5
+        ? `Only ${item.stockRemaining} left`
+        : '';
     const keys = new Set(item.modifierGroups.map((g) => g.key));
-    if (keys.has('protein')) return t('hint_protein');
-    if (keys.has('spice')) return t('hint_spice');
-    return '';
+    const modHint = keys.has('protein')
+      ? t('hint_protein')
+      : keys.has('spice')
+        ? t('hint_spice')
+        : '';
+    return [modHint, stockNote].filter(Boolean).join(' · ');
   };
 
   const renderDishCard = (item: MenuItemPublic) => (
