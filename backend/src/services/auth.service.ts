@@ -3,6 +3,11 @@ import { SignJWT, jwtVerify } from 'jose';
 import type { AuthUser, StaffMemberPublic } from '@shabankyo/shared';
 import { loadEnv } from '../config/env.js';
 import { UnauthorizedError } from '../lib/errors.js';
+import {
+  assertNotLockedOut,
+  clearLoginFailures,
+  recordLoginFailure,
+} from '../lib/login-lockout.js';
 import type { RequestContext } from '../tenant/context.js';
 
 export const SESSION_COOKIE_NAME = 'sbk_session';
@@ -78,24 +83,47 @@ export async function loginWithEmail(
   input: { email: string; password: string },
 ): Promise<{ user: AuthUser; token: string }> {
   const normalizedEmail = input.email.trim().toLowerCase();
+  const lockKeys = [
+    `${ctx.tenant.id}:email:${normalizedEmail}`,
+    `${ctx.tenant.id}:ip:${ctx.ip ?? 'unknown'}`,
+  ];
+
+  try {
+    assertNotLockedOut(lockKeys);
+  } catch (err) {
+    await ctx.db.auditLog.create({
+      data: {
+        actorEmail: normalizedEmail,
+        action: 'STAFF_LOGIN_LOCKED',
+        entityType: 'StaffUser',
+        ip: ctx.ip,
+        details: { method: 'email' },
+      },
+    });
+    throw err;
+  }
+
   const staff = await ctx.db.staffUser.findUnique({
     where: { email: normalizedEmail },
   });
 
   if (!staff || !staff.active || !(await verifySecret(staff.passwordHash, input.password))) {
+    const failure = recordLoginFailure(lockKeys);
     await ctx.db.auditLog.create({
       data: {
         actorId: staff?.id ?? null,
         actorEmail: normalizedEmail,
-        action: 'STAFF_LOGIN_FAILED',
+        action: failure.lockedUntilMs ? 'STAFF_LOGIN_LOCKED' : 'STAFF_LOGIN_FAILED',
         entityType: 'StaffUser',
         entityId: staff?.id ?? null,
         ip: ctx.ip,
-        details: { method: 'email' },
+        details: { method: 'email', failures: failure.failures },
       },
     });
     throw new UnauthorizedError('Invalid email or password');
   }
+
+  clearLoginFailures(lockKeys);
 
   await ctx.db.$transaction([
     ctx.db.staffUser.update({
@@ -129,6 +157,27 @@ export async function loginWithPin(
   ctx: RequestContext,
   input: { staffId?: string; pin: string },
 ): Promise<{ user: AuthUser; token: string }> {
+  const lockKeys = [
+    `${ctx.tenant.id}:pin:${input.staffId ?? 'any'}:${ctx.ip ?? 'unknown'}`,
+    ...(input.staffId ? [`${ctx.tenant.id}:staff:${input.staffId}`] : []),
+  ];
+
+  try {
+    assertNotLockedOut(lockKeys);
+  } catch (err) {
+    await ctx.db.auditLog.create({
+      data: {
+        actorId: input.staffId ?? null,
+        action: 'STAFF_LOGIN_LOCKED',
+        entityType: 'StaffUser',
+        entityId: input.staffId ?? null,
+        ip: ctx.ip,
+        details: { method: 'pin' },
+      },
+    });
+    throw err;
+  }
+
   let matchedStaff = null;
 
   if (input.staffId) {
@@ -151,18 +200,21 @@ export async function loginWithPin(
   }
 
   if (!matchedStaff) {
+    const failure = recordLoginFailure(lockKeys);
     await ctx.db.auditLog.create({
       data: {
         actorId: input.staffId ?? null,
-        action: 'STAFF_LOGIN_FAILED',
+        action: failure.lockedUntilMs ? 'STAFF_LOGIN_LOCKED' : 'STAFF_LOGIN_FAILED',
         entityType: 'StaffUser',
         entityId: input.staffId ?? null,
         ip: ctx.ip,
-        details: { method: 'pin' },
+        details: { method: 'pin', failures: failure.failures },
       },
     });
     throw new UnauthorizedError('Invalid staff PIN');
   }
+
+  clearLoginFailures(lockKeys);
 
   await ctx.db.$transaction([
     ctx.db.staffUser.update({

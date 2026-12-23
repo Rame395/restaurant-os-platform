@@ -13,6 +13,11 @@ interface CliArgs {
   domain?: string;
   minimal: boolean;
   force: boolean;
+  noDemoStaff: boolean;
+  ownerName?: string;
+  ownerEmail?: string;
+  ownerPassword?: string;
+  ownerPin?: string;
 }
 
 function parseArgs(argv: string[]): CliArgs {
@@ -30,17 +35,33 @@ function parseArgs(argv: string[]): CliArgs {
   const domain = getFlag('--domain')?.toLowerCase();
   const minimal = argv.includes('--minimal');
   const force = argv.includes('--force');
+  const noDemoStaff = argv.includes('--no-demo-staff');
+  const ownerName = getFlag('--owner-name');
+  const ownerEmail = getFlag('--owner-email');
+  const ownerPassword = getFlag('--owner-password');
+  const ownerPin = getFlag('--owner-pin');
 
   if (!name || !slug) {
     throw new Error(
-      'Usage: pnpm tenant:create -- --name "Restaurant Name" --slug restaurant-slug [--domain host] [--minimal] [--force]',
+      'Usage: pnpm tenant:create -- --name "Restaurant Name" --slug restaurant-slug [--domain host] [--minimal] [--no-demo-staff] [--owner-email EMAIL --owner-password PASS --owner-pin PIN] [--force]',
     );
   }
   if (!/^[a-z0-9][a-z0-9-]{1,40}$/.test(slug)) {
     throw new Error('Slug must be 2-41 lowercase alphanumeric characters or hyphens.');
   }
 
-  return { name, slug, domain, minimal, force };
+  return {
+    name,
+    slug,
+    domain,
+    minimal,
+    force,
+    noDemoStaff,
+    ownerName,
+    ownerEmail,
+    ownerPassword,
+    ownerPin,
+  };
 }
 
 function buildTenantDbUrl(baseUrl: string, dbName: string): { adminUrl: string; tenantUrl: string } {
@@ -79,6 +100,36 @@ async function ensureDatabaseExists(adminUrl: string, dbName: string): Promise<v
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   const env = loadEnv();
+
+  const requireExplicitOwner = env.NODE_ENV === 'production' || args.noDemoStaff;
+  let ownerCredentials:
+    | { name: string; email: string; password: string; pin: string }
+    | undefined;
+
+  if (args.ownerEmail || args.ownerPassword || args.ownerPin) {
+    if (!args.ownerEmail || !args.ownerPassword || !args.ownerPin) {
+      throw new Error(
+        'When supplying owner credentials, --owner-email, --owner-password, and --owner-pin are all required.',
+      );
+    }
+    if (args.ownerPassword.length < 10) {
+      throw new Error('--owner-password must be at least 10 characters.');
+    }
+    if (!/^\d{4,8}$/.test(args.ownerPin)) {
+      throw new Error('--owner-pin must be 4 to 8 numeric digits.');
+    }
+    ownerCredentials = {
+      name: args.ownerName || `${args.name} Owner`,
+      email: args.ownerEmail,
+      password: args.ownerPassword,
+      pin: args.ownerPin,
+    };
+  } else if (requireExplicitOwner) {
+    throw new Error(
+      'Refusing to seed demo staff PINs in production/--no-demo-staff mode. Pass --owner-email, --owner-password, and --owner-pin.',
+    );
+  }
+
   const controlDb = getControlDb();
 
   const existingTenant = await controlDb.tenant.findUnique({ where: { slug: args.slug } });
@@ -115,6 +166,8 @@ async function main(): Promise<void> {
       minimal: args.minimal,
       force: args.force,
       databaseUrl: tenantUrl,
+      skipDemoStaff: requireExplicitOwner,
+      ownerCredentials,
     });
   } finally {
     await tenantDb.$disconnect();

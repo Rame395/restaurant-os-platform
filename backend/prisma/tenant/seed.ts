@@ -12,6 +12,13 @@ export interface SeedTenantOptions {
   minimal?: boolean;
   force?: boolean;
   databaseUrl?: string;
+  skipDemoStaff?: boolean;
+  ownerCredentials?: {
+    name: string;
+    email: string;
+    password: string;
+    pin: string;
+  };
 }
 
 const DEFAULT_THEME_TOKENS = {
@@ -279,23 +286,45 @@ export async function seedTenantDatabase(
     });
   }
 
-  for (const staff of DEV_STAFF) {
-    const existing = await db.staffUser.findUnique({ where: { email: staff.email } });
-    if (!existing) {
+  if (options.ownerCredentials) {
+    const owner = options.ownerCredentials;
+    const normalizedEmail = owner.email.trim().toLowerCase();
+    const existingOwner = await db.staffUser.findUnique({ where: { email: normalizedEmail } });
+    if (!existingOwner) {
       const [passwordHash, pinHash] = await Promise.all([
-        hashSecret(staff.password),
-        hashSecret(staff.pin),
+        hashSecret(owner.password),
+        hashSecret(owner.pin),
       ]);
       await db.staffUser.create({
         data: {
-          name: staff.name,
-          email: staff.email,
-          role: staff.role,
+          name: owner.name.trim(),
+          email: normalizedEmail,
+          role: 'OWNER',
           passwordHash,
           pinHash,
           active: true,
         },
       });
+    }
+  } else if (!options.skipDemoStaff) {
+    for (const staff of DEV_STAFF) {
+      const existing = await db.staffUser.findUnique({ where: { email: staff.email } });
+      if (!existing) {
+        const [passwordHash, pinHash] = await Promise.all([
+          hashSecret(staff.password),
+          hashSecret(staff.pin),
+        ]);
+        await db.staffUser.create({
+          data: {
+            name: staff.name,
+            email: staff.email,
+            role: staff.role,
+            passwordHash,
+            pinHash,
+            active: true,
+          },
+        });
+      }
     }
   }
 

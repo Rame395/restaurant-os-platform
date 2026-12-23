@@ -20,7 +20,8 @@
     "db:generate": "pnpm --filter @shabankyo/backend db:generate",
     "db:migrate": "pnpm --filter @shabankyo/backend db:migrate",
     "db:seed": "pnpm --filter @shabankyo/backend db:seed",
-    "tenant:create": "pnpm --filter @shabankyo/backend tenant:create"
+    "tenant:create": "pnpm --filter @shabankyo/backend tenant:create",
+    "tenant:migrate:all": "pnpm --filter @shabankyo/backend tenant:migrate:all"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",

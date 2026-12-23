@@ -39,3 +39,9 @@ export class ValidationError extends AppError {
     super(400, 'VALIDATION_ERROR', message, details);
   }
 }
+
+export class TooManyRequestsError extends AppError {
+  constructor(message = 'Too many attempts. Please wait and try again.', details?: unknown) {
+    super(429, 'TOO_MANY_REQUESTS', message, details);
+  }
+}

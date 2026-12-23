@@ -8,6 +8,7 @@ export function verifyStripeSignature(
   rawBody: string | Buffer,
   signatureHeader: string | undefined,
   secret: string,
+  options: { nowSec?: number; toleranceSec?: number } = {},
 ): boolean {
   if (!signatureHeader) return false;
   const parts = signatureHeader.split(',').map((p) => p.trim());
@@ -15,8 +16,19 @@ export function verifyStripeSignature(
   const signatures = parts.filter((p) => p.startsWith('v1=')).map((p) => p.slice(3));
   if (!timestampPart || signatures.length === 0) return false;
 
-  const timestamp = timestampPart.slice(2);
-  const payload = `${timestamp}.${Buffer.isBuffer(rawBody) ? rawBody.toString('utf8') : rawBody}`;
+  const timestampStr = timestampPart.slice(2);
+  const timestampNum = Number(timestampStr);
+  if (!Number.isFinite(timestampNum) || timestampNum <= 0) {
+    return false;
+  }
+
+  const nowSec = options.nowSec ?? Math.floor(Date.now() / 1000);
+  const toleranceSec = options.toleranceSec ?? 300;
+  if (nowSec - timestampNum > toleranceSec || timestampNum - nowSec > 60) {
+    return false;
+  }
+
+  const payload = `${timestampStr}.${Buffer.isBuffer(rawBody) ? rawBody.toString('utf8') : rawBody}`;
   const expected = createHmac('sha256', secret).update(payload, 'utf8').digest('hex');
 
   const expectedBuf = Buffer.from(expected, 'hex');

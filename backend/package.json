@@ -13,7 +13,8 @@
     "db:generate": "tsx scripts/generate-clients.ts",
     "db:migrate": "tsx scripts/migrate-all.ts",
     "db:seed": "tsx scripts/seed-all.ts",
-    "tenant:create": "tsx scripts/tenant-create.ts"
+    "tenant:create": "tsx scripts/tenant-create.ts",
+    "tenant:migrate:all": "tsx scripts/tenant-migrate-all.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.0.2",
