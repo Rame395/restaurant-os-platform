@@ -54,6 +54,7 @@ export default async function ReservationsPage({
       floor360Enabled: true,
       floors: [],
       zones: [],
+      combinations: [],
       upcomingBookings: [],
     };
   }

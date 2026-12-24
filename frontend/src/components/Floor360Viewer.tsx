@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { TableStatus } from '@shabankyo/shared';
+import type { PanoramaSpot, TableStatus } from '@shabankyo/shared';
 import type { Floor360PinNode } from './Floor360Canvas';
 
 const LazyFloor360Canvas = dynamic(() => import('./Floor360Canvas'), {
@@ -17,14 +17,24 @@ const LazyFloor360Canvas = dynamic(() => import('./Floor360Canvas'), {
 interface Floor360ViewerProps {
   floorName: string;
   panorama360Url: string;
+  spots?: PanoramaSpot[];
+  activeSpotId?: string | null;
+  onChangeSpot?: (spotId: string) => void;
+  minimap?: {
+    canvasWidth: number;
+    canvasHeight: number;
+    tables: Array<{ id: string; posX: number; posY: number; status: TableStatus }>;
+  };
   tables: Floor360PinNode[];
   mode: 'public' | 'calibrate';
   partySize?: number;
   selectedTableNumber?: number | null;
   pinningTableId?: string | null;
+  pinningLinkLabel?: string | null;
   seatsLabel?: string;
   onSelectTable?: (tb: Floor360PinNode) => void;
   onPinPoint?: (tableId: string, yaw: number, pitch: number) => void;
+  onPinLinkPoint?: (yaw: number, pitch: number) => void;
 }
 
 function detectWebGL(): boolean {
@@ -62,19 +72,26 @@ function normalizeYaw(deg: number): number {
 export function Floor360Viewer({
   floorName,
   panorama360Url,
+  spots = [],
+  activeSpotId = null,
+  onChangeSpot,
+  minimap,
   tables,
   mode,
   partySize,
   selectedTableNumber = null,
   pinningTableId = null,
+  pinningLinkLabel = null,
   seatsLabel = 'seats',
   onSelectTable,
   onPinPoint,
+  onPinLinkPoint,
 }: Floor360ViewerProps) {
   const [hasWebGL, setHasWebGL] = useState<boolean>(true);
   const [reducedMotion, setReducedMotion] = useState<boolean>(false);
   const [fov, setFov] = useState<number>(68);
   const [resetSignal, setResetSignal] = useState<number>(0);
+  const [internalSpotId, setInternalSpotId] = useState<string>(spots[0]?.id ?? '');
   const [focusTarget, setFocusTarget] = useState<{
     yaw: number;
     pitch: number;
@@ -86,6 +103,7 @@ export function Floor360Viewer({
   });
 
   const pinButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const linkButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
 
   useEffect(() => {
     setHasWebGL(detectWebGL());
@@ -94,9 +112,30 @@ export function Floor360Viewer({
     }
   }, []);
 
+  const currentSpot = useMemo(() => {
+    if (spots.length === 0) return null;
+    const requested = activeSpotId ?? internalSpotId;
+    return spots.find((s) => s.id === requested) ?? spots[0] ?? null;
+  }, [spots, activeSpotId, internalSpotId]);
+
+  const effectivePanoramaUrl = currentSpot?.panorama360Url || panorama360Url;
+  const effectiveLinks = useMemo(() => currentSpot?.links ?? [], [currentSpot]);
+
+  const switchSpot = (nextSpotId: string) => {
+    setInternalSpotId(nextSpotId);
+    onChangeSpot?.(nextSpotId);
+    setResetSignal((s) => s + 1);
+  };
+
   const pinnedTables = useMemo(
-    () => tables.filter((t) => t.panoYaw != null && t.panoPitch != null),
-    [tables],
+    () =>
+      tables.filter((t) => {
+        if (t.panoYaw == null || t.panoPitch == null) return false;
+        if (!currentSpot) return true;
+        if (!t.panoSpotId) return spots[0]?.id === currentSpot.id;
+        return t.panoSpotId === currentSpot.id;
+      }),
+    [tables, currentSpot, spots],
   );
 
   const pinningTable = useMemo(
@@ -105,6 +144,9 @@ export function Floor360Viewer({
   );
 
   const jumpToTable = (tb: Floor360PinNode) => {
+    if (tb.panoSpotId && currentSpot && tb.panoSpotId !== currentSpot.id) {
+      switchSpot(tb.panoSpotId);
+    }
     if (tb.panoYaw != null && tb.panoPitch != null) {
       setFocusTarget((prev) => ({
         yaw: tb.panoYaw!,
@@ -115,19 +157,57 @@ export function Floor360Viewer({
     onSelectTable?.(tb);
   };
 
+  const fovConePath = useMemo(() => {
+    if (!minimap || !currentSpot) return null;
+    const cx = currentSpot.mapX;
+    const cy = currentSpot.mapY;
+    const len = 140;
+    const halfFov = fov / 2;
+    const rad = (deg: number) => ((deg - 90) * Math.PI) / 180;
+    const a1 = rad(cameraInfo.yaw - halfFov);
+    const a2 = rad(cameraInfo.yaw + halfFov);
+    const x1 = cx + Math.cos(a1) * len;
+    const y1 = cy + Math.sin(a1) * len;
+    const x2 = cx + Math.cos(a2) * len;
+    const y2 = cy + Math.sin(a2) * len;
+    return `M ${cx} ${cy} L ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)} Z`;
+  }, [minimap, currentSpot, cameraInfo.yaw, fov]);
+
   return (
     <div className="pano-shell" data-testid="floor-360-viewer">
+      {spots.length > 0 && (
+        <div className="pano-spots-bar">
+          <span className="pano-jump-lbl">Vantage spot:</span>
+          {spots.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              className={`pano-jump-pill ${currentSpot?.id === s.id ? 'active' : ''}`}
+              onClick={() => switchSpot(s.id)}
+            >
+              {s.name}
+            </button>
+          ))}
+        </div>
+      )}
       <div
-        className={`pano-stage ${mode === 'calibrate' && pinningTableId ? 'is-calibrating' : ''}`}
+        className={`pano-stage ${mode === 'calibrate' && (pinningTableId || pinningLinkLabel) ? 'is-calibrating' : ''}`}
       >
         <div className="pano-hud">
-          {mode === 'calibrate' && pinningTable ? (
+          {mode === 'calibrate' && pinningLinkLabel ? (
+            <div className="pano-hud-pill is-prompt">
+              Click inside the 360° view to place teleport link → {pinningLinkLabel}
+            </div>
+          ) : mode === 'calibrate' && pinningTable ? (
             <div className="pano-hud-pill is-prompt">
               Click anywhere inside the 360° view to place Table {pinningTable.tableNumber}
             </div>
           ) : (
             <div className="pano-hud-pill">
-              <span>{floorName} · 360° View</span>
+              <span>
+                {floorName}
+                {currentSpot ? ` · ${currentSpot.name}` : ''} · 360° View
+              </span>
               <small style={{ color: '#D9D3C8' }}>
                 Drag to look around · {cameraInfo.yaw}°, {cameraInfo.pitch}°
               </small>
@@ -169,8 +249,9 @@ export function Floor360Viewer({
         {hasWebGL ? (
           <>
             <LazyFloor360Canvas
-              panorama360Url={panorama360Url}
+              panorama360Url={effectivePanoramaUrl}
               pins={pinnedTables}
+              links={effectiveLinks}
               mode={mode}
               fov={fov}
               resetSignal={resetSignal}
@@ -178,13 +259,34 @@ export function Floor360Viewer({
               partySize={partySize}
               selectedTableNumber={selectedTableNumber}
               pinningTableId={pinningTableId}
+              pinningLinkActive={Boolean(pinningLinkLabel)}
               reducedMotion={reducedMotion}
               pinButtonRefs={pinButtonRefs}
+              linkButtonRefs={linkButtonRefs}
               onPinPoint={onPinPoint}
+              onPinLinkPoint={onPinLinkPoint}
               onCameraChange={(yaw, pitch) => setCameraInfo({ yaw, pitch })}
             />
 
             <div className="pano-pins-layer">
+              {effectiveLinks.map((lnk, idx) => {
+                const key = `${lnk.targetSpotId}:${idx}`;
+                return (
+                  <button
+                    key={key}
+                    ref={(el) => {
+                      if (el) linkButtonRefs.current.set(key, el);
+                      else linkButtonRefs.current.delete(key);
+                    }}
+                    type="button"
+                    className="pano-link-pin"
+                    style={{ display: 'none' }}
+                    onClick={() => switchSpot(lnk.targetSpotId)}
+                  >
+                    Go to {lnk.label} →
+                  </button>
+                );
+              })}
               {pinnedTables.map((tb) => {
                 const stCls = statusClass(tb.status);
                 const isSel =
@@ -245,7 +347,7 @@ export function Floor360Viewer({
             }}
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={panorama360Url} alt={`${floorName} panorama`} />
+            <img src={effectivePanoramaUrl} alt={`${floorName} panorama`} />
             {pinnedTables.map((tb) => {
               const xPct = ((normalizeYaw(tb.panoYaw!) + 180) / 360) * 100;
               const yPct = ((80 - tb.panoPitch!) / 160) * 100;
@@ -268,6 +370,37 @@ export function Floor360Viewer({
                 </button>
               );
             })}
+          </div>
+        )}
+
+        {minimap && currentSpot && (
+          <div className="pano-minimap" aria-hidden="true">
+            <svg
+              viewBox={`0 0 ${minimap.canvasWidth} ${minimap.canvasHeight}`}
+              width="100%"
+              height="100%"
+              preserveAspectRatio="xMidYMid meet"
+            >
+              {minimap.tables.map((t) => (
+                <circle
+                  key={t.id}
+                  cx={t.posX + 40}
+                  cy={t.posY + 30}
+                  r={14}
+                  fill={t.status === 'AVAILABLE' ? '#2B6E3F' : '#8B857C'}
+                  opacity={0.8}
+                />
+              ))}
+              {fovConePath && <path d={fovConePath} fill="#9E1B1B" opacity={0.45} />}
+              <circle
+                cx={currentSpot.mapX}
+                cy={currentSpot.mapY}
+                r={18}
+                fill="#FFFFFF"
+                stroke="#9E1B1B"
+                strokeWidth={8}
+              />
+            </svg>
           </div>
         )}
       </div>

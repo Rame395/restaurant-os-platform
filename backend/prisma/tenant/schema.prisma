@@ -134,6 +134,14 @@ enum TableShape {
   BAR
 }
 
+enum WaitlistStatus {
+  WAITING
+  OFFERED
+  CLAIMED
+  EXPIRED
+  CANCELLED
+}
+
 model Settings {
   id                     String   @id @default("default")
   name                   String
@@ -291,17 +299,20 @@ model Floor {
   id           String        @id @default(cuid())
   key          String        @unique
   name         String
-  level        Int           @default(0)
-  canvasWidth  Int           @default(960)
-  canvasHeight   Int           @default(560)
-  fixtures       Json          @default("[]")
+  level          Int                    @default(0)
+  canvasWidth    Int                    @default(960)
+  canvasHeight   Int                    @default(560)
+  fixtures       Json                   @default("[]")
+  blueprintUrl   String?
   panorama360Url String?
-  isActive       Boolean       @default(true)
-  sortOrder    Int           @default(0)
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
-  zones        FloorZone[]
-  tables       DiningTable[]
+  panoramaSpots  Json                   @default("[]")
+  isActive       Boolean                @default(true)
+  sortOrder      Int                    @default(0)
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+  zones          FloorZone[]
+  tables         DiningTable[]
+  combinations   CombinableTableGroup[]
 
   @@index([sortOrder])
   @@index([level])
@@ -339,6 +350,7 @@ model DiningTable {
   rotationDeg   Int            @default(0)
   panoYaw       Float?
   panoPitch     Float?
+  panoSpotId    String?
   viewPhotoUrl  String?
   status        TableStatus    @default(AVAILABLE)
   isActive      Boolean        @default(true)
@@ -401,9 +413,10 @@ model DeviceToken {
 
 model Reservation {
   id          String            @id @default(cuid())
-  ref         String            @unique
-  tableId     String
-  customerId  String?
+  ref              String            @unique
+  tableId          String
+  combinedTableIds String[]          @default([])
+  customerId       String?
   date        String            // YYYY-MM-DD in tenant timezone
   time        String            // HH:mm in tenant timezone
   slotStartAt DateTime          @db.Timestamptz(3)
@@ -686,4 +699,69 @@ model CashDrawerShift {
   updatedAt         DateTime        @updatedAt
 
   @@index([status, openedAt])
+}
+
+model TableHold {
+  id          String   @id @default(cuid())
+  tableIds    String[]
+  date        String
+  time        String
+  slotStartAt DateTime @db.Timestamptz(3)
+  slotEndAt   DateTime @db.Timestamptz(3)
+  holdToken   String   @unique
+  partySize   Int
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+
+  @@index([date, expiresAt])
+  @@index([expiresAt])
+}
+
+model CombinableTableGroup {
+  id        String   @id @default(cuid())
+  name      String
+  floorId   String?
+  tableIds  String[]
+  minSeats  Int
+  maxSeats  Int
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  floor     Floor?   @relation(fields: [floorId], references: [id], onDelete: SetNull)
+
+  @@index([floorId])
+}
+
+model WaitlistEntry {
+  id               String         @id @default(cuid())
+  date             String
+  time             String
+  partySize        Int
+  preferredFloorId String?
+  preferredZoneId  String?
+  guestName        String
+  guestPhone       String
+  guestEmail       String
+  notes            String?
+  status           WaitlistStatus @default(WAITING)
+  claimToken       String         @unique
+  offeredTableId   String?
+  offeredAt        DateTime?
+  offerExpiresAt   DateTime?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  @@index([date, status])
+}
+
+model IdempotencyRecord {
+  key          String   @id
+  method       String
+  path         String
+  statusCode   Int
+  responseBody Json
+  createdAt    DateTime @default(now())
+  expiresAt    DateTime
+
+  @@index([expiresAt])
 }

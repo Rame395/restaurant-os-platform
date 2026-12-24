@@ -7,7 +7,7 @@ import {
   TableShapeSchema,
   TableStatusSchema,
 } from '../enums.js';
-import { FloorFixtureSchema } from './reservations.js';
+import { FloorFixtureSchema, PanoramaSpotSchema } from './reservations.js';
 import {
   FeatureFlagsSchema,
   OpeningHoursItemSchema,
@@ -144,7 +144,9 @@ export const AdminFloorViewSchema = z.object({
   canvasWidth: z.number().int(),
   canvasHeight: z.number().int(),
   fixtures: z.array(FloorFixtureSchema).default([]),
+  blueprintUrl: z.string().nullable().default(null),
   panorama360Url: z.string().nullable().default(null),
+  panoramaSpots: z.array(PanoramaSpotSchema).default([]),
   isActive: z.boolean(),
   sortOrder: z.number().int(),
   tableCount: z.number().int().default(0),
@@ -163,7 +165,9 @@ export const AdminFloorInputSchema = z.object({
   canvasWidth: z.number().int().min(480).max(2000).default(960),
   canvasHeight: z.number().int().min(320).max(1400).default(560),
   fixtures: z.array(FloorFixtureSchema).default([]),
+  blueprintUrl: z.string().trim().max(2_400_000).nullable().optional(),
   panorama360Url: z.string().trim().max(2_400_000).nullable().optional(),
+  panoramaSpots: z.array(PanoramaSpotSchema).default([]),
   isActive: z.boolean().default(true),
   sortOrder: z.number().int().min(0).max(999).default(10),
 });
@@ -175,7 +179,9 @@ export const AdminFloorUpdateSchema = z.object({
   canvasWidth: z.number().int().min(480).max(2000).optional(),
   canvasHeight: z.number().int().min(320).max(1400).optional(),
   fixtures: z.array(FloorFixtureSchema).optional(),
+  blueprintUrl: z.string().trim().max(2_400_000).nullable().optional(),
   panorama360Url: z.string().trim().max(2_400_000).nullable().optional(),
+  panoramaSpots: z.array(PanoramaSpotSchema).optional(),
   isActive: z.boolean().optional(),
   sortOrder: z.number().int().min(0).max(999).optional(),
 });
@@ -195,6 +201,7 @@ export const AdminFloorLayoutSaveSchema = z.object({
   canvasWidth: z.number().int().min(480).max(2000),
   canvasHeight: z.number().int().min(320).max(1400),
   fixtures: z.array(FloorFixtureSchema),
+  blueprintUrl: z.string().trim().max(2_400_000).nullable().optional(),
   panorama360Url: z.string().trim().max(2_400_000).nullable().optional(),
   tables: z.array(AdminFloorLayoutTableItemSchema),
 });
@@ -202,11 +209,13 @@ export type AdminFloorLayoutSave = z.infer<typeof AdminFloorLayoutSaveSchema>;
 
 export const SaveFloor360CalibrationSchema = z.object({
   panorama360Url: z.string().trim().max(2_400_000).nullable().optional(),
+  panoramaSpots: z.array(PanoramaSpotSchema).optional(),
   pins: z.array(
     z.object({
       tableId: z.string().min(1),
       panoYaw: z.number().min(-180).max(180).nullable(),
       panoPitch: z.number().min(-85).max(85).nullable(),
+      panoSpotId: z.string().nullable().optional(),
     }),
   ),
 });
@@ -252,6 +261,7 @@ export const AdminTableViewSchema = z.object({
   rotationDeg: z.number().int().default(0),
   panoYaw: z.number().nullable().default(null),
   panoPitch: z.number().nullable().default(null),
+  panoSpotId: z.string().nullable().default(null),
   viewPhotoUrl: z.string().nullable().default(null),
   status: TableStatusSchema,
   isActive: z.boolean(),
@@ -273,15 +283,39 @@ export const AdminTableInputSchema = z.object({
   rotationDeg: z.number().int().min(-360).max(360).default(0),
   panoYaw: z.number().min(-180).max(180).nullable().optional(),
   panoPitch: z.number().min(-85).max(85).nullable().optional(),
+  panoSpotId: z.string().nullable().optional(),
   viewPhotoUrl: z.string().trim().max(350_000).nullable().optional(),
   isActive: z.boolean().default(true),
 });
 export type AdminTableInput = z.infer<typeof AdminTableInputSchema>;
 
+export const AdminCombinableGroupViewSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  floorId: z.string().nullable().default(null),
+  tableIds: z.array(z.string()),
+  tableNumbers: z.array(z.number().int()),
+  minSeats: z.number().int(),
+  maxSeats: z.number().int(),
+  isActive: z.boolean(),
+});
+export type AdminCombinableGroupView = z.infer<typeof AdminCombinableGroupViewSchema>;
+
+export const AdminCombinableGroupInputSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  floorId: z.string().min(1).nullable().optional(),
+  tableIds: z.array(z.string().min(1)).min(2).max(8),
+  minSeats: z.number().int().min(1).max(40),
+  maxSeats: z.number().int().min(2).max(40),
+  isActive: z.boolean().default(true),
+});
+export type AdminCombinableGroupInput = z.infer<typeof AdminCombinableGroupInputSchema>;
+
 export const AdminTablesResponseSchema = z.object({
   floors: z.array(AdminFloorViewSchema).default([]),
   zones: z.array(AdminZoneViewSchema),
   tables: z.array(AdminTableViewSchema),
+  combinations: z.array(AdminCombinableGroupViewSchema).default([]),
 });
 export type AdminTablesResponse = z.infer<typeof AdminTablesResponseSchema>;
 

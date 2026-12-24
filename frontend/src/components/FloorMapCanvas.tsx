@@ -22,7 +22,9 @@ export interface FloorMapTableNode {
 }
 
 interface FloorMapCanvasProps {
-  floor: Pick<PublicFloor, 'id' | 'name' | 'canvasWidth' | 'canvasHeight' | 'fixtures'>;
+  floor: Pick<PublicFloor, 'id' | 'name' | 'canvasWidth' | 'canvasHeight' | 'fixtures'> & {
+    blueprintUrl?: string | null;
+  };
   tables: FloorMapTableNode[];
   mode: 'public' | 'staff' | 'editor';
   partySize?: number;
@@ -160,6 +162,15 @@ export function FloorMapCanvas({
         style={{ aspectRatio: `${width} / ${height}` }}
         aria-label={`${floor.name} floor map`}
       >
+        {mode === 'editor' && floor.blueprintUrl && (
+          /* eslint-disable-next-line @next/next/no-img-element */
+          <img
+            src={floor.blueprintUrl}
+            alt={`${floor.name} architectural blueprint`}
+            className="floor-blueprint-underlay"
+            draggable={false}
+          />
+        )}
         {/* Architectural Fixtures / Landmarks */}
         {floor.fixtures.map((fx) => {
           const isEditorSel =

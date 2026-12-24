@@ -439,6 +439,75 @@ export default function StaffFloorPage() {
                 ))}
               </div>
             )}
+
+            <h2 className="h3 mt-6">Waitlist · {floor.date}</h2>
+            {(floor.waitlist?.length ?? 0) === 0 ? (
+              <p className="text-stone text-[14px]">No active guests on today&apos;s waitlist.</p>
+            ) : (
+              <div className="grid gap-3">
+                {floor.waitlist!.map((w) => (
+                  <div
+                    key={w.id}
+                    className="p-3.5 border border-line rounded-[4px] bg-canvas flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <b className="num">{w.time}</b>
+                        <span className="text-[13px] font-semibold">{w.partySize} guests</span>
+                        <span className="tagm">{w.status}</span>
+                        {w.offeredTableNumber && (
+                          <span className="text-[12px] text-ok font-semibold">
+                            Offered T{w.offeredTableNumber}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[14px] font-semibold mt-1">{w.guestName}</p>
+                      {(w.guestPhone || w.guestEmail) && (
+                        <p className="text-[12px] text-stone">
+                          {w.guestPhone} {w.guestEmail ? `· ${w.guestEmail}` : ''}
+                        </p>
+                      )}
+                      {w.notes && <p className="text-[12px] text-crimson mt-1">{w.notes}</p>}
+                    </div>
+
+                    {(w.status === 'WAITING' || w.status === 'OFFERED') && (
+                      <div className="flex gap-2">
+                        {w.status === 'WAITING' && (
+                          <button
+                            type="button"
+                            disabled={busyId === w.id}
+                            onClick={() =>
+                              void runAction(w.id, () =>
+                                apiFetch(`/api/v1/floor/waitlist/${w.id}/offer`, {
+                                  method: 'POST',
+                                }),
+                              )
+                            }
+                            className="h-[36px] px-3 bg-ok text-white rounded-[4px] text-[12.5px] font-semibold"
+                          >
+                            Offer Table
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={busyId === w.id}
+                          onClick={() =>
+                            void runAction(w.id, () =>
+                              apiFetch(`/api/v1/floor/waitlist/${w.id}/cancel`, {
+                                method: 'POST',
+                              }),
+                            )
+                          }
+                          className="h-[36px] px-3 border border-line bg-white rounded-[4px] text-[12.5px] font-semibold text-stone hover:border-ink"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </main>

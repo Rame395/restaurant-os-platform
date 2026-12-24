@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
+  AdminCombinableGroupInputSchema,
   AdminFloorInputSchema,
   AdminFloorLayoutSaveSchema,
   AdminFloorUpdateSchema,
@@ -22,6 +23,7 @@ import {
 } from '@shabankyo/shared';
 import { requireRole } from '../middleware/auth.js';
 import {
+  createCombinableGroup,
   createDiningTable,
   createFloor,
   createFloorZone,
@@ -32,6 +34,7 @@ import {
   createPromo,
   createSpecialDay,
   createStaffMember,
+  deleteCombinableGroup,
   deleteCustomerDataByEmail,
   deleteDiningTable,
   deleteFloor,
@@ -216,6 +219,24 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
     const { id } = IdParamSchema.parse(request.params);
     return getTableQrLink(request.ctx, id);
   });
+  app.post(
+    '/api/v1/admin/tables/combinations',
+    { preHandler: [adminGuard] },
+    async (request, reply) => {
+      const body = AdminCombinableGroupInputSchema.parse(request.body);
+      const created = await createCombinableGroup(request.ctx, body);
+      return reply.status(201).send(created);
+    },
+  );
+  app.delete(
+    '/api/v1/admin/tables/combinations/:id',
+    { preHandler: [adminGuard] },
+    async (request) => {
+      const { id } = IdParamSchema.parse(request.params);
+      await deleteCombinableGroup(request.ctx, id);
+      return { ok: true };
+    },
+  );
 
   /* Opening Hours & Special Days */
   app.get('/api/v1/admin/hours', { preHandler: [adminGuard] }, async (request) => {

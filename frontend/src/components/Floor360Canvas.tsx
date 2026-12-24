@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
-import type { TableStatus } from '@shabankyo/shared';
+import type { PanoramaSpotLink, TableStatus } from '@shabankyo/shared';
 
 export interface Floor360PinNode {
   id: string;
@@ -16,12 +16,14 @@ export interface Floor360PinNode {
   reservedTime?: string | null;
   panoYaw: number | null;
   panoPitch: number | null;
+  panoSpotId?: string | null;
   viewPhotoUrl?: string | null;
 }
 
 export interface Floor360CanvasProps {
   panorama360Url: string;
   pins: Floor360PinNode[];
+  links?: PanoramaSpotLink[];
   mode: 'public' | 'calibrate';
   fov: number;
   resetSignal: number;
@@ -29,9 +31,12 @@ export interface Floor360CanvasProps {
   partySize?: number;
   selectedTableNumber?: number | null;
   pinningTableId?: string | null;
+  pinningLinkActive?: boolean;
   reducedMotion?: boolean;
   pinButtonRefs: MutableRefObject<Map<string, HTMLButtonElement>>;
+  linkButtonRefs?: MutableRefObject<Map<string, HTMLButtonElement>>;
   onPinPoint?: (tableId: string, yaw: number, pitch: number) => void;
+  onPinLinkPoint?: (yaw: number, pitch: number) => void;
   onCameraChange?: (yaw: number, pitch: number) => void;
 }
 
@@ -83,14 +88,18 @@ function buildFallbackPanoramaTexture(): THREE.CanvasTexture {
 interface SceneProps {
   panorama360Url: string;
   pins: Floor360PinNode[];
+  links: PanoramaSpotLink[];
   fov: number;
   resetSignal: number;
   focusTarget: { yaw: number; pitch: number; seq: number } | null;
   mode: 'public' | 'calibrate';
   pinningTableId?: string | null;
+  pinningLinkActive?: boolean;
   reducedMotion?: boolean;
   pinButtonRefs: MutableRefObject<Map<string, HTMLButtonElement>>;
+  linkButtonRefs?: MutableRefObject<Map<string, HTMLButtonElement>>;
   onPinPoint?: (tableId: string, yaw: number, pitch: number) => void;
+  onPinLinkPoint?: (yaw: number, pitch: number) => void;
   onCameraChange?: (yaw: number, pitch: number) => void;
   camAnglesRef: MutableRefObject<{ yaw: number; pitch: number; targetYaw: number; targetPitch: number }>;
 }
@@ -98,14 +107,18 @@ interface SceneProps {
 function PanoramaScene({
   panorama360Url,
   pins,
+  links,
   fov,
   resetSignal,
   focusTarget,
   mode,
   pinningTableId,
+  pinningLinkActive,
   reducedMotion,
   pinButtonRefs,
+  linkButtonRefs,
   onPinPoint,
+  onPinLinkPoint,
   onCameraChange,
   camAnglesRef,
 }: SceneProps) {
@@ -176,6 +189,15 @@ function PanoramaScene({
     [pins],
   );
 
+  const linkVectors = useMemo(
+    () =>
+      links.map((l, idx) => ({
+        key: `${l.targetSpotId}:${idx}`,
+        vec: sphericalToCartesian(l.yaw, l.pitch, 43),
+      })),
+    [links],
+  );
+
   const lookVec = useMemo(() => new THREE.Vector3(), []);
   const projVec = useMemo(() => new THREE.Vector3(), []);
   const camDir = useMemo(() => new THREE.Vector3(), []);
@@ -223,10 +245,39 @@ function PanoramaScene({
       btn.style.left = `${px}px`;
       btn.style.top = `${py}px`;
     }
+
+    if (linkButtonRefs) {
+      for (const l of linkVectors) {
+        const lbtn = linkButtonRefs.current.get(l.key);
+        if (!lbtn) continue;
+        pinDir.copy(l.vec).normalize();
+        if (pinDir.dot(camDir) <= 0.15) {
+          lbtn.style.display = 'none';
+          continue;
+        }
+        projVec.copy(l.vec).project(camera);
+        const px = ((projVec.x + 1) / 2) * size.width;
+        const py = ((-projVec.y + 1) / 2) * size.height;
+        if (px < -80 || px > size.width + 80 || py < -40 || py > size.height + 60) {
+          lbtn.style.display = 'none';
+          continue;
+        }
+        lbtn.style.display = 'inline-flex';
+        lbtn.style.left = `${px}px`;
+        lbtn.style.top = `${py}px`;
+      }
+    }
   });
 
   const handleSphereClick = (e: ThreeEvent<MouseEvent>) => {
-    if (mode !== 'calibrate' || !pinningTableId || e.delta > 6) return;
+    if (mode !== 'calibrate' || e.delta > 6) return;
+    if (pinningLinkActive) {
+      e.stopPropagation();
+      const { yaw, pitch } = cartesianToSpherical(e.point);
+      onPinLinkPoint?.(yaw, pitch);
+      return;
+    }
+    if (!pinningTableId) return;
     e.stopPropagation();
     const { yaw, pitch } = cartesianToSpherical(e.point);
     onPinPoint?.(pinningTableId, yaw, pitch);
@@ -243,14 +294,18 @@ function PanoramaScene({
 export default function Floor360Canvas({
   panorama360Url,
   pins,
+  links = [],
   mode,
   fov,
   resetSignal,
   focusTarget,
   pinningTableId,
+  pinningLinkActive,
   reducedMotion,
   pinButtonRefs,
+  linkButtonRefs,
   onPinPoint,
+  onPinLinkPoint,
   onCameraChange,
 }: Floor360CanvasProps) {
   const camAnglesRef = useRef({ yaw: 0, pitch: -12, targetYaw: 0, targetPitch: -12 });
@@ -299,14 +354,18 @@ export default function Floor360Canvas({
         <PanoramaScene
           panorama360Url={panorama360Url}
           pins={pins}
+          links={links}
           fov={fov}
           resetSignal={resetSignal}
           focusTarget={focusTarget}
           mode={mode}
           pinningTableId={pinningTableId}
+          pinningLinkActive={pinningLinkActive}
           reducedMotion={reducedMotion}
           pinButtonRefs={pinButtonRefs}
+          linkButtonRefs={linkButtonRefs}
           onPinPoint={onPinPoint}
+          onPinLinkPoint={onPinLinkPoint}
           onCameraChange={onCameraChange}
           camAnglesRef={camAnglesRef}
         />

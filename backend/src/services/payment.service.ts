@@ -32,6 +32,7 @@ import type { RequestContext } from '../tenant/context.js';
 import { verifySecret } from './auth.service.js';
 import { resolvePaymentProvider } from './payment-provider.js';
 import { serializeOrder, STAFF_ORDER_INCLUDE } from './pos.service.js';
+import { offerWaitlistForFreedTable } from './waitlist.service.js';
 
 function addDaysYmd(ymd: string, days: number): string {
   const [y, m, d] = ymd.split('-').map(Number);
@@ -364,6 +365,7 @@ export async function settleOrderPayment(
     }
 
     let tableSessionClosed = false;
+    let freedTableId: string | null = null;
     let freedTableNumber: number | null = null;
     let newTableStatus: TableStatus | null = null;
     let completedReservationId: string | null = null;
@@ -491,6 +493,7 @@ export async function settleOrderPayment(
         });
 
         tableSessionClosed = true;
+        freedTableId = targetTable.id;
         freedTableNumber = targetTable.tableNumber;
         newTableStatus = nextStatus;
       }
@@ -509,6 +512,7 @@ export async function settleOrderPayment(
       updatedOrder,
       payment,
       tableSessionClosed,
+      freedTableId,
       freedTableNumber,
       newTableStatus,
       completedReservationId,
@@ -538,6 +542,15 @@ export async function settleOrderPayment(
       completedReservationId: txResult.completedReservationId,
     });
     realtimeBus.publish(ctx.tenant.id, 'public-floor', 'FLOOR_UPDATED', {});
+    if (txResult.newTableStatus === 'AVAILABLE' && txResult.freedTableId) {
+      offerWaitlistForFreedTable(
+        ctx,
+        txResult.freedTableId,
+        getNowInTimezone(settings.timezone).date,
+      ).catch((err) => {
+        console.warn('Waitlist auto-offer after table settlement failed:', err);
+      });
+    }
   }
 
   return SettlePaymentResponseSchema.parse({

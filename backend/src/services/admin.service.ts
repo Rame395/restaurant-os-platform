@@ -1,4 +1,5 @@
 import {
+  AdminCombinableGroupViewSchema,
   AdminFloorViewSchema,
   AdminHoursResponseSchema,
   AdminMenuCategoryViewSchema,
@@ -17,8 +18,11 @@ import {
   AdminZoneViewSchema,
   FeatureFlagsSchema,
   FloorFixtureSchema,
+  PanoramaSpotSchema,
   TableQrLinkResponseSchema,
   ThemeTokensSchema,
+  type AdminCombinableGroupInput,
+  type AdminCombinableGroupView,
   type AdminFloorInput,
   type AdminFloorLayoutSave,
   type AdminFloorUpdate,
@@ -48,6 +52,7 @@ import {
   type CreateSpecialDayRequest,
   type CreateStaffRequest,
   type FloorFixture,
+  type PanoramaSpot,
   type SaveFloor360Calibration,
   type TableQrLinkResponse,
   type UpdateAdminSettingsRequest,
@@ -720,6 +725,16 @@ function parseFloorFixtures(raw: unknown): FloorFixture[] {
   return parsed;
 }
 
+function parsePanoramaSpots(raw: unknown): PanoramaSpot[] {
+  if (!Array.isArray(raw)) return [];
+  const parsed: PanoramaSpot[] = [];
+  for (const item of raw) {
+    const res = PanoramaSpotSchema.safeParse(item);
+    if (res.success) parsed.push(res.data);
+  }
+  return parsed;
+}
+
 function serializeFloor(
   f: {
     id: string;
@@ -729,7 +744,9 @@ function serializeFloor(
     canvasWidth: number;
     canvasHeight: number;
     fixtures: unknown;
+    blueprintUrl?: string | null;
     panorama360Url?: string | null;
+    panoramaSpots?: unknown;
     isActive: boolean;
     sortOrder: number;
     _count?: { tables: number };
@@ -744,7 +761,9 @@ function serializeFloor(
     canvasWidth: f.canvasWidth,
     canvasHeight: f.canvasHeight,
     fixtures: parseFloorFixtures(f.fixtures),
+    blueprintUrl: f.blueprintUrl ?? null,
     panorama360Url: f.panorama360Url ?? null,
+    panoramaSpots: parsePanoramaSpots(f.panoramaSpots),
     isActive: f.isActive,
     sortOrder: f.sortOrder,
     tableCount: explicitCount ?? f._count?.tables ?? 0,
@@ -769,6 +788,7 @@ function serializeAdminTable(t: {
   rotationDeg: number;
   panoYaw?: number | null;
   panoPitch?: number | null;
+  panoSpotId?: string | null;
   viewPhotoUrl?: string | null;
   status: AdminTableView['status'];
   isActive: boolean;
@@ -791,6 +811,7 @@ function serializeAdminTable(t: {
     rotationDeg: t.rotationDeg,
     panoYaw: t.panoYaw ?? null,
     panoPitch: t.panoPitch ?? null,
+    panoSpotId: t.panoSpotId ?? null,
     viewPhotoUrl: t.viewPhotoUrl ?? null,
     status: t.status,
     isActive: t.isActive,
@@ -798,7 +819,7 @@ function serializeAdminTable(t: {
 }
 
 export async function listAdminTables(ctx: RequestContext): Promise<AdminTablesResponse> {
-  const [floors, zones, tables] = await Promise.all([
+  const [floors, zones, tables, combinations] = await Promise.all([
     ctx.db.floor.findMany({
       orderBy: [{ sortOrder: 'asc' }, { level: 'asc' }],
       include: { _count: { select: { tables: true } } },
@@ -811,7 +832,14 @@ export async function listAdminTables(ctx: RequestContext): Promise<AdminTablesR
         floor: { select: { name: true } },
       },
     }),
+    ctx.db.combinableTableGroup?.findMany
+      ? ctx.db.combinableTableGroup.findMany({
+          orderBy: { name: 'asc' },
+        })
+      : Promise.resolve([]),
   ]);
+
+  const tableNumberById = new Map(tables.map((t) => [t.id, t.tableNumber]));
 
   return AdminTablesResponseSchema.parse({
     floors: floors.map((f) => serializeFloor(f)),
@@ -825,6 +853,20 @@ export async function listAdminTables(ctx: RequestContext): Promise<AdminTablesR
       }),
     ),
     tables: tables.map(serializeAdminTable),
+    combinations: combinations.map((c) =>
+      AdminCombinableGroupViewSchema.parse({
+        id: c.id,
+        name: c.name,
+        floorId: c.floorId ?? null,
+        tableIds: c.tableIds,
+        tableNumbers: c.tableIds
+          .map((id) => tableNumberById.get(id))
+          .filter((n): n is number => typeof n === 'number'),
+        minSeats: c.minSeats,
+        maxSeats: c.maxSeats,
+        isActive: c.isActive,
+      }),
+    ),
   });
 }
 
@@ -834,11 +876,18 @@ export async function createFloor(
 ): Promise<AdminFloorView> {
   const exists = await ctx.db.floor.findUnique({ where: { key: input.key } });
   if (exists) throw new ConflictError(`Floor key "${input.key}" already exists`);
+  const blueprintUrl = sanitizeMediaImageUrl(input.blueprintUrl, 2_400_000, 'Blueprint URL');
   const panorama360Url = sanitizeMediaImageUrl(
     input.panorama360Url,
     2_400_000,
     '360° panorama URL',
   );
+  const sanitizedSpots = (input.panoramaSpots ?? []).map((spot) => ({
+    ...spot,
+    panorama360Url:
+      sanitizeMediaImageUrl(spot.panorama360Url, 2_400_000, `360° spot "${spot.name}" URL`) ??
+      spot.panorama360Url,
+  }));
 
   const created = await ctx.db.$transaction(async (tx) => {
     const floor = await tx.floor.create({
@@ -849,7 +898,9 @@ export async function createFloor(
         canvasWidth: input.canvasWidth,
         canvasHeight: input.canvasHeight,
         fixtures: input.fixtures as Prisma.InputJsonValue,
+        blueprintUrl,
         panorama360Url,
+        panoramaSpots: sanitizedSpots as unknown as Prisma.InputJsonValue,
         isActive: input.isActive,
         sortOrder: input.sortOrder,
       },
@@ -891,9 +942,25 @@ export async function updateFloor(
     }
   }
 
+  const blueprintUrl =
+    input.blueprintUrl !== undefined
+      ? sanitizeMediaImageUrl(input.blueprintUrl, 2_400_000, 'Blueprint URL')
+      : undefined;
   const panorama360Url =
     input.panorama360Url !== undefined
       ? sanitizeMediaImageUrl(input.panorama360Url, 2_400_000, '360° panorama URL')
+      : undefined;
+  const sanitizedSpots =
+    input.panoramaSpots !== undefined
+      ? input.panoramaSpots.map((spot) => ({
+          ...spot,
+          panorama360Url:
+            sanitizeMediaImageUrl(
+              spot.panorama360Url,
+              2_400_000,
+              `360° spot "${spot.name}" URL`,
+            ) ?? spot.panorama360Url,
+        }))
       : undefined;
 
   const updated = await ctx.db.$transaction(async (tx) => {
@@ -905,7 +972,11 @@ export async function updateFloor(
         ...(input.canvasWidth !== undefined ? { canvasWidth: input.canvasWidth } : {}),
         ...(input.canvasHeight !== undefined ? { canvasHeight: input.canvasHeight } : {}),
         ...(input.fixtures !== undefined ? { fixtures: input.fixtures as Prisma.InputJsonValue } : {}),
+        ...(blueprintUrl !== undefined ? { blueprintUrl } : {}),
         ...(panorama360Url !== undefined ? { panorama360Url } : {}),
+        ...(sanitizedSpots !== undefined
+          ? { panoramaSpots: sanitizedSpots as unknown as Prisma.InputJsonValue }
+          : {}),
         ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
         ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
       },
@@ -969,6 +1040,10 @@ export async function saveFloorLayout(
 ): Promise<AdminFloorView> {
   const existing = await ctx.db.floor.findUnique({ where: { id } });
   if (!existing) throw new NotFoundError('Floor not found');
+  const blueprintUrl =
+    input.blueprintUrl !== undefined
+      ? sanitizeMediaImageUrl(input.blueprintUrl, 2_400_000, 'Blueprint URL')
+      : undefined;
   const panorama360Url =
     input.panorama360Url !== undefined
       ? sanitizeMediaImageUrl(input.panorama360Url, 2_400_000, '360° panorama URL')
@@ -981,6 +1056,7 @@ export async function saveFloorLayout(
         canvasWidth: input.canvasWidth,
         canvasHeight: input.canvasHeight,
         fixtures: input.fixtures as Prisma.InputJsonValue,
+        ...(blueprintUrl !== undefined ? { blueprintUrl } : {}),
         ...(panorama360Url !== undefined ? { panorama360Url } : {}),
       },
       include: { _count: { select: { tables: true } } },
@@ -1033,12 +1109,27 @@ export async function saveFloor360Calibration(
     input.panorama360Url !== undefined
       ? sanitizeMediaImageUrl(input.panorama360Url, 2_400_000, '360° panorama URL')
       : undefined;
+  const sanitizedSpots =
+    input.panoramaSpots !== undefined
+      ? input.panoramaSpots.map((spot) => ({
+          ...spot,
+          panorama360Url:
+            sanitizeMediaImageUrl(
+              spot.panorama360Url,
+              2_400_000,
+              `360° spot "${spot.name}" URL`,
+            ) ?? spot.panorama360Url,
+        }))
+      : undefined;
 
   const updated = await ctx.db.$transaction(async (tx) => {
     const floor = await tx.floor.update({
       where: { id },
       data: {
         ...(panorama360Url !== undefined ? { panorama360Url } : {}),
+        ...(sanitizedSpots !== undefined
+          ? { panoramaSpots: sanitizedSpots as unknown as Prisma.InputJsonValue }
+          : {}),
       },
       include: { _count: { select: { tables: true } } },
     });
@@ -1049,6 +1140,7 @@ export async function saveFloor360Calibration(
         data: {
           panoYaw: pin.panoYaw,
           panoPitch: pin.panoPitch,
+          ...(pin.panoSpotId !== undefined ? { panoSpotId: pin.panoSpotId } : {}),
         },
       });
     }
@@ -1166,6 +1258,7 @@ export async function createDiningTable(
         rotationDeg: input.rotationDeg,
         panoYaw: input.panoYaw ?? null,
         panoPitch: input.panoPitch ?? null,
+        panoSpotId: input.panoSpotId ?? null,
         viewPhotoUrl,
         isActive: input.isActive,
       },
@@ -1233,6 +1326,7 @@ export async function updateDiningTable(
         rotationDeg: input.rotationDeg,
         ...(input.panoYaw !== undefined ? { panoYaw: input.panoYaw } : {}),
         ...(input.panoPitch !== undefined ? { panoPitch: input.panoPitch } : {}),
+        ...(input.panoSpotId !== undefined ? { panoSpotId: input.panoSpotId } : {}),
         ...(viewPhotoUrl !== undefined ? { viewPhotoUrl } : {}),
         isActive: input.isActive,
       },
@@ -1280,6 +1374,84 @@ export async function deleteDiningTable(ctx: RequestContext, id: string): Promis
       'DiningTable',
       id,
       { tableNumber: existing.tableNumber },
+    );
+  });
+
+  realtimeBus.publish(ctx.tenant.id, 'floor', 'FLOOR_UPDATED', {});
+  realtimeBus.publish(ctx.tenant.id, 'public-floor', 'FLOOR_UPDATED', {});
+}
+
+export async function createCombinableGroup(
+  ctx: RequestContext,
+  input: AdminCombinableGroupInput,
+): Promise<AdminCombinableGroupView> {
+  if (input.minSeats > input.maxSeats) {
+    throw new ValidationError('Minimum party size cannot exceed maximum combined seats');
+  }
+  const uniqueIds = Array.from(new Set(input.tableIds));
+  if (uniqueIds.length < 2) {
+    throw new ValidationError('Select at least 2 distinct tables to combine');
+  }
+
+  const tables = await ctx.db.diningTable.findMany({
+    where: { id: { in: uniqueIds } },
+    orderBy: { tableNumber: 'asc' },
+  });
+  if (tables.length !== uniqueIds.length) {
+    throw new NotFoundError('One or more selected tables were not found');
+  }
+  const resolvedFloorId = input.floorId ?? tables[0]?.floorId ?? null;
+
+  const created = await ctx.db.$transaction(async (tx) => {
+    const group = await tx.combinableTableGroup.create({
+      data: {
+        name: input.name,
+        floorId: resolvedFloorId,
+        tableIds: tables.map((t) => t.id),
+        minSeats: input.minSeats,
+        maxSeats: input.maxSeats,
+        isActive: input.isActive,
+      },
+    });
+    await writeAudit(
+      tx as unknown as Parameters<typeof writeAudit>[0],
+      ctx,
+      'COMBINABLE_GROUP_CREATED',
+      'CombinableTableGroup',
+      group.id,
+      { name: group.name, tableNumbers: tables.map((t) => t.tableNumber) },
+    );
+    return group;
+  });
+
+  realtimeBus.publish(ctx.tenant.id, 'floor', 'FLOOR_UPDATED', {});
+  realtimeBus.publish(ctx.tenant.id, 'public-floor', 'FLOOR_UPDATED', {});
+
+  return AdminCombinableGroupViewSchema.parse({
+    id: created.id,
+    name: created.name,
+    floorId: created.floorId ?? null,
+    tableIds: created.tableIds,
+    tableNumbers: tables.map((t) => t.tableNumber),
+    minSeats: created.minSeats,
+    maxSeats: created.maxSeats,
+    isActive: created.isActive,
+  });
+}
+
+export async function deleteCombinableGroup(ctx: RequestContext, id: string): Promise<void> {
+  const existing = await ctx.db.combinableTableGroup.findUnique({ where: { id } });
+  if (!existing) throw new NotFoundError('Combinable table group not found');
+
+  await ctx.db.$transaction(async (tx) => {
+    await tx.combinableTableGroup.delete({ where: { id } });
+    await writeAudit(
+      tx as unknown as Parameters<typeof writeAudit>[0],
+      ctx,
+      'COMBINABLE_GROUP_DELETED',
+      'CombinableTableGroup',
+      id,
+      { name: existing.name },
     );
   });
 

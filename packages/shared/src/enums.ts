@@ -51,6 +51,15 @@ export const ReservationStatusSchema = z.enum([
 ]);
 export type ReservationStatus = z.infer<typeof ReservationStatusSchema>;
 
+export const WaitlistStatusSchema = z.enum([
+  'WAITING',
+  'OFFERED',
+  'CLAIMED',
+  'EXPIRED',
+  'CANCELLED',
+]);
+export type WaitlistStatus = z.infer<typeof WaitlistStatusSchema>;
+
 export const TableStatusSchema = z.enum(['AVAILABLE', 'RESERVED', 'OCCUPIED', 'NEEDS_CLEANING']);
 export type TableStatus = z.infer<typeof TableStatusSchema>;
 

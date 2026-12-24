@@ -4,8 +4,27 @@ import {
   ReservationStatusSchema,
   TableShapeSchema,
   TableStatusSchema,
+  WaitlistStatusSchema,
 } from '../enums.js';
 import { TranslationsMapSchema } from './menu.js';
+
+export const PanoramaSpotLinkSchema = z.object({
+  targetSpotId: z.string().min(1),
+  label: z.string().trim().min(1).max(60),
+  yaw: z.number().min(-180).max(180),
+  pitch: z.number().min(-85).max(85),
+});
+export type PanoramaSpotLink = z.infer<typeof PanoramaSpotLinkSchema>;
+
+export const PanoramaSpotSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().trim().min(1).max(80),
+  panorama360Url: z.string().trim().max(2_400_000),
+  mapX: z.number().int().min(0).max(2000).default(480),
+  mapY: z.number().int().min(0).max(1400).default(280),
+  links: z.array(PanoramaSpotLinkSchema).default([]),
+});
+export type PanoramaSpot = z.infer<typeof PanoramaSpotSchema>;
 
 export const FloorFixtureSchema = z.object({
   id: z.string().min(1),
@@ -27,7 +46,9 @@ export const PublicFloorSchema = z.object({
   canvasWidth: z.number().int(),
   canvasHeight: z.number().int(),
   fixtures: z.array(FloorFixtureSchema).default([]),
+  blueprintUrl: z.string().nullable().default(null),
   panorama360Url: z.string().nullable().default(null),
+  panoramaSpots: z.array(PanoramaSpotSchema).default([]),
   sortOrder: z.number().int(),
 });
 export type PublicFloor = z.infer<typeof PublicFloorSchema>;
@@ -49,9 +70,11 @@ export const FloorTableSlotSchema = z.object({
   rotationDeg: z.number().int().default(0),
   panoYaw: z.number().nullable().default(null),
   panoPitch: z.number().nullable().default(null),
+  panoSpotId: z.string().nullable().default(null),
   viewPhotoUrl: z.string().nullable().default(null),
   status: TableStatusSchema,
   reservedTime: z.string().nullable(),
+  heldUntil: z.string().nullable().default(null),
 });
 export type FloorTableSlot = z.infer<typeof FloorTableSlotSchema>;
 
@@ -75,6 +98,81 @@ export const PublicBookedItemSchema = z.object({
 });
 export type PublicBookedItem = z.infer<typeof PublicBookedItemSchema>;
 
+export const CombinableGroupViewSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  floorId: z.string().nullable().default(null),
+  tableIds: z.array(z.string()),
+  tableNumbers: z.array(z.number().int()),
+  minSeats: z.number().int(),
+  maxSeats: z.number().int(),
+  available: z.boolean(),
+});
+export type CombinableGroupView = z.infer<typeof CombinableGroupViewSchema>;
+
+export const CreateTableHoldRequestSchema = z.object({
+  tableNumber: z.number().int().positive().optional(),
+  combinationId: z.string().min(1).optional(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  time: z.string().regex(/^\d{2}:\d{2}$/),
+  partySize: z.number().int().min(1).max(20),
+  holdToken: z.string().min(8).max(128).optional(),
+});
+export type CreateTableHoldRequest = z.infer<typeof CreateTableHoldRequestSchema>;
+
+export const TableHoldResponseSchema = z.object({
+  holdToken: z.string(),
+  tableIds: z.array(z.string()),
+  tableNumbers: z.array(z.number().int()),
+  expiresAt: z.string(),
+});
+export type TableHoldResponse = z.infer<typeof TableHoldResponseSchema>;
+
+export const JoinWaitlistRequestSchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  time: z.string().regex(/^\d{2}:\d{2}$/),
+  partySize: z.number().int().min(1).max(20),
+  preferredFloorId: z.string().min(1).optional(),
+  preferredZoneId: z.string().min(1).optional(),
+  guestName: z.string().trim().min(1).max(120),
+  guestPhone: z.string().trim().min(7).max(40),
+  guestEmail: z.string().trim().email().max(200),
+  notes: z.string().trim().max(500).optional(),
+});
+export type JoinWaitlistRequest = z.infer<typeof JoinWaitlistRequestSchema>;
+
+export const WaitlistEntryViewSchema = z.object({
+  id: z.string(),
+  date: z.string(),
+  time: z.string(),
+  partySize: z.number().int(),
+  preferredFloorId: z.string().nullable().default(null),
+  preferredZoneId: z.string().nullable().default(null),
+  guestName: z.string(),
+  guestPhone: z.string().optional(),
+  guestEmail: z.string().optional(),
+  notes: z.string().nullable().default(null),
+  status: WaitlistStatusSchema,
+  offeredTableId: z.string().nullable().default(null),
+  offeredTableNumber: z.number().int().nullable().default(null),
+  offerExpiresAt: z.string().nullable().default(null),
+  createdAt: z.string(),
+});
+export type WaitlistEntryView = z.infer<typeof WaitlistEntryViewSchema>;
+
+export const ClaimWaitlistResponseSchema = z.object({
+  id: z.string(),
+  date: z.string(),
+  time: z.string(),
+  partySize: z.number().int(),
+  guestName: z.string(),
+  status: WaitlistStatusSchema,
+  offeredTableNumber: z.number().int().nullable().default(null),
+  offerExpiresAt: z.string().nullable().default(null),
+  canClaim: z.boolean(),
+});
+export type ClaimWaitlistResponse = z.infer<typeof ClaimWaitlistResponseSchema>;
+
 export const FloorAvailabilityResponseSchema = z.object({
   date: z.string(),
   time: z.string(),
@@ -87,12 +185,15 @@ export const FloorAvailabilityResponseSchema = z.object({
   floor360Enabled: z.boolean().default(true),
   floors: z.array(PublicFloorSchema).default([]),
   zones: z.array(FloorZoneWithTablesSchema),
+  combinations: z.array(CombinableGroupViewSchema).default([]),
   upcomingBookings: z.array(PublicBookedItemSchema),
 });
 export type FloorAvailabilityResponse = z.infer<typeof FloorAvailabilityResponseSchema>;
 
 export const CreateReservationRequestSchema = z.object({
   tableNumber: z.number().int().positive().optional(),
+  combinationId: z.string().min(1).optional(),
+  holdToken: z.string().min(8).max(128).optional(),
   preferredFloorId: z.string().min(1).optional(),
   preferredZoneId: z.string().min(1).optional(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD'),
@@ -181,6 +282,7 @@ export const StaffFloorTableSchema = z.object({
   rotationDeg: z.number().int().default(0),
   panoYaw: z.number().nullable().default(null),
   panoPitch: z.number().nullable().default(null),
+  panoSpotId: z.string().nullable().default(null),
   viewPhotoUrl: z.string().nullable().default(null),
   status: TableStatusSchema,
   mergedGroupId: z.string().nullable(),
@@ -204,6 +306,7 @@ export const StaffFloorResponseSchema = z.object({
   ),
   tables: z.array(StaffFloorTableSchema),
   reservations: z.array(StaffReservationSchema),
+  waitlist: z.array(WaitlistEntryViewSchema).default([]),
 });
 export type StaffFloorResponse = z.infer<typeof StaffFloorResponseSchema>;
 

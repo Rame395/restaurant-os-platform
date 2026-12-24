@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetEnvCacheForTest } from '../config/env.js';
 import type { RequestContext } from '../tenant/context.js';
 import {
+  createOrRefreshTableHold,
   createReservation,
   getPublicAvailability,
   processNoShowsForTenant,
@@ -395,6 +396,156 @@ describe('reservation.service', () => {
     expect(resCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ tableId: 'tbl-21' }),
+      }),
+    );
+  });
+
+  it('creates a 5-minute soft-hold and rejects another guest holding the same slot', async () => {
+    const upsertHold = vi.fn().mockResolvedValue({
+      holdToken: 'hold-tok-1',
+      tableIds: ['tbl-5'],
+      expiresAt: new Date(Date.now() + 5 * 60_000),
+    });
+    const baseDb = {
+      settings: { findUnique: vi.fn().mockResolvedValue(baseSettings()) },
+      specialDay: { findUnique: vi.fn().mockResolvedValue(null) },
+      openingHours: {
+        findUnique: vi.fn().mockResolvedValue({
+          weekday: 1,
+          openTime: '12:00',
+          closeTime: '22:00',
+          isClosed: false,
+        }),
+      },
+      diningTable: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'tbl-5',
+          tableNumber: 5,
+          minSeats: 1,
+          seats: 4,
+          isActive: true,
+        }),
+      },
+      reservation: { findFirst: vi.fn().mockResolvedValue(null) },
+      tableSession: { findFirst: vi.fn().mockResolvedValue(null) },
+      tableHold: {
+        findFirst: vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'existing-hold' }),
+        upsert: upsertHold,
+      },
+    };
+    const ctx = {
+      tenant: {
+        id: 't1',
+        name: 'Shabankyo',
+        slug: 'shabankyo',
+        domain: null,
+        plan: 'PRO',
+        status: 'ACTIVE',
+        databaseUrlEncrypted: 'unused',
+      },
+      db: baseDb as unknown as RequestContext['db'],
+      user: null,
+      requestId: 'req-hold',
+      ip: '127.0.0.1',
+    } satisfies RequestContext;
+
+    const held = await createOrRefreshTableHold(ctx, {
+      tableNumber: 5,
+      date: '2030-05-01',
+      time: '19:00',
+      partySize: 4,
+    });
+    expect(held.tableNumbers).toEqual([5]);
+    expect(upsertHold).toHaveBeenCalled();
+
+    await expect(
+      createOrRefreshTableHold(ctx, {
+        tableNumber: 5,
+        date: '2030-05-01',
+        time: '19:00',
+        partySize: 4,
+      }),
+    ).rejects.toMatchObject({ statusCode: 409 });
+  });
+
+  it('books a combinable table group with combinedTableIds persisted', async () => {
+    const resCreate = vi.fn().mockResolvedValue({
+      id: 'res-combo-1',
+      ref: 'SBK-COMB',
+      date: '2030-05-01',
+      time: '19:00',
+      partySize: 7,
+      guestName: 'Sora Kim',
+      notes: null,
+      status: 'CONFIRMED',
+      manageToken: 'tok-combo-1',
+    });
+
+    const ctx = {
+      tenant: {
+        id: 't1',
+        name: 'Shabankyo',
+        slug: 'shabankyo',
+        domain: null,
+        plan: 'PRO',
+        status: 'ACTIVE',
+        databaseUrlEncrypted: 'unused',
+      },
+      db: {
+        featureFlags: { findUnique: vi.fn().mockResolvedValue({ reservations: true }) },
+        settings: { findUnique: vi.fn().mockResolvedValue({ ...baseSettings(), allowGuestTablePick: true }) },
+        specialDay: { findUnique: vi.fn().mockResolvedValue(null) },
+        openingHours: {
+          findUnique: vi.fn().mockResolvedValue({
+            weekday: 1,
+            openTime: '12:00',
+            closeTime: '22:00',
+            isClosed: false,
+          }),
+        },
+        combinableTableGroup: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 'comb_t5_t6',
+            name: 'Tables 5 + 6',
+            tableIds: ['tbl-5', 'tbl-6'],
+            minSeats: 5,
+            maxSeats: 8,
+            isActive: true,
+          }),
+        },
+        diningTable: {
+          findMany: vi.fn().mockResolvedValue([
+            { id: 'tbl-5', tableNumber: 5, seats: 4, isActive: true },
+            { id: 'tbl-6', tableNumber: 6, seats: 4, isActive: true },
+          ]),
+        },
+        reservation: { findFirst: vi.fn().mockResolvedValue(null), create: resCreate },
+        tableHold: { findFirst: vi.fn().mockResolvedValue(null) },
+        customer: { upsert: vi.fn().mockResolvedValue({ id: 'cust-1' }) },
+      } as unknown as RequestContext['db'],
+      user: null,
+      requestId: 'req-combo',
+      ip: '127.0.0.1',
+    } satisfies RequestContext;
+
+    const pass = await createReservation(ctx, {
+      combinationId: 'comb_t5_t6',
+      date: '2030-05-01',
+      time: '19:00',
+      partySize: 7,
+      guestName: 'Sora Kim',
+      guestPhone: '07700900555',
+      guestEmail: 'sora@example.com',
+    });
+
+    expect(pass.tableNumber).toBe(5);
+    expect(pass.seats).toBe(8);
+    expect(resCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          tableId: 'tbl-5',
+          combinedTableIds: ['tbl-6'],
+        }),
       }),
     );
   });

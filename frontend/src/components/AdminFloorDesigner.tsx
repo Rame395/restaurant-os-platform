@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   TableQrLinkResponseSchema,
   type AdminFloorView,
@@ -8,6 +8,7 @@ import {
   type AdminTableView,
   type FloorFixture,
   type FloorFixtureType,
+  type PanoramaSpot,
   type TableShape,
 } from '@shabankyo/shared';
 import { apiFetch } from '@/lib/api-client';
@@ -94,11 +95,20 @@ export function AdminFloorDesigner({
   const [designerMode, setDesignerMode] = useState<'2d' | '360'>('2d');
   const [draftFixtures, setDraftFixtures] = useState<FloorFixture[]>([]);
   const [draftTables, setDraftTables] = useState<AdminTableView[]>([]);
+  const [draftBlueprintUrl, setDraftBlueprintUrl] = useState<string>('');
   const [draftPanoramaUrl, setDraftPanoramaUrl] = useState<string>('');
+  const [draftSpots, setDraftSpots] = useState<PanoramaSpot[]>([]);
+  const [activeSpotId, setActiveSpotId] = useState<string>('');
   const [pinningTableId, setPinningTableId] = useState<string | null>(null);
+  const [pinningLinkTargetId, setPinningLinkTargetId] = useState<string | null>(null);
+  const [newSpotForm, setNewSpotForm] = useState({ name: '', panorama360Url: '/panoramas/shabankyo-ground-360.jpg', mapX: '480', mapY: '280' });
+  const [comboForm, setComboForm] = useState({ name: '', tableIds: [] as string[], minSeats: '5', maxSeats: '8' });
   const [dirty360, setDirty360] = useState(false);
   const [saving360, setSaving360] = useState(false);
   const [dirtyLayout, setDirtyLayout] = useState(false);
+  const [undoStack, setUndoStack] = useState<Array<{ fixtures: FloorFixture[]; tables: AdminTableView[] }>>([]);
+  const [redoStack, setRedoStack] = useState<Array<{ fixtures: FloorFixture[]; tables: AdminTableView[] }>>([]);
+  const gestureSavedRef = useRef(false);
   const [snapGrid, setSnapGrid] = useState(20);
   const [selectedItem, setSelectedItem] = useState<{ kind: 'table' | 'fixture'; id: string } | null>(
     null,
@@ -151,8 +161,18 @@ export function AdminFloorDesigner({
         .filter((t) => (t.floorId ?? tablesData.floors[0]?.id) === activeFloor.id)
         .map((t) => ({ ...t })),
     );
+    setDraftBlueprintUrl(activeFloor.blueprintUrl ?? '');
     setDraftPanoramaUrl(activeFloor.panorama360Url ?? '');
+    const loadedSpots = (activeFloor.panoramaSpots ?? []).map((s) => ({
+      ...s,
+      links: (s.links ?? []).map((l) => ({ ...l })),
+    }));
+    setDraftSpots(loadedSpots);
+    setActiveSpotId(loadedSpots[0]?.id ?? '');
     setPinningTableId(null);
+    setPinningLinkTargetId(null);
+    setUndoStack([]);
+    setRedoStack([]);
     setDirty360(false);
     setFloorEditForm({
       name: activeFloor.name,
@@ -163,6 +183,78 @@ export function AdminFloorDesigner({
     setDirtyLayout(false);
     setSelectedItem(null);
   }, [activeFloor, tablesData.tables, tablesData.floors, activeFloorId]);
+
+  const pushUndoSnapshot = useCallback(() => {
+    setUndoStack((prev) => [
+      ...prev.slice(-24),
+      {
+        fixtures: draftFixtures.map((fx) => ({ ...fx })),
+        tables: draftTables.map((t) => ({ ...t })),
+      },
+    ]);
+    setRedoStack([]);
+  }, [draftFixtures, draftTables]);
+
+  const handleUndo = useCallback(() => {
+    setUndoStack((prev) => {
+      if (prev.length === 0) return prev;
+      const last = prev[prev.length - 1]!;
+      setRedoStack((r) => [
+        ...r.slice(-24),
+        {
+          fixtures: draftFixtures.map((fx) => ({ ...fx })),
+          tables: draftTables.map((t) => ({ ...t })),
+        },
+      ]);
+      setDraftFixtures(last.fixtures);
+      setDraftTables(last.tables);
+      setDirtyLayout(true);
+      return prev.slice(0, -1);
+    });
+  }, [draftFixtures, draftTables]);
+
+  const handleRedo = useCallback(() => {
+    setRedoStack((prev) => {
+      if (prev.length === 0) return prev;
+      const next = prev[prev.length - 1]!;
+      setUndoStack((u) => [
+        ...u.slice(-24),
+        {
+          fixtures: draftFixtures.map((fx) => ({ ...fx })),
+          tables: draftTables.map((t) => ({ ...t })),
+        },
+      ]);
+      setDraftFixtures(next.fixtures);
+      setDraftTables(next.tables);
+      setDirtyLayout(true);
+      return prev.slice(0, -1);
+    });
+  }, [draftFixtures, draftTables]);
+
+  useEffect(() => {
+    const onPointerUp = () => {
+      gestureSavedRef.current = false;
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (designerMode !== '2d') return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        handleRedo();
+      }
+    };
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [designerMode, handleUndo, handleRedo]);
 
   useEffect(() => {
     if (!newTableForm.zoneId && tablesData.zones[0]?.id) {
@@ -213,6 +305,7 @@ export function AdminFloorDesigner({
         status: t.status,
         panoYaw: t.panoYaw ?? null,
         panoPitch: t.panoPitch ?? null,
+        panoSpotId: t.panoSpotId ?? null,
         viewPhotoUrl: t.viewPhotoUrl ?? null,
       })),
     [draftTables],
@@ -252,6 +345,7 @@ export function AdminFloorDesigner({
           canvasWidth,
           canvasHeight,
           fixtures: draftFixtures,
+          blueprintUrl: draftBlueprintUrl.trim() || null,
           tables: draftTables.map((t) => ({
             id: t.id,
             posX: t.posX,
@@ -301,6 +395,7 @@ export function AdminFloorDesigner({
   };
 
   const handleAddFixture = () => {
+    pushUndoSnapshot();
     const preset = FIXTURE_TYPES.find((f) => f.type === newFixtureType) ?? FIXTURE_TYPES[0]!;
     const fx: FloorFixture = {
       id: `fx-${Date.now()}`,
@@ -347,6 +442,36 @@ export function AdminFloorDesigner({
     }
   };
 
+  const handleDuplicateSelectedTable = async () => {
+    if (!selectedTable) return;
+    const nextNum = Math.max(0, ...tablesData.tables.map((t) => t.tableNumber)) + 1;
+    try {
+      const created = await apiFetch<AdminTableView>('/api/v1/admin/tables', {
+        method: 'POST',
+        body: {
+          tableNumber: nextNum,
+          label: selectedTable.label ? `${selectedTable.label}-B` : null,
+          minSeats: selectedTable.minSeats,
+          seats: selectedTable.seats,
+          floorId: selectedTable.floorId ?? activeFloor?.id ?? null,
+          zoneId: selectedTable.zoneId,
+          shape: selectedTable.shape,
+          posX: Math.min(canvasWidth - selectedTable.width, selectedTable.posX + 24),
+          posY: Math.min(canvasHeight - selectedTable.height, selectedTable.posY + 24),
+          width: selectedTable.width,
+          height: selectedTable.height,
+          rotationDeg: selectedTable.rotationDeg,
+          isActive: selectedTable.isActive,
+        },
+      });
+      onFlash(`Duplicated Table ${selectedTable.tableNumber} → Table ${created.tableNumber}`);
+      await onReload();
+      setSelectedItem({ kind: 'table', id: created.id });
+    } catch (err) {
+      onFail(err);
+    }
+  };
+
   const handleSave360Calibration = async () => {
     if (!activeFloor) return;
     setSaving360(true);
@@ -355,16 +480,19 @@ export function AdminFloorDesigner({
         method: 'PUT',
         body: {
           panorama360Url: draftPanoramaUrl.trim() || null,
+          panoramaSpots: draftSpots,
           pins: draftTables.map((t) => ({
             tableId: t.id,
             panoYaw: t.panoYaw ?? null,
             panoPitch: t.panoPitch ?? null,
+            panoSpotId: t.panoSpotId ?? null,
           })),
         },
       });
       setDirty360(false);
       setPinningTableId(null);
-      onFlash(`Saved 360° panorama and table pins for "${activeFloor.name}"`);
+      setPinningLinkTargetId(null);
+      onFlash(`Saved 360° walkthrough and table pins for "${activeFloor.name}"`);
       await onReload();
     } catch (err) {
       onFail(err);
@@ -512,6 +640,24 @@ export function AdminFloorDesigner({
                 <button type="button" className="mini" onClick={handleAddFixture}>
                   + Add Landmark
                 </button>
+                <button
+                  type="button"
+                  className="mini"
+                  disabled={undoStack.length === 0}
+                  onClick={handleUndo}
+                  title="Undo layout change (Ctrl+Z)"
+                >
+                  Undo ({undoStack.length})
+                </button>
+                <button
+                  type="button"
+                  className="mini"
+                  disabled={redoStack.length === 0}
+                  onClick={handleRedo}
+                  title="Redo layout change (Ctrl+Y)"
+                >
+                  Redo
+                </button>
                 <label className="text-[12px] font-semibold flex items-center gap-1.5 ml-2">
                   <input
                     type="checkbox"
@@ -586,6 +732,7 @@ export function AdminFloorDesigner({
                     canvasWidth,
                     canvasHeight,
                     fixtures: draftFixtures,
+                    blueprintUrl: draftBlueprintUrl.trim() || null,
                   }}
                   tables={mapNodes}
                   mode="editor"
@@ -594,18 +741,38 @@ export function AdminFloorDesigner({
                   onSelectTable={(tb) => setSelectedItem({ kind: 'table', id: tb.id })}
                   onSelectFixture={(fx) => setSelectedItem({ kind: 'fixture', id: fx.id })}
                   onMoveTable={(tableId, posX, posY) => {
+                    if (!gestureSavedRef.current) {
+                      gestureSavedRef.current = true;
+                      pushUndoSnapshot();
+                    }
                     setDraftTables((prev) =>
                       prev.map((t) => (t.id === tableId ? { ...t, posX, posY } : t)),
                     );
                     setDirtyLayout(true);
                   }}
                   onMoveFixture={(fixtureId, x, y) => {
+                    if (!gestureSavedRef.current) {
+                      gestureSavedRef.current = true;
+                      pushUndoSnapshot();
+                    }
                     setDraftFixtures((prev) =>
                       prev.map((fx) => (fx.id === fixtureId ? { ...fx, x, y } : fx)),
                     );
                     setDirtyLayout(true);
                   }}
                 />
+
+                <label className="field mt-3">
+                  <span>Blueprint Underlay URL (25% trace guide, optional)</span>
+                  <input
+                    placeholder="https://... or /panoramas/blueprint.png"
+                    value={draftBlueprintUrl}
+                    onChange={(e) => {
+                      setDraftBlueprintUrl(e.target.value);
+                      setDirtyLayout(true);
+                    }}
+                  />
+                </label>
 
                 <div className="grid grid-cols-4 gap-2 mt-3">
                   <label className="field">
@@ -866,9 +1033,16 @@ export function AdminFloorDesigner({
                       Active &amp; Bookable
                     </label>
 
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
                       <button type="submit" className="btn sm flex-1">
                         Save Table
+                      </button>
+                      <button
+                        type="button"
+                        className="btn ghost sm"
+                        onClick={() => void handleDuplicateSelectedTable()}
+                      >
+                        Duplicate
                       </button>
                       <button
                         type="button"
@@ -901,6 +1075,7 @@ export function AdminFloorDesigner({
                         type="button"
                         className="mini"
                         onClick={() => {
+                          pushUndoSnapshot();
                           setDraftFixtures((prev) =>
                             prev.filter((fx) => fx.id !== selectedFixture.id),
                           );
@@ -1066,18 +1241,39 @@ export function AdminFloorDesigner({
 
             <div className="designer-grid">
               <div>
-                {draftPanoramaUrl.trim() ? (
+                {draftPanoramaUrl.trim() || draftSpots.length > 0 ? (
                   <Floor360Viewer
                     floorName={activeFloor.name}
-                    panorama360Url={draftPanoramaUrl.trim()}
+                    panorama360Url={draftPanoramaUrl.trim() || draftSpots[0]?.panorama360Url || ''}
+                    spots={draftSpots}
+                    activeSpotId={activeSpotId}
+                    onChangeSpot={(sid) => setActiveSpotId(sid)}
+                    minimap={{
+                      canvasWidth,
+                      canvasHeight,
+                      tables: draftTables.map((t) => ({
+                        id: t.id,
+                        posX: t.posX,
+                        posY: t.posY,
+                        status: t.status,
+                      })),
+                    }}
                     tables={panoPins}
                     mode="calibrate"
                     pinningTableId={pinningTableId}
+                    pinningLinkLabel={
+                      pinningLinkTargetId
+                        ? draftSpots.find((s) => s.id === pinningLinkTargetId)?.name ?? null
+                        : null
+                    }
                     onSelectTable={(tb) => setPinningTableId(tb.id)}
                     onPinPoint={(tableId, yaw, pitch) => {
+                      const currentSpotId = activeSpotId || draftSpots[0]?.id || null;
                       setDraftTables((prev) =>
                         prev.map((t) =>
-                          t.id === tableId ? { ...t, panoYaw: yaw, panoPitch: pitch } : t,
+                          t.id === tableId
+                            ? { ...t, panoYaw: yaw, panoPitch: pitch, panoSpotId: currentSpotId }
+                            : t,
                         ),
                       );
                       setPinningTableId(null);
@@ -1085,6 +1281,27 @@ export function AdminFloorDesigner({
                       onFlash(
                         `Pinned table to (${yaw}°, ${pitch}°) — click Save 360° Calibration to publish`,
                       );
+                    }}
+                    onPinLinkPoint={(yaw, pitch) => {
+                      const target = draftSpots.find((s) => s.id === pinningLinkTargetId);
+                      const sourceId = activeSpotId || draftSpots[0]?.id;
+                      if (!target || !sourceId || target.id === sourceId) return;
+                      setDraftSpots((prev) =>
+                        prev.map((sp) =>
+                          sp.id === sourceId
+                            ? {
+                                ...sp,
+                                links: [
+                                  ...sp.links,
+                                  { targetSpotId: target.id, label: target.name, yaw, pitch },
+                                ],
+                              }
+                            : sp,
+                        ),
+                      );
+                      setPinningLinkTargetId(null);
+                      setDirty360(true);
+                      onFlash(`Placed teleport link to "${target.name}" at (${yaw}°, ${pitch}°)`);
                     }}
                   />
                 ) : (
@@ -1096,6 +1313,155 @@ export function AdminFloorDesigner({
                     </p>
                   </div>
                 )}
+
+                {/* Multi-spot walkthrough manager */}
+                <div className="panel mt-4 grid gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="h3" style={{ marginBottom: 0 }}>
+                      Multi-Spot 360° Walkthrough ({draftSpots.length})
+                    </h3>
+                    {draftSpots.length === 0 && draftPanoramaUrl.trim() && (
+                      <button
+                        type="button"
+                        className="mini"
+                        onClick={() => {
+                          const firstId = `spot-${Date.now().toString(36)}`;
+                          setDraftSpots([
+                            {
+                              id: firstId,
+                              name: 'Entrance / Centre',
+                              panorama360Url: draftPanoramaUrl.trim(),
+                              mapX: Math.round(canvasWidth / 2),
+                              mapY: Math.round(canvasHeight / 2),
+                              links: [],
+                            },
+                          ]);
+                          setActiveSpotId(firstId);
+                          setDirty360(true);
+                        }}
+                      >
+                        Convert Main 360° to Spot 1
+                      </button>
+                    )}
+                  </div>
+
+                  {draftSpots.length > 0 && (
+                    <div className="grid gap-2">
+                      {draftSpots.map((sp) => (
+                        <div
+                          key={sp.id}
+                          className={`p-2.5 border rounded-[4px] flex flex-wrap items-center justify-between gap-2 text-[12.5px] ${activeSpotId === sp.id ? 'border-crimson bg-[#FDF4F4]' : 'border-line bg-canvas'}`}
+                        >
+                          <div>
+                            <b>{sp.name}</b>{' '}
+                            <small className="text-stone">
+                              ({sp.mapX}, {sp.mapY}) · {sp.links.length} link(s)
+                            </small>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              className="mini"
+                              onClick={() => setActiveSpotId(sp.id)}
+                            >
+                              {activeSpotId === sp.id ? 'Viewing' : 'View'}
+                            </button>
+                            {activeSpotId === sp.id &&
+                              draftSpots
+                                .filter((other) => other.id !== sp.id)
+                                .map((other) => (
+                                  <button
+                                    key={other.id}
+                                    type="button"
+                                    className="mini"
+                                    onClick={() => {
+                                      setPinningTableId(null);
+                                      setPinningLinkTargetId((prev) =>
+                                        prev === other.id ? null : other.id,
+                                      );
+                                    }}
+                                  >
+                                    {pinningLinkTargetId === other.id
+                                      ? `Click 360° for → ${other.name}`
+                                      : `+ Link → ${other.name}`}
+                                  </button>
+                                ))}
+                            <button
+                              type="button"
+                              className="mini"
+                              onClick={() => {
+                                setDraftSpots((prev) => prev.filter((x) => x.id !== sp.id));
+                                setDirty360(true);
+                              }}
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-[1fr_1.4fr_76px_76px_auto] gap-2 items-end">
+                    <label className="field">
+                      <span>Spot Name</span>
+                      <input
+                        placeholder="e.g. Window Booths"
+                        value={newSpotForm.name}
+                        onChange={(e) => setNewSpotForm((f) => ({ ...f, name: e.target.value }))}
+                      />
+                    </label>
+                    <label className="field">
+                      <span>Panorama URL</span>
+                      <input
+                        value={newSpotForm.panorama360Url}
+                        onChange={(e) =>
+                          setNewSpotForm((f) => ({ ...f, panorama360Url: e.target.value }))
+                        }
+                      />
+                    </label>
+                    <label className="field">
+                      <span>Map X</span>
+                      <input
+                        type="number"
+                        value={newSpotForm.mapX}
+                        onChange={(e) => setNewSpotForm((f) => ({ ...f, mapX: e.target.value }))}
+                      />
+                    </label>
+                    <label className="field">
+                      <span>Map Y</span>
+                      <input
+                        type="number"
+                        value={newSpotForm.mapY}
+                        onChange={(e) => setNewSpotForm((f) => ({ ...f, mapY: e.target.value }))}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      onClick={() => {
+                        if (!newSpotForm.name.trim() || !newSpotForm.panorama360Url.trim()) return;
+                        const sid = `spot-${Date.now().toString(36)}`;
+                        setDraftSpots((prev) => [
+                          ...prev,
+                          {
+                            id: sid,
+                            name: newSpotForm.name.trim(),
+                            panorama360Url: newSpotForm.panorama360Url.trim(),
+                            mapX: Math.max(0, Number(newSpotForm.mapX) || 480),
+                            mapY: Math.max(0, Number(newSpotForm.mapY) || 280),
+                            links: [],
+                          },
+                        ]);
+                        setActiveSpotId(sid);
+                        setNewSpotForm((f) => ({ ...f, name: '' }));
+                        setDirty360(true);
+                      }}
+                    >
+                      + Add Spot
+                    </button>
+                  </div>
+                </div>
               </div>
 
               <div className="designer-inspector">
@@ -1132,9 +1498,10 @@ export function AdminFloorDesigner({
                           <button
                             type="button"
                             className="mini"
-                            onClick={() =>
-                              setPinningTableId((prev) => (prev === tb.id ? null : tb.id))
-                            }
+                            onClick={() => {
+                              setPinningLinkTargetId(null);
+                              setPinningTableId((prev) => (prev === tb.id ? null : tb.id));
+                            }}
                           >
                             {isPinning ? 'Cancel' : 'Pin on 360°'}
                           </button>
@@ -1146,7 +1513,7 @@ export function AdminFloorDesigner({
                                 setDraftTables((prev) =>
                                   prev.map((x) =>
                                     x.id === tb.id
-                                      ? { ...x, panoYaw: null, panoPitch: null }
+                                      ? { ...x, panoYaw: null, panoPitch: null, panoSpotId: null }
                                       : x,
                                   ),
                                 );
@@ -1434,6 +1801,133 @@ export function AdminFloorDesigner({
             </tbody>
           </table>
         </div>
+      </div>
+
+      {/* Combinable Table Groups for Large Parties */}
+      <div className="panel grid gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="h3" style={{ marginBottom: 2 }}>
+              Combinable Table Groups ({tablesData.combinations.length})
+            </h2>
+            <p className="text-[13px] text-stone">
+              Join adjacent tables for larger parties when both tables are free in the same slot.
+            </p>
+          </div>
+        </div>
+
+        <form
+          className="admin-subpanel"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            try {
+              await apiFetch('/api/v1/admin/tables/combinations', {
+                method: 'POST',
+                body: {
+                  name: comboForm.name.trim(),
+                  floorId: activeFloor?.id ?? null,
+                  tableIds: comboForm.tableIds,
+                  minSeats: Number(comboForm.minSeats) || 5,
+                  maxSeats: Number(comboForm.maxSeats) || 8,
+                  isActive: true,
+                },
+              });
+              onFlash(`Created combinable group "${comboForm.name}"`);
+              setComboForm({ name: '', tableIds: [], minSeats: '5', maxSeats: '8' });
+              await onReload();
+            } catch (err) {
+              onFail(err);
+            }
+          }}
+        >
+          <div className="grid grid-cols-[1.4fr_90px_90px_auto] gap-2 items-end">
+            <label className="field">
+              <span>Group Name</span>
+              <input
+                required
+                placeholder="e.g. Tables 5 + 6"
+                value={comboForm.name}
+                onChange={(e) => setComboForm((f) => ({ ...f, name: e.target.value }))}
+              />
+            </label>
+            <label className="field">
+              <span>Min Guests</span>
+              <input
+                type="number"
+                min="1"
+                value={comboForm.minSeats}
+                onChange={(e) => setComboForm((f) => ({ ...f, minSeats: e.target.value }))}
+              />
+            </label>
+            <label className="field">
+              <span>Max Guests</span>
+              <input
+                type="number"
+                min="2"
+                value={comboForm.maxSeats}
+                onChange={(e) => setComboForm((f) => ({ ...f, maxSeats: e.target.value }))}
+              />
+            </label>
+            <button type="submit" className="btn sm" disabled={comboForm.tableIds.length < 2}>
+              Add Combination
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-1.5 mt-1">
+            {draftTables.map((t) => {
+              const checked = comboForm.tableIds.includes(t.id);
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  className={`admin-chip ${checked ? 'active' : ''}`}
+                  onClick={() =>
+                    setComboForm((f) => ({
+                      ...f,
+                      tableIds: checked
+                        ? f.tableIds.filter((id) => id !== t.id)
+                        : [...f.tableIds, t.id],
+                    }))
+                  }
+                >
+                  T{t.tableNumber} ({t.seats}s)
+                </button>
+              );
+            })}
+          </div>
+        </form>
+
+        {tablesData.combinations.length > 0 && (
+          <div className="grid gap-2">
+            {tablesData.combinations.map((c) => (
+              <div
+                key={c.id}
+                className="p-3 border border-line rounded-[4px] bg-canvas flex flex-wrap items-center justify-between gap-2 text-[13px]"
+              >
+                <div>
+                  <b>{c.name}</b> · Tables {c.tableNumbers.join(' + ')} · {c.minSeats}–{c.maxSeats}{' '}
+                  guests
+                </div>
+                <button
+                  type="button"
+                  className="mini"
+                  onClick={async () => {
+                    try {
+                      await apiFetch(`/api/v1/admin/tables/combinations/${c.id}`, {
+                        method: 'DELETE',
+                      });
+                      onFlash(`Removed combination "${c.name}"`);
+                      await onReload();
+                    } catch (err) {
+                      onFail(err);
+                    }
+                  }}
+                >
+                  Delete
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -412,6 +412,27 @@ export async function seedTenantDatabase(
     });
   }
 
+  // Default combinable group (Tables 5 + 6) if none configured yet
+  const existingCombinations = await db.combinableTableGroup.count();
+  if (existingCombinations === 0) {
+    const [t5, t6] = await Promise.all([
+      db.diningTable.findUnique({ where: { tableNumber: 5 }, select: { id: true } }),
+      db.diningTable.findUnique({ where: { tableNumber: 6 }, select: { id: true } }),
+    ]);
+    if (t5 && t6) {
+      await db.combinableTableGroup.create({
+        data: {
+          name: 'Tables 5 + 6 (Group Dining)',
+          floorId: groundFloor.id,
+          tableIds: [t5.id, t6.id],
+          minSeats: 5,
+          maxSeats: 8,
+          isActive: true,
+        },
+      });
+    }
+  }
+
   // Modifier Groups & Options
   const proteinGroup = await db.modifierGroup.upsert({
     where: { key: 'protein' },

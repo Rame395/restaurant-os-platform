@@ -15,6 +15,7 @@ import {
   seatReservation,
   seatWalkIn,
 } from '../services/reservation.service.js';
+import { cancelWaitlistEntry, offerWaitlistEntryManual } from '../services/waitlist.service.js';
 
 const FloorQuerySchema = z.object({
   date: z.string().optional(),
@@ -73,5 +74,16 @@ export async function registerFloorRoutes(app: FastifyInstance): Promise<void> {
   app.post('/api/v1/floor/tables/merge', { preHandler: [floorGuard] }, async (request) => {
     const { tableIds } = MergeTablesRequestSchema.parse(request.body);
     return mergeTables(request.ctx, tableIds);
+  });
+
+  app.post('/api/v1/floor/waitlist/:id/offer', { preHandler: [floorGuard] }, async (request) => {
+    const { id } = IdParamSchema.parse(request.params);
+    return offerWaitlistEntryManual(request.ctx, id);
+  });
+
+  app.post('/api/v1/floor/waitlist/:id/cancel', { preHandler: [floorGuard] }, async (request) => {
+    const { id } = IdParamSchema.parse(request.params);
+    await cancelWaitlistEntry(request.ctx, id);
+    return { ok: true };
   });
 }

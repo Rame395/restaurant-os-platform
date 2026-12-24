@@ -6,6 +6,8 @@ import { useLocale, useTranslations } from 'next-intl';
 import {
   FloorAvailabilityResponseSchema,
   ReservationPassResponseSchema,
+  TableHoldResponseSchema,
+  WaitlistEntryViewSchema,
   type FloorAvailabilityResponse,
   type FloorTableSlot,
   type ReservationPassResponse,
@@ -137,6 +139,16 @@ export function ReservationsClient({
     initialAvailability.floors.length > 0 ? 'map' : 'list',
   );
   const [selectedTableNumber, setSelectedTableNumber] = useState<number | null>(null);
+  const [selectedCombinationId, setSelectedCombinationId] = useState<string | null>(null);
+  const [holdToken, setHoldToken] = useState<string | null>(null);
+  const [holdExpiresAt, setHoldExpiresAt] = useState<string | null>(null);
+  const [holdSecondsLeft, setHoldSecondsLeft] = useState<number>(0);
+  const [waitlistName, setWaitlistName] = useState('');
+  const [waitlistPhone, setWaitlistPhone] = useState('');
+  const [waitlistEmail, setWaitlistEmail] = useState('');
+  const [waitlistNotes, setWaitlistNotes] = useState('');
+  const [waitlistBusy, setWaitlistBusy] = useState(false);
+  const [waitlistSuccess, setWaitlistSuccess] = useState<string | null>(null);
   const [guestName, setGuestName] = useState('');
   const [guestPhone, setGuestPhone] = useState('');
   const [guestEmail, setGuestEmail] = useState('');
@@ -162,14 +174,37 @@ export function ReservationsClient({
 
   const dateRef = useRef(date);
   const timeRef = useRef(time);
+  const holdTokenRef = useRef(holdToken);
   useEffect(() => {
     dateRef.current = date;
     timeRef.current = time;
   }, [date, time]);
+  useEffect(() => {
+    holdTokenRef.current = holdToken;
+  }, [holdToken]);
+
+  useEffect(() => {
+    if (!holdExpiresAt) {
+      setHoldSecondsLeft(0);
+      return;
+    }
+    const updateTick = () => {
+      const rem = Math.max(0, Math.floor((new Date(holdExpiresAt).getTime() - Date.now()) / 1000));
+      setHoldSecondsLeft(rem);
+      if (rem === 0) {
+        setHoldExpiresAt(null);
+        setHoldToken(null);
+      }
+    };
+    updateTick();
+    const timer = window.setInterval(updateTick, 1000);
+    return () => window.clearInterval(timer);
+  }, [holdExpiresAt]);
 
   const refreshAvailability = useCallback(async (nextDate: string, nextTime: string) => {
     try {
       const qs = new URLSearchParams({ date: nextDate, time: nextTime });
+      if (holdTokenRef.current) qs.set('holdToken', holdTokenRef.current);
       const data = await apiFetch(`/api/v1/reservations/availability?${qs.toString()}`, {
         schema: FloorAvailabilityResponseSchema,
       });
@@ -178,6 +213,27 @@ export function ReservationsClient({
     } catch {
       // Keep previous availability on transient network error
     }
+  }, []);
+
+  const releaseActiveHold = useCallback(async () => {
+    const token = holdTokenRef.current;
+    setHoldToken(null);
+    setHoldExpiresAt(null);
+    if (!token) return;
+    try {
+      await apiFetch(`/api/v1/reservations/holds/${token}`, { method: 'DELETE' });
+    } catch {
+      // Hold expires naturally on server
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      const token = holdTokenRef.current;
+      if (token) {
+        void apiFetch(`/api/v1/reservations/holds/${token}`, { method: 'DELETE' }).catch(() => {});
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -206,6 +262,69 @@ export function ReservationsClient({
         .find((tb) => tb.tableNumber === selectedTableNumber) ?? null
     );
   }, [availability, selectedTableNumber]);
+
+  const matchingCombinations = useMemo(
+    () =>
+      availability.combinations.filter(
+        (c) => partySize >= c.minSeats && partySize <= c.maxSeats,
+      ),
+    [availability.combinations, partySize],
+  );
+
+  const selectedCombination = useMemo(
+    () => matchingCombinations.find((c) => c.id === selectedCombinationId) ?? null,
+    [matchingCombinations, selectedCombinationId],
+  );
+
+  const hasAnyFittingSeat = useMemo(() => {
+    const anySingle = availability.zones.some((z) =>
+      z.tables.some(
+        (tb) =>
+          tb.status === 'AVAILABLE' &&
+          partySize >= (tb.minSeats ?? 1) &&
+          partySize <= tb.seats,
+      ),
+    );
+    const anyCombo = matchingCombinations.some((c) => c.available);
+    return anySingle || anyCombo;
+  }, [availability.zones, matchingCombinations, partySize]);
+
+  const acquireTableHold = useCallback(
+    async (opts: { tableNumber?: number; combinationId?: string }) => {
+      try {
+        const res = await apiFetch('/api/v1/reservations/holds', {
+          method: 'POST',
+          body: {
+            ...opts,
+            date,
+            time,
+            partySize,
+            ...(holdTokenRef.current ? { holdToken: holdTokenRef.current } : {}),
+          },
+          schema: TableHoldResponseSchema,
+        });
+        setHoldToken(res.holdToken);
+        setHoldExpiresAt(res.expiresAt);
+      } catch {
+        // Non-fatal: selection still proceeds without soft-hold
+      }
+    },
+    [date, time, partySize],
+  );
+
+  const handleToggleTable = (tb: { tableNumber: number; status: FloorTableSlot['status']; seats: number; minSeats?: number }) => {
+    if (tb.status !== 'AVAILABLE') return;
+    if (partySize > tb.seats || partySize < (tb.minSeats ?? 1)) return;
+    setError(null);
+    setSelectedCombinationId(null);
+    if (selectedTableNumber === tb.tableNumber) {
+      setSelectedTableNumber(null);
+      void releaseActiveHold();
+    } else {
+      setSelectedTableNumber(tb.tableNumber);
+      void acquireTableHold({ tableNumber: tb.tableNumber });
+    }
+  };
 
   const activeFloor = useMemo(() => {
     if (availability.floors.length === 0) return null;
@@ -262,6 +381,7 @@ export function ReservationsClient({
       reservedTime: tb.reservedTime,
       panoYaw: tb.panoYaw ?? null,
       panoPitch: tb.panoPitch ?? null,
+      panoSpotId: tb.panoSpotId ?? null,
       viewPhotoUrl: tb.viewPhotoUrl ?? null,
     }));
   }, [availability.zones, availability.floors, activeFloor]);
@@ -286,19 +406,21 @@ export function ReservationsClient({
     setError(null);
 
     if (availability.allowGuestTablePick) {
-      if (!selectedTable) {
+      if (!selectedTable && !selectedCombination) {
         setError(t('err_table'));
         return;
       }
-      if (selectedTable.seats < partySize) {
-        setError(t('err_small'));
-        return;
-      }
-      if (partySize < (selectedTable.minSeats ?? 1)) {
-        setError(
-          `Table ${selectedTable.tableNumber} requires at least ${selectedTable.minSeats} guests.`,
-        );
-        return;
+      if (selectedTable) {
+        if (selectedTable.seats < partySize) {
+          setError(t('err_small'));
+          return;
+        }
+        if (partySize < (selectedTable.minSeats ?? 1)) {
+          setError(
+            `Table ${selectedTable.tableNumber} requires at least ${selectedTable.minSeats} guests.`,
+          );
+          return;
+        }
       }
     }
     if (
@@ -315,12 +437,15 @@ export function ReservationsClient({
       const created = await apiFetch('/api/v1/reservations', {
         method: 'POST',
         body: {
-          ...(availability.allowGuestTablePick && selectedTable
-            ? { tableNumber: selectedTable.tableNumber }
-            : {
-                preferredFloorId: activeFloor?.id,
-                preferredZoneId: preferredZoneId || undefined,
-              }),
+          ...(availability.allowGuestTablePick && selectedCombination
+            ? { combinationId: selectedCombination.id }
+            : availability.allowGuestTablePick && selectedTable
+              ? { tableNumber: selectedTable.tableNumber }
+              : {
+                  preferredFloorId: activeFloor?.id,
+                  preferredZoneId: preferredZoneId || undefined,
+                }),
+          ...(holdToken ? { holdToken } : {}),
           date,
           time,
           partySize,
@@ -345,6 +470,9 @@ export function ReservationsClient({
       setCopiedLink(false);
       setPass(created);
       setSelectedTableNumber(null);
+      setSelectedCombinationId(null);
+      setHoldToken(null);
+      setHoldExpiresAt(null);
       setGuestName('');
       setGuestPhone('');
       setGuestEmail('');
@@ -374,6 +502,7 @@ export function ReservationsClient({
   const statusLabel = (tb: FloorTableSlot, isSelected: boolean) => {
     if (isSelected) return t('st_selected');
     if (tb.status === 'RESERVED') {
+      if (tb.heldUntil) return 'Held';
       return tb.reservedTime ? `${t('st_reserved')} · ${tb.reservedTime}` : t('st_reserved');
     }
     if (tb.status === 'OCCUPIED') return t('st_occupied');
@@ -460,6 +589,32 @@ export function ReservationsClient({
               </span>
             </div>
 
+            {holdToken && holdSecondsLeft > 0 && (
+              <div className="hold-banner" data-testid="table-hold-banner">
+                <span>
+                  <b>Seat hold active</b> —{' '}
+                  {selectedCombination
+                    ? `${selectedCombination.name} (Tables ${selectedCombination.tableNumbers.join(' + ')})`
+                    : `Table ${selectedTableNumber}`}{' '}
+                  is held for you for{' '}
+                  <b className="num">
+                    {Math.floor(holdSecondsLeft / 60)}:{String(holdSecondsLeft % 60).padStart(2, '0')}
+                  </b>
+                </span>
+                <button
+                  type="button"
+                  className="mini"
+                  onClick={() => {
+                    setSelectedTableNumber(null);
+                    setSelectedCombinationId(null);
+                    void releaseActiveHold();
+                  }}
+                >
+                  Release hold
+                </button>
+              </div>
+            )}
+
             {availability.isClosed ? (
               <p className="err">{availability.closedReason || t('closed')}</p>
             ) : !availability.allowGuestTablePick ? (
@@ -469,23 +624,27 @@ export function ReservationsClient({
                   Choose your preferred floor and area on the right, and our host team will assign the best matching table for your party.
                 </p>
               </div>
-            ) : viewMode === '360' && activeFloor && activeFloor.panorama360Url ? (
+            ) : viewMode === '360' && activeFloor && (activeFloor.panorama360Url || (activeFloor.panoramaSpots?.length ?? 0) > 0) ? (
               <Floor360Viewer
                 floorName={activeFloor.name}
-                panorama360Url={activeFloor.panorama360Url}
+                panorama360Url={activeFloor.panorama360Url || activeFloor.panoramaSpots?.[0]?.panorama360Url || ''}
+                spots={activeFloor.panoramaSpots}
+                minimap={{
+                  canvasWidth: activeFloor.canvasWidth,
+                  canvasHeight: activeFloor.canvasHeight,
+                  tables: activeFloorMapTables.map((t) => ({
+                    id: t.id,
+                    posX: t.posX,
+                    posY: t.posY,
+                    status: t.status,
+                  })),
+                }}
                 tables={activeFloor360Pins}
                 mode="public"
                 partySize={partySize}
                 selectedTableNumber={selectedTableNumber}
                 seatsLabel={t('seats')}
-                onSelectTable={(tb) => {
-                  if (tb.status !== 'AVAILABLE') return;
-                  if (partySize > tb.seats || partySize < tb.minSeats) return;
-                  setSelectedTableNumber((prev) =>
-                    prev === tb.tableNumber ? null : tb.tableNumber,
-                  );
-                  setError(null);
-                }}
+                onSelectTable={(tb) => handleToggleTable(tb)}
               />
             ) : viewMode === 'map' && activeFloor ? (
               <FloorMapCanvas
@@ -497,8 +656,9 @@ export function ReservationsClient({
                 seatsLabel={t('seats')}
                 formatPublicStatus={(tb, isSel, unfitReason) => {
                   if (unfitReason) return unfitReason;
+                  const slot = availability.zones.flatMap((z) => z.tables).find((x) => x.id === tb.id);
                   return statusLabel(
-                    {
+                    slot ?? {
                       id: tb.id,
                       tableNumber: tb.tableNumber,
                       label: tb.label,
@@ -515,21 +675,16 @@ export function ReservationsClient({
                       rotationDeg: tb.rotationDeg,
                       panoYaw: null,
                       panoPitch: null,
+                      panoSpotId: null,
                       viewPhotoUrl: null,
+                      heldUntil: null,
                       status: tb.status,
                       reservedTime: tb.reservedTime ?? null,
                     },
                     isSel,
                   );
                 }}
-                onSelectTable={(tb) => {
-                  if (tb.status !== 'AVAILABLE') return;
-                  if (partySize > tb.seats || partySize < tb.minSeats) return;
-                  setSelectedTableNumber((prev) =>
-                    prev === tb.tableNumber ? null : tb.tableNumber,
-                  );
-                  setError(null);
-                }}
+                onSelectTable={(tb) => handleToggleTable(tb)}
               />
             ) : (
               <div>
@@ -555,15 +710,9 @@ export function ReservationsClient({
                               key={tb.id}
                               type="button"
                               data-testid={`res-table-${tb.tableNumber}`}
-                              className={`tbl ${stCls} ${isSel ? 'sel' : ''} ${unfit ? 'unfit' : ''}`}
+                              className={`tbl ${stCls} ${tb.heldUntil ? 'is-held' : ''} ${isSel ? 'sel' : ''} ${unfit ? 'unfit' : ''}`}
                               aria-disabled={disabled}
-                              onClick={() => {
-                                if (disabled) return;
-                                setSelectedTableNumber((prev) =>
-                                  prev === tb.tableNumber ? null : tb.tableNumber,
-                                );
-                                setError(null);
-                              }}
+                              onClick={() => handleToggleTable(tb)}
                             >
                               {tb.label && <span className="floor-tbl-lbl">{tb.label}</span>}
                               <b>{tb.tableNumber}</b>
@@ -591,6 +740,44 @@ export function ReservationsClient({
                 })}
               </div>
             )}
+
+            {!availability.isClosed &&
+              availability.allowGuestTablePick &&
+              matchingCombinations.length > 0 && (
+                <div className="mt-4 pt-4 border-t border-line grid gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-stone">
+                    Joined table options for {partySize} guests
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    {matchingCombinations.map((c) => {
+                      const active = selectedCombinationId === c.id;
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          disabled={!c.available}
+                          className={`chip ${active ? 'active' : ''}`}
+                          onClick={() => {
+                            if (!c.available) return;
+                            setSelectedTableNumber(null);
+                            setError(null);
+                            if (active) {
+                              setSelectedCombinationId(null);
+                              void releaseActiveHold();
+                            } else {
+                              setSelectedCombinationId(c.id);
+                              void acquireTableHold({ combinationId: c.id });
+                            }
+                          }}
+                        >
+                          {c.name} ({c.minSeats}–{c.maxSeats} {t('seats')})
+                          {!c.available ? ' · Unavailable' : ''}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
           </div>
 
           <div className="panel">
@@ -680,9 +867,11 @@ export function ReservationsClient({
               <div className="selrow">
                 <span>{t('selected_table')}</span>
                 <b>
-                  {selectedTable
-                    ? `${t('table')} ${selectedTable.tableNumber} · ${selectedTable.seats} ${t('seats')}`
-                    : '—'}
+                  {selectedCombination
+                    ? `${selectedCombination.name} · Tables ${selectedCombination.tableNumbers.join(' + ')}`
+                    : selectedTable
+                      ? `${t('table')} ${selectedTable.tableNumber} · ${selectedTable.seats} ${t('seats')}`
+                      : '—'}
                 </b>
               </div>
               {selectedTable?.viewPhotoUrl && (
@@ -785,6 +974,93 @@ export function ReservationsClient({
           </button>
         </form>
       </div>
+
+      {!availability.isClosed && !hasAnyFittingSeat && (
+        <div className="panel mt-6" data-testid="waitlist-panel">
+          <h2 className="h3">Join the Waitlist for {date} at {time}</h2>
+          <p className="text-[14px] text-stone mb-4">
+            No tables are currently free for {partySize} guests at {time}. Join our waitlist and we will automatically email you a 10-minute priority claim link if a suitable table opens up.
+          </p>
+          {waitlistSuccess ? (
+            <div className="p-4 border border-ok rounded-[4px] bg-[#ECF5EE] text-ok font-semibold text-[14px]">
+              {waitlistSuccess}
+            </div>
+          ) : (
+            <form
+              className="form"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setWaitlistBusy(true);
+                try {
+                  await apiFetch('/api/v1/waitlist', {
+                    method: 'POST',
+                    body: {
+                      date,
+                      time,
+                      partySize,
+                      preferredFloorId: activeFloor?.id,
+                      preferredZoneId: preferredZoneId || undefined,
+                      guestName: waitlistName.trim(),
+                      guestPhone: waitlistPhone.trim(),
+                      guestEmail: waitlistEmail.trim(),
+                      notes: waitlistNotes.trim() || undefined,
+                    },
+                    schema: WaitlistEntryViewSchema,
+                  });
+                  setWaitlistSuccess(
+                    `You are on the waitlist for ${partySize} guests at ${time}. Check ${waitlistEmail.trim()} if a table opens up!`,
+                  );
+                } catch (err) {
+                  setError(err instanceof ApiClientError ? err.message : 'Could not join waitlist');
+                } finally {
+                  setWaitlistBusy(false);
+                }
+              }}
+            >
+              <div className="grid2">
+                <label className="field">
+                  <span>{t('name')}</span>
+                  <input
+                    required
+                    value={waitlistName}
+                    onChange={(e) => setWaitlistName(e.target.value)}
+                  />
+                </label>
+                <label className="field">
+                  <span>{t('phone')}</span>
+                  <input
+                    required
+                    type="tel"
+                    value={waitlistPhone}
+                    onChange={(e) => setWaitlistPhone(e.target.value)}
+                  />
+                </label>
+              </div>
+              <div className="grid2">
+                <label className="field">
+                  <span>{t('email')}</span>
+                  <input
+                    required
+                    type="email"
+                    value={waitlistEmail}
+                    onChange={(e) => setWaitlistEmail(e.target.value)}
+                  />
+                </label>
+                <label className="field">
+                  <span>{t('notes_res')}</span>
+                  <input
+                    value={waitlistNotes}
+                    onChange={(e) => setWaitlistNotes(e.target.value)}
+                  />
+                </label>
+              </div>
+              <button type="submit" className="btn" disabled={waitlistBusy}>
+                {waitlistBusy ? 'Joining waitlist…' : 'Join Waitlist'}
+              </button>
+            </form>
+          )}
+        </div>
+      )}
 
       {/* Booking Confirmation Pass Modal */}
       <div id="passModal" className={`ov ${pass ? 'open' : ''}`}>
