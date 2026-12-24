@@ -31,6 +31,7 @@ export const FeatureFlagsSchema = z.object({
   reservations: z.boolean(),
   stripe: z.boolean(),
   threeHero: z.boolean(),
+  floor360: z.boolean().default(true),
 });
 export type FeatureFlags = z.infer<typeof FeatureFlagsSchema>;
 

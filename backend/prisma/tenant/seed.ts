@@ -194,19 +194,21 @@ const TABLES: Array<{
   posY: number;
   width: number;
   height: number;
+  panoYaw: number;
+  panoPitch: number;
 }> = [
-  { tableNumber: 1, minSeats: 1, seats: 2, zone: 'window', shape: 'ROUND', posX: 60, posY: 60, width: 96, height: 96 },
-  { tableNumber: 2, minSeats: 1, seats: 2, zone: 'window', shape: 'ROUND', posX: 260, posY: 60, width: 96, height: 96 },
-  { tableNumber: 3, minSeats: 1, seats: 2, zone: 'main', shape: 'RECTANGLE', posX: 60, posY: 180, width: 124, height: 84 },
-  { tableNumber: 4, minSeats: 1, seats: 2, zone: 'main', shape: 'RECTANGLE', posX: 240, posY: 180, width: 124, height: 84 },
-  { tableNumber: 5, minSeats: 1, seats: 4, zone: 'main', shape: 'RECTANGLE', posX: 420, posY: 180, width: 124, height: 84 },
-  { tableNumber: 6, minSeats: 1, seats: 4, zone: 'main', shape: 'RECTANGLE', posX: 600, posY: 180, width: 124, height: 84 },
-  { tableNumber: 7, minSeats: 1, seats: 4, zone: 'main', shape: 'RECTANGLE', posX: 60, posY: 296, width: 124, height: 84 },
-  { tableNumber: 8, minSeats: 1, seats: 4, zone: 'main', shape: 'RECTANGLE', posX: 260, posY: 296, width: 124, height: 84 },
-  { tableNumber: 9, minSeats: 2, seats: 6, zone: 'booth', shape: 'BOOTH', posX: 60, posY: 420, width: 160, height: 92 },
-  { tableNumber: 10, minSeats: 2, seats: 6, zone: 'booth', shape: 'BOOTH', posX: 280, posY: 420, width: 160, height: 92 },
-  { tableNumber: 11, minSeats: 1, seats: 4, zone: 'patio', shape: 'ROUND', posX: 580, posY: 426, width: 96, height: 96 },
-  { tableNumber: 12, minSeats: 1, seats: 4, zone: 'patio', shape: 'ROUND', posX: 750, posY: 426, width: 96, height: 96 },
+  { tableNumber: 1, minSeats: 1, seats: 2, zone: 'window', shape: 'ROUND', posX: 60, posY: 60, width: 96, height: 96, panoYaw: -35, panoPitch: -18 },
+  { tableNumber: 2, minSeats: 1, seats: 2, zone: 'window', shape: 'ROUND', posX: 260, posY: 60, width: 96, height: 96, panoYaw: -5, panoPitch: -18 },
+  { tableNumber: 3, minSeats: 1, seats: 2, zone: 'main', shape: 'RECTANGLE', posX: 60, posY: 180, width: 124, height: 84, panoYaw: -68, panoPitch: -24 },
+  { tableNumber: 4, minSeats: 1, seats: 2, zone: 'main', shape: 'RECTANGLE', posX: 240, posY: 180, width: 124, height: 84, panoYaw: -28, panoPitch: -28 },
+  { tableNumber: 5, minSeats: 1, seats: 4, zone: 'main', shape: 'RECTANGLE', posX: 420, posY: 180, width: 124, height: 84, panoYaw: 14, panoPitch: -26 },
+  { tableNumber: 6, minSeats: 1, seats: 4, zone: 'main', shape: 'RECTANGLE', posX: 600, posY: 180, width: 124, height: 84, panoYaw: 52, panoPitch: -22 },
+  { tableNumber: 7, minSeats: 1, seats: 4, zone: 'main', shape: 'RECTANGLE', posX: 60, posY: 296, width: 124, height: 84, panoYaw: -105, panoPitch: -24 },
+  { tableNumber: 8, minSeats: 1, seats: 4, zone: 'main', shape: 'RECTANGLE', posX: 260, posY: 296, width: 124, height: 84, panoYaw: -140, panoPitch: -22 },
+  { tableNumber: 9, minSeats: 2, seats: 6, zone: 'booth', shape: 'BOOTH', posX: 60, posY: 420, width: 160, height: 92, panoYaw: 155, panoPitch: -20 },
+  { tableNumber: 10, minSeats: 2, seats: 6, zone: 'booth', shape: 'BOOTH', posX: 280, posY: 420, width: 160, height: 92, panoYaw: 122, panoPitch: -20 },
+  { tableNumber: 11, minSeats: 1, seats: 4, zone: 'patio', shape: 'ROUND', posX: 580, posY: 426, width: 96, height: 96, panoYaw: 88, panoPitch: -18 },
+  { tableNumber: 12, minSeats: 1, seats: 4, zone: 'patio', shape: 'ROUND', posX: 750, posY: 426, width: 96, height: 96, panoYaw: -168, panoPitch: -18 },
 ];
 
 const DEV_STAFF: Array<{
@@ -284,6 +286,7 @@ export async function seedTenantDatabase(
       reservations: true,
       stripe: false,
       threeHero: false,
+      floor360: true,
     },
   });
 
@@ -361,6 +364,7 @@ export async function seedTenantDatabase(
       canvasWidth: 960,
       canvasHeight: 560,
       fixtures: DEFAULT_GROUND_FIXTURES,
+      panorama360Url: '/panoramas/shabankyo-ground-360.jpg',
       isActive: true,
       sortOrder: 1,
     },
@@ -400,6 +404,8 @@ export async function seedTenantDatabase(
         width: tbl.width,
         height: tbl.height,
         rotationDeg: 0,
+        panoYaw: tbl.panoYaw,
+        panoPitch: tbl.panoPitch,
         status: 'AVAILABLE',
         isActive: true,
       },

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   TableQrLinkResponseSchema,
   type AdminFloorView,
@@ -11,7 +11,49 @@ import {
   type TableShape,
 } from '@shabankyo/shared';
 import { apiFetch } from '@/lib/api-client';
+import type { Floor360PinNode } from './Floor360Canvas';
+import { Floor360Viewer } from './Floor360Viewer';
 import { FloorMapCanvas, type FloorMapTableNode } from './FloorMapCanvas';
+
+async function compressPanoramaFile(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read panorama image file'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Unsupported or corrupted panorama image'));
+      img.onload = () => {
+        const presets: Array<[number, number]> = [
+          [2048, 0.82],
+          [1600, 0.76],
+          [1280, 0.7],
+        ];
+        for (const [maxW, quality] of presets) {
+          const scale = Math.min(1, maxW / img.width);
+          const width = Math.max(1, Math.round(img.width * scale));
+          const height = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            reject(new Error('Canvas context unavailable'));
+            return;
+          }
+          ctx.drawImage(img, 0, 0, width, height);
+          const dataUrl = canvas.toDataURL('image/jpeg', quality);
+          if (dataUrl.length <= 2_200_000) {
+            resolve(dataUrl);
+            return;
+          }
+        }
+        reject(new Error('Panorama image exceeds 2.2MB compressed limit; use an https:// URL'));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 interface AdminFloorDesignerProps {
   tablesData: AdminTablesResponse;
@@ -49,8 +91,13 @@ export function AdminFloorDesigner({
   onFail,
 }: AdminFloorDesignerProps) {
   const [activeFloorId, setActiveFloorId] = useState<string>(tablesData.floors[0]?.id ?? '');
+  const [designerMode, setDesignerMode] = useState<'2d' | '360'>('2d');
   const [draftFixtures, setDraftFixtures] = useState<FloorFixture[]>([]);
   const [draftTables, setDraftTables] = useState<AdminTableView[]>([]);
+  const [draftPanoramaUrl, setDraftPanoramaUrl] = useState<string>('');
+  const [pinningTableId, setPinningTableId] = useState<string | null>(null);
+  const [dirty360, setDirty360] = useState(false);
+  const [saving360, setSaving360] = useState(false);
   const [dirtyLayout, setDirtyLayout] = useState(false);
   const [snapGrid, setSnapGrid] = useState(20);
   const [selectedItem, setSelectedItem] = useState<{ kind: 'table' | 'fixture'; id: string } | null>(
@@ -84,6 +131,7 @@ export function AdminFloorDesigner({
     width: string;
     height: string;
     rotationDeg: string;
+    viewPhotoUrl: string;
     isActive: boolean;
   } | null>(null);
 
@@ -103,6 +151,9 @@ export function AdminFloorDesigner({
         .filter((t) => (t.floorId ?? tablesData.floors[0]?.id) === activeFloor.id)
         .map((t) => ({ ...t })),
     );
+    setDraftPanoramaUrl(activeFloor.panorama360Url ?? '');
+    setPinningTableId(null);
+    setDirty360(false);
     setFloorEditForm({
       name: activeFloor.name,
       level: String(activeFloor.level),
@@ -145,9 +196,27 @@ export function AdminFloorDesigner({
       width: String(selectedTable.width),
       height: String(selectedTable.height),
       rotationDeg: String(selectedTable.rotationDeg),
+      viewPhotoUrl: selectedTable.viewPhotoUrl ?? '',
       isActive: selectedTable.isActive,
     });
   }, [selectedTable, activeFloor?.id]);
+
+  const panoPins: Floor360PinNode[] = useMemo(
+    () =>
+      draftTables.map((t) => ({
+        id: t.id,
+        tableNumber: t.tableNumber,
+        label: t.label,
+        minSeats: t.minSeats,
+        seats: t.seats,
+        zoneName: t.zoneName,
+        status: t.status,
+        panoYaw: t.panoYaw ?? null,
+        panoPitch: t.panoPitch ?? null,
+        viewPhotoUrl: t.viewPhotoUrl ?? null,
+      })),
+    [draftTables],
+  );
 
   const canvasWidth = Math.max(480, Math.min(2000, Number(floorEditForm.width) || 960));
   const canvasHeight = Math.max(320, Math.min(1400, Number(floorEditForm.height) || 560));
@@ -267,11 +336,52 @@ export function AdminFloorDesigner({
           width: Math.max(44, Number(inspectorTable.width) || 124),
           height: Math.max(44, Number(inspectorTable.height) || 84),
           rotationDeg: Number(inspectorTable.rotationDeg) || 0,
+          viewPhotoUrl: inspectorTable.viewPhotoUrl.trim() || null,
           isActive: inspectorTable.isActive,
         },
       });
       onFlash(`Updated Table ${inspectorTable.tableNumber}`);
       await onReload();
+    } catch (err) {
+      onFail(err);
+    }
+  };
+
+  const handleSave360Calibration = async () => {
+    if (!activeFloor) return;
+    setSaving360(true);
+    try {
+      await apiFetch(`/api/v1/admin/floors/${activeFloor.id}/360`, {
+        method: 'PUT',
+        body: {
+          panorama360Url: draftPanoramaUrl.trim() || null,
+          pins: draftTables.map((t) => ({
+            tableId: t.id,
+            panoYaw: t.panoYaw ?? null,
+            panoPitch: t.panoPitch ?? null,
+          })),
+        },
+      });
+      setDirty360(false);
+      setPinningTableId(null);
+      onFlash(`Saved 360° panorama and table pins for "${activeFloor.name}"`);
+      await onReload();
+    } catch (err) {
+      onFail(err);
+    } finally {
+      setSaving360(false);
+    }
+  };
+
+  const handlePanoramaUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const dataUrl = await compressPanoramaFile(file);
+      setDraftPanoramaUrl(dataUrl);
+      setDirty360(true);
+      onFlash('Panorama compressed & loaded — click Save 360° Calibration to publish');
     } catch (err) {
       onFail(err);
     }
@@ -287,16 +397,34 @@ export function AdminFloorDesigner({
               Floors &amp; Visual Venue Designer
             </h2>
             <p className="text-[13px] text-stone">
-              Drag tables and landmarks on each floor map. Click <b>Save layout</b> to publish changes live to guests and staff.
+              Drag tables on the 2D layout or switch to <b>360° Panorama &amp; Pins</b> to calibrate clickable room hotspots.
             </p>
           </div>
-          <button
-            type="button"
-            className="btn ghost sm"
-            onClick={() => setShowNewFloor((v) => !v)}
-          >
-            {showNewFloor ? 'Close' : '+ Add Floor'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="seg sm" style={{ width: 'auto' }}>
+              <button
+                type="button"
+                className={designerMode === '2d' ? 'active' : ''}
+                onClick={() => setDesignerMode('2d')}
+              >
+                2D Floor Layout
+              </button>
+              <button
+                type="button"
+                className={designerMode === '360' ? 'active' : ''}
+                onClick={() => setDesignerMode('360')}
+              >
+                360° Panorama &amp; Pins
+              </button>
+            </div>
+            <button
+              type="button"
+              className="btn ghost sm"
+              onClick={() => setShowNewFloor((v) => !v)}
+            >
+              {showNewFloor ? 'Close' : '+ Add Floor'}
+            </button>
+          </div>
         </div>
 
         <div className="floor-tabs" role="tablist" aria-label="Floors">
@@ -364,7 +492,7 @@ export function AdminFloorDesigner({
           </form>
         )}
 
-        {activeFloor && (
+        {activeFloor && designerMode === '2d' && (
           <>
             <div className="designer-toolbar">
               <div className="flex flex-wrap items-center gap-2">
@@ -716,6 +844,17 @@ export function AdminFloorDesigner({
                       </label>
                     </div>
 
+                    <label className="field">
+                      <span>View from Table Photo URL (optional)</span>
+                      <input
+                        placeholder="https://... or /panoramas/..."
+                        value={inspectorTable.viewPhotoUrl}
+                        onChange={(e) =>
+                          setInspectorTable((f) => f && { ...f, viewPhotoUrl: e.target.value })
+                        }
+                      />
+                    </label>
+
                     <label className="flex items-center gap-2 text-[13px] font-semibold">
                       <input
                         type="checkbox"
@@ -865,6 +1004,166 @@ export function AdminFloorDesigner({
               </div>
             </div>
           </>
+        )}
+
+        {activeFloor && designerMode === '360' && (
+          <div className="grid gap-4">
+            <div className="designer-toolbar">
+              <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
+                <input
+                  className="inp"
+                  style={{ flex: 1, minWidth: 220, height: 36 }}
+                  placeholder="360° equirectangular panorama URL (https://... or /panoramas/shabankyo-ground-360.jpg)"
+                  value={draftPanoramaUrl}
+                  onChange={(e) => {
+                    setDraftPanoramaUrl(e.target.value);
+                    setDirty360(true);
+                  }}
+                />
+                <label className="mini inline-flex items-center cursor-pointer">
+                  Upload 360° Photo
+                  <input
+                    type="file"
+                    accept="image/*"
+                    style={{ display: 'none' }}
+                    onChange={(e) => void handlePanoramaUpload(e)}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="mini"
+                  onClick={() => {
+                    setDraftPanoramaUrl('/panoramas/shabankyo-ground-360.jpg');
+                    setDirty360(true);
+                  }}
+                >
+                  Use Demo 360°
+                </button>
+                {draftPanoramaUrl && (
+                  <button
+                    type="button"
+                    className="mini"
+                    onClick={() => {
+                      setDraftPanoramaUrl('');
+                      setPinningTableId(null);
+                      setDirty360(true);
+                    }}
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                disabled={saving360}
+                className={`btn sm ${dirty360 ? '' : 'dark'}`}
+                onClick={() => void handleSave360Calibration()}
+              >
+                {saving360 ? 'Saving…' : dirty360 ? 'Save 360° Calibration *' : '360° Saved'}
+              </button>
+            </div>
+
+            <div className="designer-grid">
+              <div>
+                {draftPanoramaUrl.trim() ? (
+                  <Floor360Viewer
+                    floorName={activeFloor.name}
+                    panorama360Url={draftPanoramaUrl.trim()}
+                    tables={panoPins}
+                    mode="calibrate"
+                    pinningTableId={pinningTableId}
+                    onSelectTable={(tb) => setPinningTableId(tb.id)}
+                    onPinPoint={(tableId, yaw, pitch) => {
+                      setDraftTables((prev) =>
+                        prev.map((t) =>
+                          t.id === tableId ? { ...t, panoYaw: yaw, panoPitch: pitch } : t,
+                        ),
+                      );
+                      setPinningTableId(null);
+                      setDirty360(true);
+                      onFlash(
+                        `Pinned table to (${yaw}°, ${pitch}°) — click Save 360° Calibration to publish`,
+                      );
+                    }}
+                  />
+                ) : (
+                  <div className="p-8 border border-line rounded-[4px] bg-canvas text-center text-[14px] text-stone grid gap-3">
+                    <b className="text-ink">No 360° panorama attached to {activeFloor.name} yet</b>
+                    <p>
+                      Paste a 360° equirectangular photo URL, upload a photo above, or click{' '}
+                      <b>Use Demo 360°</b> to preview and place clickable table hotspots.
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              <div className="designer-inspector">
+                <div>
+                  <h3 className="h3" style={{ marginBottom: 4 }}>
+                    Table Pin Calibration
+                  </h3>
+                  <p className="text-[12.5px] text-stone">
+                    Click <b>Pin on 360°</b> next to any table, then click directly on that table in the 360° room view.
+                  </p>
+                </div>
+
+                <div className="pano-cal-list">
+                  {draftTables.map((tb) => {
+                    const isPinning = pinningTableId === tb.id;
+                    const isPinned = tb.panoYaw != null && tb.panoPitch != null;
+                    return (
+                      <div
+                        key={tb.id}
+                        className={`pano-cal-row ${isPinning ? 'is-pinning' : ''}`}
+                      >
+                        <div>
+                          <b>
+                            Table {tb.tableNumber}
+                            {tb.label ? ` (${tb.label})` : ''}
+                          </b>
+                          <small className="block text-[11px] text-stone">
+                            {isPinned
+                              ? `${tb.panoYaw!.toFixed(1)}°, ${tb.panoPitch!.toFixed(1)}°`
+                              : 'Unpinned'}
+                          </small>
+                        </div>
+                        <div className="flex gap-1.5">
+                          <button
+                            type="button"
+                            className="mini"
+                            onClick={() =>
+                              setPinningTableId((prev) => (prev === tb.id ? null : tb.id))
+                            }
+                          >
+                            {isPinning ? 'Cancel' : 'Pin on 360°'}
+                          </button>
+                          {isPinned && (
+                            <button
+                              type="button"
+                              className="mini"
+                              onClick={() => {
+                                setDraftTables((prev) =>
+                                  prev.map((x) =>
+                                    x.id === tb.id
+                                      ? { ...x, panoYaw: null, panoPitch: null }
+                                      : x,
+                                  ),
+                                );
+                                setDirty360(true);
+                              }}
+                            >
+                              Unpin
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
         )}
       </div>
 

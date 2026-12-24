@@ -14,6 +14,7 @@ import {
   CreateSpecialDayRequestSchema,
   CreateStaffRequestSchema,
   ReportPeriodSchema,
+  SaveFloor360CalibrationSchema,
   ToggleMenuAvailabilityRequestSchema,
   UpdateAdminSettingsRequestSchema,
   UpdateOpeningHoursRequestSchema,
@@ -50,6 +51,7 @@ import {
   listAdminStaff,
   listAdminTables,
   revokeStaffSessions,
+  saveFloor360Calibration,
   saveFloorLayout,
   toggleMenuItemAvailability,
   updateAdminSettings,
@@ -149,26 +151,47 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
   app.get('/api/v1/admin/tables', { preHandler: [adminGuard] }, async (request) => {
     return listAdminTables(request.ctx);
   });
-  app.post('/api/v1/admin/floors', { preHandler: [adminGuard] }, async (request, reply) => {
-    const body = AdminFloorInputSchema.parse(request.body);
-    const created = await createFloor(request.ctx, body);
-    return reply.status(201).send(created);
-  });
-  app.put('/api/v1/admin/floors/:id', { preHandler: [adminGuard] }, async (request) => {
-    const { id } = IdParamSchema.parse(request.params);
-    const body = AdminFloorUpdateSchema.parse(request.body);
-    return updateFloor(request.ctx, id, body);
-  });
+  app.post(
+    '/api/v1/admin/floors',
+    { preHandler: [adminGuard], bodyLimit: 3 * 1024 * 1024 },
+    async (request, reply) => {
+      const body = AdminFloorInputSchema.parse(request.body);
+      const created = await createFloor(request.ctx, body);
+      return reply.status(201).send(created);
+    },
+  );
+  app.put(
+    '/api/v1/admin/floors/:id',
+    { preHandler: [adminGuard], bodyLimit: 3 * 1024 * 1024 },
+    async (request) => {
+      const { id } = IdParamSchema.parse(request.params);
+      const body = AdminFloorUpdateSchema.parse(request.body);
+      return updateFloor(request.ctx, id, body);
+    },
+  );
   app.delete('/api/v1/admin/floors/:id', { preHandler: [adminGuard] }, async (request) => {
     const { id } = IdParamSchema.parse(request.params);
     await deleteFloor(request.ctx, id);
     return { ok: true };
   });
-  app.put('/api/v1/admin/floors/:id/layout', { preHandler: [adminGuard] }, async (request) => {
-    const { id } = IdParamSchema.parse(request.params);
-    const body = AdminFloorLayoutSaveSchema.parse(request.body);
-    return saveFloorLayout(request.ctx, id, body);
-  });
+  app.put(
+    '/api/v1/admin/floors/:id/layout',
+    { preHandler: [adminGuard], bodyLimit: 3 * 1024 * 1024 },
+    async (request) => {
+      const { id } = IdParamSchema.parse(request.params);
+      const body = AdminFloorLayoutSaveSchema.parse(request.body);
+      return saveFloorLayout(request.ctx, id, body);
+    },
+  );
+  app.put(
+    '/api/v1/admin/floors/:id/360',
+    { preHandler: [adminGuard], bodyLimit: 3 * 1024 * 1024 },
+    async (request) => {
+      const { id } = IdParamSchema.parse(request.params);
+      const body = SaveFloor360CalibrationSchema.parse(request.body);
+      return saveFloor360Calibration(request.ctx, id, body);
+    },
+  );
   app.post('/api/v1/admin/zones', { preHandler: [adminGuard] }, async (request, reply) => {
     const body = AdminZoneInputSchema.parse(request.body);
     const created = await createFloorZone(request.ctx, body);

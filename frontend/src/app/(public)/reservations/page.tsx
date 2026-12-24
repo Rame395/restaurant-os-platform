@@ -51,6 +51,7 @@ export default async function ReservationsPage({
       bookingMinutes: 120,
       maxPartySize: 6,
       allowGuestTablePick: true,
+      floor360Enabled: true,
       floors: [],
       zones: [],
       upcomingBookings: [],

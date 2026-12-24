@@ -15,6 +15,8 @@ import { apiFetch, ApiClientError } from '@/lib/api-client';
 import { connectPublicFloorStream } from '@/lib/realtime';
 import { useBasket } from './BasketProvider';
 import { BrandLogo } from './BrandLogo';
+import type { Floor360PinNode } from './Floor360Canvas';
+import { Floor360Viewer } from './Floor360Viewer';
 import { FloorMapCanvas, type FloorMapTableNode } from './FloorMapCanvas';
 import { Icon } from './Icon';
 
@@ -131,7 +133,7 @@ export function ReservationsClient({
     initialAvailability.floors[0]?.id ?? '',
   );
   const [preferredZoneId, setPreferredZoneId] = useState<string>('');
-  const [viewMode, setViewMode] = useState<'map' | 'list'>(
+  const [viewMode, setViewMode] = useState<'map' | '360' | 'list'>(
     initialAvailability.floors.length > 0 ? 'map' : 'list',
   );
   const [selectedTableNumber, setSelectedTableNumber] = useState<number | null>(null);
@@ -240,6 +242,35 @@ export function ReservationsClient({
       reservedTime: tb.reservedTime,
     }));
   }, [availability.zones, availability.floors, activeFloor]);
+
+  const activeFloor360Enabled =
+    availability.floor360Enabled && Boolean(activeFloor?.panorama360Url);
+
+  const activeFloor360Pins: Floor360PinNode[] = useMemo(() => {
+    const allTables = availability.zones.flatMap((z) => z.tables);
+    const filtered = activeFloor
+      ? allTables.filter((tb) => (tb.floorId ?? availability.floors[0]?.id) === activeFloor.id)
+      : allTables;
+    return filtered.map((tb) => ({
+      id: tb.id,
+      tableNumber: tb.tableNumber,
+      label: tb.label ?? null,
+      minSeats: tb.minSeats ?? 1,
+      seats: tb.seats,
+      zoneName: tb.zoneName,
+      status: tb.status,
+      reservedTime: tb.reservedTime,
+      panoYaw: tb.panoYaw ?? null,
+      panoPitch: tb.panoPitch ?? null,
+      viewPhotoUrl: tb.viewPhotoUrl ?? null,
+    }));
+  }, [availability.zones, availability.floors, activeFloor]);
+
+  useEffect(() => {
+    if (viewMode === '360' && !activeFloor360Enabled) {
+      setViewMode('map');
+    }
+  }, [viewMode, activeFloor360Enabled]);
 
   const formattedDate = useMemo(() => {
     return new Date(`${date}T12:00:00Z`).toLocaleDateString(intlLocale, {
@@ -373,6 +404,15 @@ export function ReservationsClient({
                   >
                     Floor Map
                   </button>
+                  {activeFloor360Enabled && (
+                    <button
+                      type="button"
+                      className={viewMode === '360' ? 'active' : ''}
+                      onClick={() => setViewMode('360')}
+                    >
+                      360° Room
+                    </button>
+                  )}
                   <button
                     type="button"
                     className={viewMode === 'list' ? 'active' : ''}
@@ -429,6 +469,24 @@ export function ReservationsClient({
                   Choose your preferred floor and area on the right, and our host team will assign the best matching table for your party.
                 </p>
               </div>
+            ) : viewMode === '360' && activeFloor && activeFloor.panorama360Url ? (
+              <Floor360Viewer
+                floorName={activeFloor.name}
+                panorama360Url={activeFloor.panorama360Url}
+                tables={activeFloor360Pins}
+                mode="public"
+                partySize={partySize}
+                selectedTableNumber={selectedTableNumber}
+                seatsLabel={t('seats')}
+                onSelectTable={(tb) => {
+                  if (tb.status !== 'AVAILABLE') return;
+                  if (partySize > tb.seats || partySize < tb.minSeats) return;
+                  setSelectedTableNumber((prev) =>
+                    prev === tb.tableNumber ? null : tb.tableNumber,
+                  );
+                  setError(null);
+                }}
+              />
             ) : viewMode === 'map' && activeFloor ? (
               <FloorMapCanvas
                 floor={activeFloor}
@@ -455,6 +513,9 @@ export function ReservationsClient({
                       width: tb.width,
                       height: tb.height,
                       rotationDeg: tb.rotationDeg,
+                      panoYaw: null,
+                      panoPitch: null,
+                      viewPhotoUrl: null,
                       status: tb.status,
                       reservedTime: tb.reservedTime ?? null,
                     },
@@ -615,13 +676,28 @@ export function ReservationsClient({
           </label>
 
           {availability.allowGuestTablePick ? (
-            <div className="selrow">
-              <span>{t('selected_table')}</span>
-              <b>
-                {selectedTable
-                  ? `${t('table')} ${selectedTable.tableNumber} · ${selectedTable.seats} ${t('seats')}`
-                  : '—'}
-              </b>
+            <div className="grid gap-2">
+              <div className="selrow">
+                <span>{t('selected_table')}</span>
+                <b>
+                  {selectedTable
+                    ? `${t('table')} ${selectedTable.tableNumber} · ${selectedTable.seats} ${t('seats')}`
+                    : '—'}
+                </b>
+              </div>
+              {selectedTable?.viewPhotoUrl && (
+                <div className="p-2 border border-line rounded-[4px] bg-canvas grid gap-1.5">
+                  <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-stone">
+                    View from Table {selectedTable.tableNumber}
+                  </span>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={selectedTable.viewPhotoUrl}
+                    alt={`View from Table ${selectedTable.tableNumber}`}
+                    className="w-full h-32 object-cover rounded-[3px] border border-line"
+                  />
+                </div>
+              )}
             </div>
           ) : (
             <div className="grid2">

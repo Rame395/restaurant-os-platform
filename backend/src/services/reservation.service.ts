@@ -142,6 +142,7 @@ function serializePublicFloors(
     canvasWidth: number;
     canvasHeight: number;
     fixtures: unknown;
+    panorama360Url?: string | null;
     sortOrder: number;
   }>,
 ) {
@@ -159,6 +160,7 @@ function serializePublicFloors(
       canvasWidth: f.canvasWidth,
       canvasHeight: f.canvasHeight,
       fixtures,
+      panorama360Url: f.panorama360Url ?? null,
       sortOrder: f.sortOrder,
     });
   });
@@ -188,7 +190,10 @@ export async function getPublicAvailability(
   const slotStartAt = zonedDateTimeToUtc(dateYmd, requestedTime, settings.timezone);
   const slotEndAt = new Date(slotStartAt.getTime() + settings.bookingMinutes * 60_000);
 
-  const [floors, zones, tables, openSessions, reservationsOnDate] = await Promise.all([
+  const [flags, floors, zones, tables, openSessions, reservationsOnDate] = await Promise.all([
+    ctx.db.featureFlags?.findUnique
+      ? ctx.db.featureFlags.findUnique({ where: { id: 'default' } })
+      : Promise.resolve(null),
     ctx.db.floor?.findMany
       ? ctx.db.floor.findMany({
           where: { isActive: true },
@@ -249,6 +254,9 @@ export async function getPublicAvailability(
           width: t.width ?? 124,
           height: t.height ?? 84,
           rotationDeg: t.rotationDeg ?? 0,
+          panoYaw: t.panoYaw ?? null,
+          panoPitch: t.panoPitch ?? null,
+          viewPhotoUrl: t.viewPhotoUrl ?? null,
           status,
           reservedTime: overlapping ? overlapping.time : null,
         };
@@ -285,6 +293,7 @@ export async function getPublicAvailability(
     bookingMinutes: settings.bookingMinutes,
     maxPartySize,
     allowGuestTablePick: settings.allowGuestTablePick ?? true,
+    floor360Enabled: flags?.floor360 ?? true,
     floors: serializePublicFloors(floors),
     zones: zoneViews,
     upcomingBookings,
@@ -790,6 +799,9 @@ export async function getStaffFloorState(
         width: t.width ?? 124,
         height: t.height ?? 84,
         rotationDeg: t.rotationDeg ?? 0,
+        panoYaw: t.panoYaw ?? null,
+        panoPitch: t.panoPitch ?? null,
+        viewPhotoUrl: t.viewPhotoUrl ?? null,
         status: derivedStatus,
         mergedGroupId: t.mergedGroupId,
         activeSessionId: activeSession?.id ?? null,

@@ -1463,6 +1463,43 @@ img {
 @media(max-width: 1080px) { .designer-grid { grid-template-columns: 1fr; } }
 .designer-inspector { border: 1px solid var(--line); border-radius: 4px; background: var(--white); padding: 16px; display: grid; gap: 12px; }
 
+/* 360° Panorama Room Viewer & Calibration */
+.pano-shell { display: grid; gap: 10px; }
+.pano-stage { position: relative; width: 100%; height: 420px; border: 1px solid var(--line); border-radius: 4px; background: var(--ink); overflow: hidden; user-select: none; touch-action: none; }
+@media(max-width: 640px) { .pano-stage { height: 340px; } }
+.pano-stage.is-calibrating { cursor: crosshair; }
+.pano-hud { position: absolute; top: 10px; left: 10px; right: 10px; z-index: 12; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; pointer-events: none; }
+.pano-hud-pill { pointer-events: auto; background: rgba(26, 25, 24, .88); color: #F9F6F0; border: 1px solid #4A4642; border-radius: 4px; padding: 5px 10px; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 8px; }
+.pano-hud-pill.is-prompt { background: var(--crimson); border-color: #fff; color: #fff; }
+.pano-hud-ctrls { pointer-events: auto; display: flex; gap: 5px; }
+.pano-ctrl-btn { height: 32px; padding: 0 10px; border-radius: 4px; border: 1px solid #4A4642; background: rgba(26, 25, 24, .88); color: #fff; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.pano-ctrl-btn:hover { background: var(--crimson); border-color: #fff; }
+
+.pano-pins-layer { position: absolute; inset: 0; z-index: 10; pointer-events: none; overflow: hidden; }
+.pano-pin { position: absolute; transform: translate(-50%, -100%); pointer-events: auto; display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 4px; border: 2px solid var(--ok); background: var(--white); color: var(--ink); font-size: 12px; font-weight: 700; white-space: nowrap; transition: background .15s var(--ease), border-color .15s var(--ease), color .15s var(--ease); }
+.pano-pin b { font-family: var(--serif); font-size: 14px; font-weight: 700; line-height: 1; }
+.pano-pin small { font-size: 11px; color: var(--stone); font-weight: 600; }
+.pano-pin:hover { border-color: var(--ink); }
+.pano-pin.reserved { border-color: var(--res); color: var(--res); cursor: not-allowed; }
+.pano-pin.occupied { border-color: var(--occ); color: var(--occ); cursor: not-allowed; }
+.pano-pin.cleaning { border-color: var(--stone); color: var(--stone); cursor: not-allowed; }
+.pano-pin.unfit { opacity: .48; cursor: not-allowed; }
+.pano-pin.sel, .pano-pin.is-active-pin { background: var(--ink); border-color: #fff; color: #fff; z-index: 15; }
+.pano-pin.sel small, .pano-pin.is-active-pin small { color: #D9D3C8; }
+
+.pano-jump-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--canvas); }
+.pano-jump-lbl { font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--stone); margin-right: 4px; }
+.pano-jump-pill { height: 30px; padding: 0 9px; border-radius: 4px; border: 1px solid var(--line); background: var(--white); font-size: 12px; font-weight: 700; color: var(--ink); display: inline-flex; align-items: center; gap: 5px; }
+.pano-jump-pill:hover { border-color: var(--ink); }
+.pano-jump-pill.active { background: var(--ink); border-color: var(--ink); color: #fff; }
+.pano-jump-pill.disabled { opacity: .5; }
+
+.pano-fallback { position: relative; width: 100%; height: 100%; overflow: hidden; }
+.pano-fallback img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pano-cal-list { display: grid; gap: 6px; max-height: 420px; overflow-y: auto; }
+.pano-cal-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--canvas); font-size: 12.5px; }
+.pano-cal-row.is-pinning { border-color: var(--crimson); background: #FDF4F4; }
+
 @media(prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }

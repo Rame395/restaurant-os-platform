@@ -175,6 +175,7 @@ model FeatureFlags {
   reservations   Boolean  @default(true)
   stripe         Boolean  @default(false)
   threeHero      Boolean  @default(false)
+  floor360       Boolean  @default(true)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 }
@@ -292,9 +293,10 @@ model Floor {
   name         String
   level        Int           @default(0)
   canvasWidth  Int           @default(960)
-  canvasHeight Int           @default(560)
-  fixtures     Json          @default("[]")
-  isActive     Boolean       @default(true)
+  canvasHeight   Int           @default(560)
+  fixtures       Json          @default("[]")
+  panorama360Url String?
+  isActive       Boolean       @default(true)
   sortOrder    Int           @default(0)
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
@@ -335,6 +337,9 @@ model DiningTable {
   width         Int            @default(112)
   height        Int            @default(84)
   rotationDeg   Int            @default(0)
+  panoYaw       Float?
+  panoPitch     Float?
+  viewPhotoUrl  String?
   status        TableStatus    @default(AVAILABLE)
   isActive      Boolean        @default(true)
   mergedGroupId String?

@@ -53,14 +53,42 @@ describe('reservation.service', () => {
             isClosed: false,
           }),
         },
+        featureFlags: { findUnique: vi.fn().mockResolvedValue({ floor360: true }) },
+        floor: {
+          findMany: vi.fn().mockResolvedValue([
+            {
+              id: 'f1',
+              key: 'ground',
+              name: 'Ground Floor',
+              level: 0,
+              canvasWidth: 960,
+              canvasHeight: 560,
+              fixtures: [],
+              panorama360Url: '/panoramas/shabankyo-ground-360.jpg',
+              sortOrder: 1,
+            },
+          ]),
+        },
         floorZone: {
           findMany: vi.fn().mockResolvedValue([
-            { id: 'z1', key: 'main', name: 'Main floor', sortOrder: 1, translations: {} },
+            { id: 'z1', key: 'main', name: 'Main floor', floorId: 'f1', sortOrder: 1, translations: {} },
           ]),
         },
         diningTable: {
           findMany: vi.fn().mockResolvedValue([
-            { id: 'tbl-5', tableNumber: 5, seats: 4, zoneId: 'z1', posX: 0, posY: 0, status: 'AVAILABLE' },
+            {
+              id: 'tbl-5',
+              tableNumber: 5,
+              seats: 4,
+              floorId: 'f1',
+              zoneId: 'z1',
+              posX: 420,
+              posY: 180,
+              panoYaw: 14,
+              panoPitch: -26,
+              viewPhotoUrl: 'https://example.com/t5.jpg',
+              status: 'AVAILABLE',
+            },
           ]),
         },
         tableSession: { findMany: vi.fn().mockResolvedValue([]) },
@@ -89,6 +117,11 @@ describe('reservation.service', () => {
     const avail = await getPublicAvailability(ctx, { date: '2030-05-01', time: '19:00' });
     expect(avail.upcomingBookings).toHaveLength(1);
     expect(avail.upcomingBookings[0]?.guestInitial).toBe('Priya S.');
+    expect(avail.floor360Enabled).toBe(true);
+    expect(avail.floors[0]?.panorama360Url).toBe('/panoramas/shabankyo-ground-360.jpg');
+    expect(avail.zones[0]?.tables[0]?.panoYaw).toBe(14);
+    expect(avail.zones[0]?.tables[0]?.panoPitch).toBe(-26);
+    expect(avail.zones[0]?.tables[0]?.viewPhotoUrl).toBe('https://example.com/t5.jpg');
     expect(JSON.stringify(avail)).not.toContain('07700900999');
     expect(JSON.stringify(avail)).not.toContain('priya@secret.com');
   });

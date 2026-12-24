@@ -27,6 +27,7 @@ export const PublicFloorSchema = z.object({
   canvasWidth: z.number().int(),
   canvasHeight: z.number().int(),
   fixtures: z.array(FloorFixtureSchema).default([]),
+  panorama360Url: z.string().nullable().default(null),
   sortOrder: z.number().int(),
 });
 export type PublicFloor = z.infer<typeof PublicFloorSchema>;
@@ -46,6 +47,9 @@ export const FloorTableSlotSchema = z.object({
   width: z.number().int().default(124),
   height: z.number().int().default(84),
   rotationDeg: z.number().int().default(0),
+  panoYaw: z.number().nullable().default(null),
+  panoPitch: z.number().nullable().default(null),
+  viewPhotoUrl: z.string().nullable().default(null),
   status: TableStatusSchema,
   reservedTime: z.string().nullable(),
 });
@@ -80,6 +84,7 @@ export const FloorAvailabilityResponseSchema = z.object({
   bookingMinutes: z.number().int(),
   maxPartySize: z.number().int(),
   allowGuestTablePick: z.boolean().default(true),
+  floor360Enabled: z.boolean().default(true),
   floors: z.array(PublicFloorSchema).default([]),
   zones: z.array(FloorZoneWithTablesSchema),
   upcomingBookings: z.array(PublicBookedItemSchema),
@@ -174,6 +179,9 @@ export const StaffFloorTableSchema = z.object({
   width: z.number().int().default(124),
   height: z.number().int().default(84),
   rotationDeg: z.number().int().default(0),
+  panoYaw: z.number().nullable().default(null),
+  panoPitch: z.number().nullable().default(null),
+  viewPhotoUrl: z.string().nullable().default(null),
   status: TableStatusSchema,
   mergedGroupId: z.string().nullable(),
   activeSessionId: z.string().nullable(),

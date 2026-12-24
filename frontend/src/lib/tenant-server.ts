@@ -46,6 +46,7 @@ export const DEFAULT_PUBLIC_SETTINGS: PublicSettingsResponse = {
     reservations: true,
     stripe: false,
     threeHero: false,
+    floor360: true,
   },
   openingHours: [],
   socialLinks: {},

@@ -2063,6 +2063,7 @@ export function AdminClient() {
                     ['reservations', 'Reservations'],
                     ['stripe', 'Stripe Payments'],
                     ['threeHero', '3D Hero'],
+                    ['floor360', '360° Room View (/reservations)'],
                   ] as const
                 ).map(([flag, lbl]) => (
                   <label key={flag} className="flex items-center gap-2">

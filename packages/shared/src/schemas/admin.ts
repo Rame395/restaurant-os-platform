@@ -144,6 +144,7 @@ export const AdminFloorViewSchema = z.object({
   canvasWidth: z.number().int(),
   canvasHeight: z.number().int(),
   fixtures: z.array(FloorFixtureSchema).default([]),
+  panorama360Url: z.string().nullable().default(null),
   isActive: z.boolean(),
   sortOrder: z.number().int(),
   tableCount: z.number().int().default(0),
@@ -162,6 +163,7 @@ export const AdminFloorInputSchema = z.object({
   canvasWidth: z.number().int().min(480).max(2000).default(960),
   canvasHeight: z.number().int().min(320).max(1400).default(560),
   fixtures: z.array(FloorFixtureSchema).default([]),
+  panorama360Url: z.string().trim().max(2_400_000).nullable().optional(),
   isActive: z.boolean().default(true),
   sortOrder: z.number().int().min(0).max(999).default(10),
 });
@@ -173,6 +175,7 @@ export const AdminFloorUpdateSchema = z.object({
   canvasWidth: z.number().int().min(480).max(2000).optional(),
   canvasHeight: z.number().int().min(320).max(1400).optional(),
   fixtures: z.array(FloorFixtureSchema).optional(),
+  panorama360Url: z.string().trim().max(2_400_000).nullable().optional(),
   isActive: z.boolean().optional(),
   sortOrder: z.number().int().min(0).max(999).optional(),
 });
@@ -192,9 +195,22 @@ export const AdminFloorLayoutSaveSchema = z.object({
   canvasWidth: z.number().int().min(480).max(2000),
   canvasHeight: z.number().int().min(320).max(1400),
   fixtures: z.array(FloorFixtureSchema),
+  panorama360Url: z.string().trim().max(2_400_000).nullable().optional(),
   tables: z.array(AdminFloorLayoutTableItemSchema),
 });
 export type AdminFloorLayoutSave = z.infer<typeof AdminFloorLayoutSaveSchema>;
+
+export const SaveFloor360CalibrationSchema = z.object({
+  panorama360Url: z.string().trim().max(2_400_000).nullable().optional(),
+  pins: z.array(
+    z.object({
+      tableId: z.string().min(1),
+      panoYaw: z.number().min(-180).max(180).nullable(),
+      panoPitch: z.number().min(-85).max(85).nullable(),
+    }),
+  ),
+});
+export type SaveFloor360Calibration = z.infer<typeof SaveFloor360CalibrationSchema>;
 
 export const AdminZoneViewSchema = z.object({
   id: z.string(),
@@ -234,6 +250,9 @@ export const AdminTableViewSchema = z.object({
   width: z.number().int().default(124),
   height: z.number().int().default(84),
   rotationDeg: z.number().int().default(0),
+  panoYaw: z.number().nullable().default(null),
+  panoPitch: z.number().nullable().default(null),
+  viewPhotoUrl: z.string().nullable().default(null),
   status: TableStatusSchema,
   isActive: z.boolean(),
 });
@@ -252,6 +271,9 @@ export const AdminTableInputSchema = z.object({
   width: z.number().int().min(44).max(400).default(124),
   height: z.number().int().min(44).max(400).default(84),
   rotationDeg: z.number().int().min(-360).max(360).default(0),
+  panoYaw: z.number().min(-180).max(180).nullable().optional(),
+  panoPitch: z.number().min(-85).max(85).nullable().optional(),
+  viewPhotoUrl: z.string().trim().max(350_000).nullable().optional(),
   isActive: z.boolean().default(true),
 });
 export type AdminTableInput = z.infer<typeof AdminTableInputSchema>;

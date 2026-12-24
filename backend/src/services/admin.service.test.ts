@@ -5,6 +5,7 @@ import {
   createFloor,
   createMenuItem,
   createPromo,
+  saveFloor360Calibration,
   saveFloorLayout,
   toggleMenuItemAvailability,
   updateAdminSettings,
@@ -389,5 +390,57 @@ describe('admin.service', () => {
       }),
     );
     expect(auditCreate).toHaveBeenCalledTimes(2);
+  });
+
+  it('saves 360 panorama calibration & pins atomically and rejects unsafe panorama URLs', async () => {
+    const floorUpdate = vi.fn().mockResolvedValue({
+      id: 'floor-ground',
+      key: 'ground',
+      name: 'Ground Floor',
+      level: 0,
+      canvasWidth: 960,
+      canvasHeight: 560,
+      fixtures: [],
+      panorama360Url: '/panoramas/shabankyo-ground-360.jpg',
+      isActive: true,
+      sortOrder: 1,
+      _count: { tables: 2 },
+    });
+    const tableUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const auditCreate = vi.fn().mockResolvedValue({});
+
+    const txMock = {
+      floor: { update: floorUpdate },
+      diningTable: { updateMany: tableUpdateMany },
+      auditLog: { create: auditCreate },
+    };
+
+    const ctx = makeCtx({
+      floor: { findUnique: vi.fn().mockResolvedValue({ id: 'floor-ground', name: 'Ground Floor' }) },
+      $transaction: vi.fn(async (cb: (tx: typeof txMock) => Promise<unknown>) => cb(txMock)),
+    });
+
+    await expect(
+      saveFloor360Calibration(ctx, 'floor-ground', {
+        panorama360Url: 'javascript:alert(1)',
+        pins: [],
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+
+    const saved = await saveFloor360Calibration(ctx, 'floor-ground', {
+      panorama360Url: '/panoramas/shabankyo-ground-360.jpg',
+      pins: [{ tableId: 'tbl-1', panoYaw: -35, panoPitch: -18 }],
+    });
+
+    expect(saved.panorama360Url).toBe('/panoramas/shabankyo-ground-360.jpg');
+    expect(tableUpdateMany).toHaveBeenCalledWith({
+      where: { id: 'tbl-1', floorId: 'floor-ground' },
+      data: { panoYaw: -35, panoPitch: -18 },
+    });
+    expect(auditCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ action: 'FLOOR_360_CALIBRATED' }),
+      }),
+    );
   });
 });

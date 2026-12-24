@@ -48,6 +48,7 @@ import {
   type CreateSpecialDayRequest,
   type CreateStaffRequest,
   type FloorFixture,
+  type SaveFloor360Calibration,
   type TableQrLinkResponse,
   type UpdateAdminSettingsRequest,
   type UpdateOpeningHoursRequest,
@@ -112,10 +113,17 @@ async function writeAudit(
 
 /* ---------- Menu CRUD & 86 Toggle ---------- */
 
-function sanitizeDishImageUrl(raw: string | null | undefined): string | null {
+function sanitizeMediaImageUrl(
+  raw: string | null | undefined,
+  maxLen = 350_000,
+  label = 'Image URL',
+): string | null {
   if (raw == null) return null;
   const trimmed = raw.trim();
   if (!trimmed) return null;
+  if (trimmed.length > maxLen) {
+    throw new ValidationError(`${label} exceeds maximum allowed length`);
+  }
   if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
     return trimmed;
   }
@@ -126,8 +134,12 @@ function sanitizeDishImageUrl(raw: string | null | undefined): string | null {
     return trimmed;
   }
   throw new ValidationError(
-    'Dish image must be an https://, http://, local / path, or base64 image data URL',
+    `${label} must be an https://, http://, local / path, or base64 image data URL`,
   );
+}
+
+function sanitizeDishImageUrl(raw: string | null | undefined): string | null {
+  return sanitizeMediaImageUrl(raw, 350_000, 'Dish image');
 }
 
 function normalizeTranslations(input: Record<string, string> | undefined): Record<string, string> {
@@ -717,6 +729,7 @@ function serializeFloor(
     canvasWidth: number;
     canvasHeight: number;
     fixtures: unknown;
+    panorama360Url?: string | null;
     isActive: boolean;
     sortOrder: number;
     _count?: { tables: number };
@@ -731,6 +744,7 @@ function serializeFloor(
     canvasWidth: f.canvasWidth,
     canvasHeight: f.canvasHeight,
     fixtures: parseFloorFixtures(f.fixtures),
+    panorama360Url: f.panorama360Url ?? null,
     isActive: f.isActive,
     sortOrder: f.sortOrder,
     tableCount: explicitCount ?? f._count?.tables ?? 0,
@@ -753,6 +767,9 @@ function serializeAdminTable(t: {
   width: number;
   height: number;
   rotationDeg: number;
+  panoYaw?: number | null;
+  panoPitch?: number | null;
+  viewPhotoUrl?: string | null;
   status: AdminTableView['status'];
   isActive: boolean;
 }): AdminTableView {
@@ -772,6 +789,9 @@ function serializeAdminTable(t: {
     width: t.width,
     height: t.height,
     rotationDeg: t.rotationDeg,
+    panoYaw: t.panoYaw ?? null,
+    panoPitch: t.panoPitch ?? null,
+    viewPhotoUrl: t.viewPhotoUrl ?? null,
     status: t.status,
     isActive: t.isActive,
   });
@@ -814,6 +834,11 @@ export async function createFloor(
 ): Promise<AdminFloorView> {
   const exists = await ctx.db.floor.findUnique({ where: { key: input.key } });
   if (exists) throw new ConflictError(`Floor key "${input.key}" already exists`);
+  const panorama360Url = sanitizeMediaImageUrl(
+    input.panorama360Url,
+    2_400_000,
+    '360° panorama URL',
+  );
 
   const created = await ctx.db.$transaction(async (tx) => {
     const floor = await tx.floor.create({
@@ -824,6 +849,7 @@ export async function createFloor(
         canvasWidth: input.canvasWidth,
         canvasHeight: input.canvasHeight,
         fixtures: input.fixtures as Prisma.InputJsonValue,
+        panorama360Url,
         isActive: input.isActive,
         sortOrder: input.sortOrder,
       },
@@ -865,6 +891,11 @@ export async function updateFloor(
     }
   }
 
+  const panorama360Url =
+    input.panorama360Url !== undefined
+      ? sanitizeMediaImageUrl(input.panorama360Url, 2_400_000, '360° panorama URL')
+      : undefined;
+
   const updated = await ctx.db.$transaction(async (tx) => {
     const floor = await tx.floor.update({
       where: { id },
@@ -874,6 +905,7 @@ export async function updateFloor(
         ...(input.canvasWidth !== undefined ? { canvasWidth: input.canvasWidth } : {}),
         ...(input.canvasHeight !== undefined ? { canvasHeight: input.canvasHeight } : {}),
         ...(input.fixtures !== undefined ? { fixtures: input.fixtures as Prisma.InputJsonValue } : {}),
+        ...(panorama360Url !== undefined ? { panorama360Url } : {}),
         ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
         ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
       },
@@ -937,6 +969,10 @@ export async function saveFloorLayout(
 ): Promise<AdminFloorView> {
   const existing = await ctx.db.floor.findUnique({ where: { id } });
   if (!existing) throw new NotFoundError('Floor not found');
+  const panorama360Url =
+    input.panorama360Url !== undefined
+      ? sanitizeMediaImageUrl(input.panorama360Url, 2_400_000, '360° panorama URL')
+      : undefined;
 
   const updated = await ctx.db.$transaction(async (tx) => {
     const floor = await tx.floor.update({
@@ -945,6 +981,7 @@ export async function saveFloorLayout(
         canvasWidth: input.canvasWidth,
         canvasHeight: input.canvasHeight,
         fixtures: input.fixtures as Prisma.InputJsonValue,
+        ...(panorama360Url !== undefined ? { panorama360Url } : {}),
       },
       include: { _count: { select: { tables: true } } },
     });
@@ -973,6 +1010,59 @@ export async function saveFloorLayout(
         name: floor.name,
         tablesUpdated: input.tables.length,
         fixturesCount: input.fixtures.length,
+      },
+    );
+    return floor;
+  });
+
+  realtimeBus.publish(ctx.tenant.id, 'floor', 'FLOOR_UPDATED', {});
+  realtimeBus.publish(ctx.tenant.id, 'public-floor', 'FLOOR_UPDATED', {});
+
+  return serializeFloor(updated);
+}
+
+export async function saveFloor360Calibration(
+  ctx: RequestContext,
+  id: string,
+  input: SaveFloor360Calibration,
+): Promise<AdminFloorView> {
+  const existing = await ctx.db.floor.findUnique({ where: { id } });
+  if (!existing) throw new NotFoundError('Floor not found');
+
+  const panorama360Url =
+    input.panorama360Url !== undefined
+      ? sanitizeMediaImageUrl(input.panorama360Url, 2_400_000, '360° panorama URL')
+      : undefined;
+
+  const updated = await ctx.db.$transaction(async (tx) => {
+    const floor = await tx.floor.update({
+      where: { id },
+      data: {
+        ...(panorama360Url !== undefined ? { panorama360Url } : {}),
+      },
+      include: { _count: { select: { tables: true } } },
+    });
+
+    for (const pin of input.pins) {
+      await tx.diningTable.updateMany({
+        where: { id: pin.tableId, floorId: id },
+        data: {
+          panoYaw: pin.panoYaw,
+          panoPitch: pin.panoPitch,
+        },
+      });
+    }
+
+    await writeAudit(
+      tx as unknown as Parameters<typeof writeAudit>[0],
+      ctx,
+      'FLOOR_360_CALIBRATED',
+      'Floor',
+      floor.id,
+      {
+        name: floor.name,
+        hasPanorama: Boolean(floor.panorama360Url),
+        pinsUpdated: input.pins.length,
       },
     );
     return floor;
@@ -1056,6 +1146,7 @@ export async function createDiningTable(
   if (input.floorId && !explicitFloor) throw new NotFoundError('Floor not found');
   if (dup) throw new ConflictError(`Table ${input.tableNumber} already exists`);
 
+  const viewPhotoUrl = sanitizeMediaImageUrl(input.viewPhotoUrl, 350_000, 'Table view photo URL');
   const resolvedFloorId = input.floorId ?? zone.floorId ?? firstFloor?.id ?? null;
 
   const created = await ctx.db.$transaction(async (tx) => {
@@ -1073,6 +1164,9 @@ export async function createDiningTable(
         width: input.width,
         height: input.height,
         rotationDeg: input.rotationDeg,
+        panoYaw: input.panoYaw ?? null,
+        panoPitch: input.panoPitch ?? null,
+        viewPhotoUrl,
         isActive: input.isActive,
       },
       include: { zone: { select: { name: true } }, floor: { select: { name: true } } },
@@ -1114,6 +1208,10 @@ export async function updateDiningTable(
   if (input.floorId && !explicitFloor) throw new NotFoundError('Floor not found');
   if (dup) throw new ConflictError(`Table ${input.tableNumber} already exists`);
 
+  const viewPhotoUrl =
+    input.viewPhotoUrl !== undefined
+      ? sanitizeMediaImageUrl(input.viewPhotoUrl, 350_000, 'Table view photo URL')
+      : undefined;
   const resolvedFloorId =
     input.floorId !== undefined ? input.floorId : existing.floorId ?? zone.floorId ?? null;
 
@@ -1133,6 +1231,9 @@ export async function updateDiningTable(
         width: input.width,
         height: input.height,
         rotationDeg: input.rotationDeg,
+        ...(input.panoYaw !== undefined ? { panoYaw: input.panoYaw } : {}),
+        ...(input.panoPitch !== undefined ? { panoPitch: input.panoPitch } : {}),
+        ...(viewPhotoUrl !== undefined ? { viewPhotoUrl } : {}),
         isActive: input.isActive,
       },
       include: { zone: { select: { name: true } }, floor: { select: { name: true } } },
@@ -1793,6 +1894,7 @@ export async function getAdminSettings(ctx: RequestContext): Promise<AdminSettin
       reservations: flags.reservations,
       stripe: flags.stripe,
       threeHero: flags.threeHero,
+      floor360: flags.floor360 ?? true,
     }),
   });
 }
