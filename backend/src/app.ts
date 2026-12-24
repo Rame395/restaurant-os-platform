@@ -6,6 +6,7 @@ import rateLimit from '@fastify/rate-limit';
 import { ZodError } from 'zod';
 import { loadEnv } from './config/env.js';
 import { AppError } from './lib/errors.js';
+import { recordHttpMetric } from './lib/metrics.js';
 import { captureException } from './lib/telemetry.js';
 import { assertSameOriginCsrf } from './middleware/csrf.js';
 import { registerAdminRoutes } from './routes/admin.routes.js';
@@ -15,6 +16,7 @@ import { registerDisplayRoutes } from './routes/display.routes.js';
 import { registerFloorRoutes } from './routes/floor.routes.js';
 import { registerHealthRoutes } from './routes/health.routes.js';
 import { registerMenuRoutes } from './routes/menu.routes.js';
+import { registerMetricsRoutes } from './routes/metrics.routes.js';
 import { registerOffersRoutes } from './routes/offers.routes.js';
 import { registerOrderRoutes } from './routes/order.routes.js';
 import { registerPaymentRoutes } from './routes/payment.routes.js';
@@ -54,6 +56,7 @@ export async function buildApp(): Promise<FastifyInstance> {
       'X-Tenant-Host',
       'X-Tenant-Slug',
       'X-Device-Token',
+      'X-Idempotency-Key',
     ],
   });
 
@@ -67,6 +70,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   app.addHook('onRequest', async (request) => {
     if (!request.url.startsWith('/api/')) return;
     assertSameOriginCsrf(request, allowedOrigins);
+    if (request.url.startsWith('/api/v1/metrics')) return;
     const tenant = await resolveTenantForRequest(request);
     const db = getTenantDb(tenant);
     request.ctx = {
@@ -76,6 +80,12 @@ export async function buildApp(): Promise<FastifyInstance> {
       requestId: request.id,
       ip: request.ip,
     };
+  });
+
+  app.addHook('onResponse', async (request, reply) => {
+    if (!request.url.startsWith('/api/')) return;
+    const routePattern = request.routeOptions?.url ?? request.url;
+    recordHttpMetric(request.method, routePattern, reply.statusCode, reply.elapsedTime);
   });
 
   app.setErrorHandler((error, request, reply) => {
@@ -131,6 +141,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await registerDisplayRoutes(app);
   await registerAdminRoutes(app);
   await registerRealtimeRoutes(app);
+  await registerMetricsRoutes(app);
 
   return app;
 }

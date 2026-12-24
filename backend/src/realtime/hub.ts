@@ -164,6 +164,26 @@ class HybridRealtimeBus implements RealtimeBus {
     this.redisSub = null;
   }
 
+  getHubStats(): {
+    activeSubscribers: number;
+    totalBufferedEvents: number;
+    redisConnected: boolean;
+  } {
+    let activeSubscribers = 0;
+    for (const ev of this.emitter.eventNames()) {
+      activeSubscribers += this.emitter.listenerCount(ev);
+    }
+    let totalBufferedEvents = 0;
+    for (const list of this.replayBuffer.values()) {
+      totalBufferedEvents += list.length;
+    }
+    return {
+      activeSubscribers,
+      totalBufferedEvents,
+      redisConnected: Boolean(this.redisPub && this.redisSub),
+    };
+  }
+
   resetForTest(): void {
     this.replayBuffer.clear();
     this.seq = 0;

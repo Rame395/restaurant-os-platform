@@ -6,6 +6,8 @@ import {
   RefundPaymentRequestSchema,
   SettlePaymentRequestSchema,
 } from '@shabankyo/shared';
+import { buildEscPosReceiptBuffer } from '../lib/escpos.js';
+import { executeIdempotent } from '../lib/idempotency.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import {
   closeCashShift,
@@ -22,14 +24,26 @@ const SalesQuerySchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 
+const EscPosQuerySchema = z.object({
+  openDrawer: z
+    .enum(['true', 'false', '1', '0'])
+    .optional()
+    .transform((v) => v === 'true' || v === '1'),
+});
+
 export async function registerPaymentRoutes(app: FastifyInstance): Promise<void> {
   const cashierGuard = requireRole('OWNER', 'MANAGER', 'WAITER', 'CASHIER');
   const managerGuard = requireRole('OWNER', 'MANAGER');
 
-  app.post('/api/v1/orders/:id/pay', { preHandler: [cashierGuard] }, async (request) => {
+  app.post('/api/v1/orders/:id/pay', { preHandler: [cashierGuard] }, async (request, reply) => {
     const { id } = IdParamSchema.parse(request.params);
     const body = SettlePaymentRequestSchema.parse(request.body);
-    return settleOrderPayment(request.ctx, id, body);
+    const idemHeader = request.headers['x-idempotency-key'];
+    const idemKey =
+      (typeof idemHeader === 'string' && idemHeader) || body.idempotencyKey || undefined;
+    return executeIdempotent(request.ctx, idemKey, `POST:/api/v1/orders/${id}/pay`, reply, 200, () =>
+      settleOrderPayment(request.ctx, id, body),
+    );
   });
 
   app.post('/api/v1/orders/:id/refund', { preHandler: [cashierGuard] }, async (request) => {
@@ -41,6 +55,19 @@ export async function registerPaymentRoutes(app: FastifyInstance): Promise<void>
   app.get('/api/v1/orders/:id/receipt', { preHandler: [requireAuth] }, async (request) => {
     const { id } = IdParamSchema.parse(request.params);
     return getOrderReceipt(request.ctx, id);
+  });
+
+  app.get('/api/v1/orders/:id/escpos', { preHandler: [cashierGuard] }, async (request, reply) => {
+    const { id } = IdParamSchema.parse(request.params);
+    const { openDrawer } = EscPosQuerySchema.parse(request.query);
+    const receipt = await getOrderReceipt(request.ctx, id);
+    const buffer = buildEscPosReceiptBuffer(receipt, { openCashDrawer: openDrawer });
+    reply.header('Content-Type', 'application/octet-stream');
+    reply.header(
+      'Content-Disposition',
+      `attachment; filename="receipt-${receipt.order.orderNumber}.bin"`,
+    );
+    return buffer;
   });
 
   app.get('/api/v1/sales/daily', { preHandler: [cashierGuard] }, async (request) => {

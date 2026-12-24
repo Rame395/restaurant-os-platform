@@ -7,6 +7,7 @@ import {
   UpdateOrderLineStatusRequestSchema,
   UpsertPosOrderRequestSchema,
 } from '@shabankyo/shared';
+import { executeIdempotent } from '../lib/idempotency.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import {
   cancelOrVoidOrder,
@@ -35,8 +36,11 @@ export async function registerPosRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/api/v1/pos/orders', { preHandler: [posGuard] }, async (request, reply) => {
     const body = UpsertPosOrderRequestSchema.parse(request.body);
-    const created = await createPosOrder(request.ctx, body);
-    return reply.status(201).send(created);
+    const idemHeader = request.headers['x-idempotency-key'];
+    const idemKey = typeof idemHeader === 'string' ? idemHeader : undefined;
+    return executeIdempotent(request.ctx, idemKey, 'POST:/api/v1/pos/orders', reply, 201, () =>
+      createPosOrder(request.ctx, body),
+    );
   });
 
   app.put('/api/v1/pos/orders/:id', { preHandler: [posGuard] }, async (request) => {

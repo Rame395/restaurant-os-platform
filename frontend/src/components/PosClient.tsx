@@ -34,6 +34,8 @@ import {
 import { Icon } from '@/components/Icon';
 import { StaffBar } from '@/components/StaffBar';
 import { apiFetch, ApiClientError } from '@/lib/api-client';
+import { getPublicApiUrl } from '@/lib/env';
+import { enqueuePosAction, flushPosQueue, listQueuedPosActions } from '@/lib/offline-queue';
 import { connectRealtimeStream } from '@/lib/realtime';
 
 interface TicketLine {
@@ -136,6 +138,8 @@ export function PosClient() {
   const [refundPin, setRefundPin] = useState('');
   const [refundErr, setRefundErr] = useState<string | null>(null);
   const [isOffline, setIsOffline] = useState(false);
+  const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  const [syncingQueue, setSyncingQueue] = useState(false);
   const [receiptData, setReceiptData] = useState<ReceiptResponse | null>(null);
   const [sending, setSending] = useState(false);
   const [paying, setPaying] = useState(false);
@@ -268,18 +272,36 @@ export function PosClient() {
     }
   };
 
+  const syncOfflineQueue = useCallback(async () => {
+    setSyncingQueue(true);
+    try {
+      const { synced, remaining } = await flushPosQueue();
+      setPendingSyncCount(remaining);
+      if (synced > 0) {
+        toast(`Synced ${synced} offline POS action(s)`);
+        await refreshLive();
+      }
+    } finally {
+      setSyncingQueue(false);
+    }
+  }, [toast, refreshLive]);
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
     setIsOffline(!navigator.onLine);
+    void listQueuedPosActions().then((items) => setPendingSyncCount(items.length));
     const goOff = () => setIsOffline(true);
-    const goOn = () => setIsOffline(false);
+    const goOn = () => {
+      setIsOffline(false);
+      void syncOfflineQueue();
+    };
     window.addEventListener('offline', goOff);
     window.addEventListener('online', goOn);
     return () => {
       window.removeEventListener('offline', goOff);
       window.removeEventListener('online', goOn);
     };
-  }, []);
+  }, [syncOfflineQueue]);
 
   useEffect(() => {
     if (!user) return;
@@ -504,6 +526,7 @@ export function PosClient() {
       : apiFetch('/api/v1/pos/orders', {
           method: 'POST',
           body,
+          headers: { 'X-Idempotency-Key': ticket.idempotencyKey },
           schema: StaffOrderViewSchema,
         });
   };
@@ -524,6 +547,25 @@ export function PosClient() {
       setPromoInput('');
       await refreshLive();
     } catch (err) {
+      if (!(err instanceof ApiClientError) && !ticket.orderId) {
+        try {
+          await enqueuePosAction({
+            idempotencyKey: ticket.idempotencyKey,
+            endpoint: '/api/v1/pos/orders',
+            method: 'POST',
+            body: buildOrderPayload() as unknown as Record<string, unknown>,
+            label: ticket.tableNumber ? `Table ${ticket.tableNumber}` : ticket.type,
+          });
+          const q = await listQueuedPosActions();
+          setPendingSyncCount(q.length);
+          setTicket(emptyTicket());
+          setPromoInput('');
+          toast('Offline — ticket queued locally in IndexedDB for automatic sync');
+          return;
+        } catch {
+          // Fallback to error toast if IndexedDB unavailable
+        }
+      }
       toast(err instanceof ApiClientError ? err.message : 'Failed to send order');
     } finally {
       setSending(false);
@@ -644,6 +686,7 @@ export function PosClient() {
 
       const payRes = await apiFetch(`/api/v1/orders/${savedOrder.id}/pay`, {
         method: 'POST',
+        headers: { 'X-Idempotency-Key': ticket.idempotencyKey },
         body: {
           method: ticket.pay,
           ...(partialMinor !== null ? { amountMinor: partialMinor } : {}),
@@ -826,12 +869,26 @@ export function PosClient() {
         }
       />
 
-      {isOffline && (
+      {(isOffline || pendingSyncCount > 0) && (
         <div
-          className="bg-crimson text-white px-4 py-2 text-[13px] font-bold text-center"
+          className="bg-crimson text-white px-4 py-2 text-[13px] font-bold flex flex-wrap items-center justify-center gap-3"
           role="alert"
         >
-          Offline — network connection lost. Orders cannot be sent until connection returns.
+          <span>
+            {isOffline
+              ? `Offline — network connection lost. New tickets queue locally in IndexedDB (${pendingSyncCount} pending).`
+              : `Back online — ${pendingSyncCount} queued offline ticket(s) waiting to sync.`}
+          </span>
+          {!isOffline && pendingSyncCount > 0 && (
+            <button
+              type="button"
+              disabled={syncingQueue}
+              className="h-[28px] px-3 rounded-[4px] bg-white text-crimson text-[12px] font-bold"
+              onClick={() => void syncOfflineQueue()}
+            >
+              {syncingQueue ? 'Syncing…' : 'Sync Now'}
+            </button>
+          )}
         </div>
       )}
 
@@ -1925,10 +1982,38 @@ export function PosClient() {
                 <p className="c">FRESHLY PREPARED FOOD</p>
               </div>
             </div>
-            <div className="ov-foot" style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+            <div className="ov-foot" style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
               <button type="button" className="btn ghost" onClick={() => setReceiptData(null)}>
                 Close
               </button>
+              {receiptData.order.id !== 'draft' && (
+                <button
+                  type="button"
+                  className="btn ghost"
+                  onClick={async () => {
+                    try {
+                      const res = await fetch(
+                        `${getPublicApiUrl()}/api/v1/orders/${receiptData.order.id}/escpos`,
+                        { credentials: 'include' },
+                      );
+                      if (!res.ok) throw new Error('ESC/POS export failed');
+                      const blob = await res.blob();
+                      const url = URL.createObjectURL(blob);
+                      const link = document.createElement('a');
+                      link.href = url;
+                      link.download = `receipt-${receiptData.order.orderNumber}.bin`;
+                      document.body.appendChild(link);
+                      link.click();
+                      document.body.removeChild(link);
+                      URL.revokeObjectURL(url);
+                    } catch {
+                      toast('Unable to export ESC/POS binary');
+                    }
+                  }}
+                >
+                  Download ESC/POS (.bin)
+                </button>
+              )}
               <button type="button" className="btn" onClick={() => window.print()}>
                 <Icon name="print" />
                 <span>Print</span>
