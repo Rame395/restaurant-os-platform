@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const ROOT_DIR = path.resolve(import.meta.dirname, '..');
 const BACKEND_PORT = '4010';
@@ -9,14 +10,17 @@ const FRONTEND_PORT = '3010';
 const BACKEND_URL = `http://127.0.0.1:${BACKEND_PORT}`;
 const FRONTEND_URL = `http://127.0.0.1:${FRONTEND_PORT}`;
 
-function readDbTargetFromEnv() {
+function readEnvValue(name) {
+  if (process.env[name]) return process.env[name];
   const envFile = path.join(ROOT_DIR, 'backend', '.env');
-  let dbUrl = process.env.CONTROL_DATABASE_URL || '';
-  if (!dbUrl && fs.existsSync(envFile)) {
-    const content = fs.readFileSync(envFile, 'utf8');
-    const m = content.match(/^CONTROL_DATABASE_URL="?([^"\r\n]+)"?/m);
-    if (m) dbUrl = m[1];
-  }
+  if (!fs.existsSync(envFile)) return '';
+  const content = fs.readFileSync(envFile, 'utf8');
+  const m = content.match(new RegExp(`^${name}="?([^"\\r\\n]+)"?`, 'm'));
+  return m ? m[1] : '';
+}
+
+function readDbTargetFromEnv() {
+  const dbUrl = readEnvValue('CONTROL_DATABASE_URL');
   try {
     const u = new URL(dbUrl || 'postgresql://localhost:5433/restaurant_control');
     return {
@@ -25,6 +29,38 @@ function readDbTargetFromEnv() {
     };
   } catch {
     return { host: '127.0.0.1', port: 5433 };
+  }
+}
+
+async function resetTransientE2eState() {
+  const tenantUrl = readEnvValue('DEFAULT_TENANT_DATABASE_URL');
+  if (!tenantUrl) return;
+  const parsed = new URL(tenantUrl);
+  if (!['localhost', '127.0.0.1'].includes(parsed.hostname)) return;
+
+  const clientPath = pathToFileURL(
+    path.join(ROOT_DIR, 'backend', 'src', 'generated', 'tenant-client', 'index.js'),
+  ).href;
+  const { PrismaClient } = await import(clientPath);
+  const db = new PrismaClient({ datasources: { db: { url: tenantUrl } } });
+  const now = new Date();
+  try {
+    await db.tableHold.deleteMany({});
+    await db.order.updateMany({
+      where: { status: { in: ['RECEIVED', 'PREPARING', 'READY', 'SERVED'] } },
+      data: { status: 'CANCELLED', cancelledAt: now },
+    });
+    await db.tableSession.updateMany({
+      where: { status: 'OPEN' },
+      data: { status: 'CLOSED', closedAt: now },
+    });
+    await db.reservation.updateMany({
+      where: { status: { in: ['CONFIRMED', 'SEATED'] } },
+      data: { status: 'CANCELLED', cancelledAt: now },
+    });
+    await db.diningTable.updateMany({ data: { status: 'AVAILABLE' } });
+  } finally {
+    await db.$disconnect();
   }
 }
 
@@ -89,6 +125,8 @@ async function main() {
   let frontendProc = null;
 
   try {
+    console.log('Resetting transient E2E orders, holds, sessions, and table states...');
+    await resetTransientE2eState();
     console.log(`Starting isolated backend on ${BACKEND_URL}...`);
     backendProc = spawn(
       pnpmCmd,

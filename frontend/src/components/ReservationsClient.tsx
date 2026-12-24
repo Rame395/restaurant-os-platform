@@ -57,6 +57,13 @@ function addDaysYmd(ymd: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+function makeClientHoldToken(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID().replace(/-/g, '');
+  }
+  return `hold_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+}
+
 function downloadBookingIcs(params: {
   pass: ReservationPassResponse;
   meta: PassMeta | null;
@@ -217,6 +224,7 @@ export function ReservationsClient({
 
   const releaseActiveHold = useCallback(async () => {
     const token = holdTokenRef.current;
+    holdTokenRef.current = null;
     setHoldToken(null);
     setHoldExpiresAt(null);
     if (!token) return;
@@ -291,6 +299,9 @@ export function ReservationsClient({
 
   const acquireTableHold = useCallback(
     async (opts: { tableNumber?: number; combinationId?: string }) => {
+      const clientToken = holdTokenRef.current ?? makeClientHoldToken();
+      holdTokenRef.current = clientToken;
+      setHoldToken(clientToken);
       try {
         const res = await apiFetch('/api/v1/reservations/holds', {
           method: 'POST',
@@ -299,10 +310,11 @@ export function ReservationsClient({
             date,
             time,
             partySize,
-            ...(holdTokenRef.current ? { holdToken: holdTokenRef.current } : {}),
+            holdToken: clientToken,
           },
           schema: TableHoldResponseSchema,
         });
+        holdTokenRef.current = res.holdToken;
         setHoldToken(res.holdToken);
         setHoldExpiresAt(res.expiresAt);
       } catch {
@@ -589,7 +601,7 @@ export function ReservationsClient({
               </span>
             </div>
 
-            {holdToken && holdSecondsLeft > 0 && (
+            {holdToken && holdSecondsLeft > 0 && (selectedCombination || selectedTableNumber != null) && (
               <div className="hold-banner" data-testid="table-hold-banner">
                 <span>
                   <b>Seat hold active</b> —{' '}
