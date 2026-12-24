@@ -16,6 +16,7 @@
     "format:check": "prettier --check .",
     "test": "pnpm --filter @shabankyo/shared test && pnpm --filter @shabankyo/backend test",
     "test:e2e": "playwright test",
+    "test:e2e:isolated": "node scripts/run-e2e.mjs",
     "test:load": "pnpm --filter @shabankyo/backend exec tsx ../tests/load/concurrent-orders.ts",
     "db:generate": "pnpm --filter @shabankyo/backend db:generate",
     "db:migrate": "pnpm --filter @shabankyo/backend db:migrate",

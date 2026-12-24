@@ -2,6 +2,7 @@ import type { PrismaClient as ControlPrismaClient } from '../../src/generated/co
 import { loadEnv } from '../../src/config/env.js';
 import { encryptSecret } from '../../src/lib/crypto.js';
 import { assertSafeToSeed } from '../../src/lib/safety.js';
+import { hashSecret } from '../../src/services/auth.service.js';
 
 export async function seedControlDatabase(
   controlDb: ControlPrismaClient,
@@ -24,6 +25,21 @@ export async function seedControlDatabase(
       databaseUrlEncrypted: encryptedUrl,
       plan: 'PRO',
       status: 'ACTIVE',
+    },
+  });
+
+  const adminPasswordHash = await hashSecret('platform-admin-dev');
+  await controlDb.platformAdmin.upsert({
+    where: { email: 'platform@shabankyo.local' },
+    update: {
+      name: 'Platform Super-Admin',
+      active: true,
+    },
+    create: {
+      email: 'platform@shabankyo.local',
+      name: 'Platform Super-Admin',
+      passwordHash: adminPasswordHash,
+      active: true,
     },
   });
 }

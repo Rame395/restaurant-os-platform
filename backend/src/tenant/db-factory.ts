@@ -110,6 +110,13 @@ export function getTenantPoolStats(): { size: number; tenantIds: string[] } {
   };
 }
 
+export async function evictTenantDb(tenantId: string): Promise<void> {
+  const entry = tenantClients.get(tenantId);
+  if (!entry) return;
+  tenantClients.delete(tenantId);
+  await entry.client.$disconnect().catch(() => undefined);
+}
+
 export async function closeAllTenantDbs(): Promise<void> {
   if (sweepTimer) {
     clearInterval(sweepTimer);

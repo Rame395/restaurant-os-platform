@@ -20,6 +20,7 @@ import { registerMetricsRoutes } from './routes/metrics.routes.js';
 import { registerOffersRoutes } from './routes/offers.routes.js';
 import { registerOrderRoutes } from './routes/order.routes.js';
 import { registerPaymentRoutes } from './routes/payment.routes.js';
+import { registerPlatformRoutes } from './routes/platform.routes.js';
 import { registerPosRoutes } from './routes/pos.routes.js';
 import { registerRealtimeRoutes } from './routes/realtime.routes.js';
 import { registerReservationRoutes } from './routes/reservation.routes.js';
@@ -70,7 +71,12 @@ export async function buildApp(): Promise<FastifyInstance> {
   app.addHook('onRequest', async (request) => {
     if (!request.url.startsWith('/api/')) return;
     assertSameOriginCsrf(request, allowedOrigins);
-    if (request.url.startsWith('/api/v1/metrics')) return;
+    if (
+      request.url.startsWith('/api/v1/metrics') ||
+      request.url.startsWith('/api/v1/platform/')
+    ) {
+      return;
+    }
     const tenant = await resolveTenantForRequest(request);
     const db = getTenantDb(tenant);
     request.ctx = {
@@ -142,6 +148,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await registerAdminRoutes(app);
   await registerRealtimeRoutes(app);
   await registerMetricsRoutes(app);
+  await registerPlatformRoutes(app);
 
   return app;
 }
