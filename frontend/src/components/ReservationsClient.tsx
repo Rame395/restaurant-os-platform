@@ -145,6 +145,9 @@ export function ReservationsClient({
   const [viewMode, setViewMode] = useState<'map' | '360' | 'list'>(
     initialAvailability.floors.length > 0 ? 'map' : 'list',
   );
+  const [zoneFilter, setZoneFilter] = useState<string>('all');
+  const [listAvailOnly, setListAvailOnly] = useState<boolean>(false);
+  const formRef = useRef<HTMLFormElement | null>(null);
   const [selectedTableNumber, setSelectedTableNumber] = useState<number | null>(null);
   const [selectedCombinationId, setSelectedCombinationId] = useState<string | null>(null);
   const [holdToken, setHoldToken] = useState<string | null>(null);
@@ -369,10 +372,67 @@ export function ReservationsClient({
       width: tb.width ?? 124,
       height: tb.height ?? 84,
       rotationDeg: tb.rotationDeg ?? 0,
+      panoYaw: tb.panoYaw ?? null,
+      panoPitch: tb.panoPitch ?? null,
       status: tb.status,
       reservedTime: tb.reservedTime,
     }));
   }, [availability.zones, availability.floors, activeFloor]);
+
+  const activeFloorCombinations = useMemo(() => {
+    if (!activeFloor) return availability.combinations;
+    return availability.combinations.filter(
+      (c) => !c.floorId || c.floorId === activeFloor.id,
+    );
+  }, [availability.combinations, activeFloor]);
+
+  const fittingAvailableTables = useMemo(() => {
+    return availability.zones
+      .flatMap((z) => z.tables)
+      .filter(
+        (tb) =>
+          tb.status === 'AVAILABLE' &&
+          partySize >= (tb.minSeats ?? 1) &&
+          partySize <= tb.seats,
+      )
+      .sort((a, b) => a.seats - b.seats || a.tableNumber - b.tableNumber);
+  }, [availability.zones, partySize]);
+
+  const handleAutoPickBestTable = () => {
+    const floorMatch = fittingAvailableTables.find(
+      (tb) => !activeFloor || (tb.floorId ?? availability.floors[0]?.id) === activeFloor.id,
+    );
+    const pick = floorMatch ?? fittingAvailableTables[0];
+    if (!pick) return;
+    if (pick.floorId && pick.floorId !== activeFloor?.id) {
+      setActiveFloorId(pick.floorId);
+    }
+    setSelectedCombinationId(null);
+    setSelectedTableNumber(pick.tableNumber);
+    setError(null);
+    void acquireTableHold({ tableNumber: pick.tableNumber });
+  };
+
+  const handlePreviewTableIn360 = (tb: {
+    tableNumber: number;
+    status: FloorTableSlot['status'];
+    seats: number;
+    minSeats?: number;
+  }) => {
+    if (tb.status === 'AVAILABLE' && partySize <= tb.seats && partySize >= (tb.minSeats ?? 1)) {
+      if (selectedTableNumber !== tb.tableNumber) {
+        setSelectedCombinationId(null);
+        setSelectedTableNumber(tb.tableNumber);
+        setError(null);
+        void acquireTableHold({ tableNumber: tb.tableNumber });
+      }
+    }
+    setViewMode('360');
+  };
+
+  const scrollToForm = () => {
+    formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   const activeFloor360Enabled =
     availability.floor360Enabled && Boolean(activeFloor?.panorama360Url);
@@ -537,13 +597,18 @@ export function ReservationsClient({
                 {t('floor')}
               </h2>
               {availability.floors.length > 0 && (
-                <div className="seg sm" style={{ width: 'auto' }}>
+                <div className="seg sm view-seg">
                   <button
                     type="button"
                     className={viewMode === 'map' ? 'active' : ''}
                     onClick={() => setViewMode('map')}
                   >
-                    Floor Map
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+                      <rect x="2" y="2" width="5" height="5" />
+                      <rect x="9" y="2" width="5" height="5" />
+                      <rect x="2" y="9" width="12" height="5" />
+                    </svg>
+                    <span>Floor Map</span>
                   </button>
                   {activeFloor360Enabled && (
                     <button
@@ -551,7 +616,11 @@ export function ReservationsClient({
                       className={viewMode === '360' ? 'active' : ''}
                       onClick={() => setViewMode('360')}
                     >
-                      360° Room
+                      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+                        <circle cx="8" cy="8" r="6" />
+                        <ellipse cx="8" cy="8" rx="6" ry="2.4" />
+                      </svg>
+                      <span>360° Room</span>
                     </button>
                   )}
                   <button
@@ -559,11 +628,41 @@ export function ReservationsClient({
                     className={viewMode === 'list' ? 'active' : ''}
                     onClick={() => setViewMode('list')}
                   >
-                    Zone List
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+                      <path d="M3 4h10M3 8h10M3 12h10" />
+                    </svg>
+                    <span>Zone List</span>
                   </button>
                 </div>
               )}
             </div>
+
+            {!availability.isClosed && (
+              <div className="res-ctx-bar">
+                <div className="res-ctx-meta">
+                  <span>{formattedDate}</span>
+                  <span>·</span>
+                  <span className="num">{time}</span>
+                  <span>·</span>
+                  <span>
+                    {partySize} {t('guests')}
+                  </span>
+                  <span>·</span>
+                  <span className="res-ctx-count">
+                    {fittingAvailableTables.length} {fittingAvailableTables.length === 1 ? 'table' : 'tables'} available
+                  </span>
+                </div>
+                {availability.allowGuestTablePick && fittingAvailableTables.length > 0 && (
+                  <button
+                    type="button"
+                    className="mini"
+                    onClick={handleAutoPickBestTable}
+                  >
+                    Pick best table
+                  </button>
+                )}
+              </div>
+            )}
 
             {availability.floors.length > 1 && (
               <div className="floor-tabs" role="tablist" aria-label="Select floor">
@@ -646,6 +745,7 @@ export function ReservationsClient({
                   canvasHeight: activeFloor.canvasHeight,
                   tables: activeFloorMapTables.map((t) => ({
                     id: t.id,
+                    tableNumber: t.tableNumber,
                     posX: t.posX,
                     posY: t.posY,
                     status: t.status,
@@ -655,8 +755,10 @@ export function ReservationsClient({
                 mode="public"
                 partySize={partySize}
                 selectedTableNumber={selectedTableNumber}
+                holdSecondsLeft={holdSecondsLeft}
                 seatsLabel={t('seats')}
                 onSelectTable={(tb) => handleToggleTable(tb)}
+                onContinueToForm={scrollToForm}
               />
             ) : viewMode === 'map' && activeFloor ? (
               <FloorMapCanvas
@@ -665,6 +767,10 @@ export function ReservationsClient({
                 mode="public"
                 partySize={partySize}
                 selectedTableNumber={selectedTableNumber}
+                combinations={activeFloorCombinations}
+                selectedCombinationId={selectedCombinationId}
+                enableZoomControls
+                canPreview360={activeFloor360Enabled}
                 seatsLabel={t('seats')}
                 formatPublicStatus={(tb, isSel, unfitReason) => {
                   if (unfitReason) return unfitReason;
@@ -697,59 +803,135 @@ export function ReservationsClient({
                   );
                 }}
                 onSelectTable={(tb) => handleToggleTable(tb)}
+                onSelectCombination={(c) => {
+                  if (!c.available) return;
+                  setSelectedTableNumber(null);
+                  setError(null);
+                  if (selectedCombinationId === c.id) {
+                    setSelectedCombinationId(null);
+                    void releaseActiveHold();
+                  } else {
+                    setSelectedCombinationId(c.id);
+                    void acquireTableHold({ combinationId: c.id });
+                  }
+                }}
+                onPreviewTable360={(num) => {
+                  const found = activeFloorMapTables.find((t) => t.tableNumber === num);
+                  if (found) handlePreviewTableIn360(found);
+                }}
               />
             ) : (
               <div>
-                {floorZones.map((zone) => {
-                  const zoneLabel = zone.translations[locale] || zone.name;
-                  const zoneTables = activeFloor
-                    ? zone.tables.filter(
-                        (tb) => (tb.floorId ?? availability.floors[0]?.id) === activeFloor.id,
-                      )
-                    : zone.tables;
-                  if (zoneTables.length === 0) return null;
-                  return (
-                    <div key={zone.id}>
-                      <div className="zone">{zoneLabel}</div>
-                      <div className="tables">
-                        {zoneTables.map((tb) => {
-                          const isSel = selectedTableNumber === tb.tableNumber;
-                          const stCls = statusCss(tb.status);
-                          const unfit = partySize > tb.seats || partySize < (tb.minSeats ?? 1);
-                          const disabled = tb.status !== 'AVAILABLE' || unfit;
-                          return (
-                            <button
-                              key={tb.id}
-                              type="button"
-                              data-testid={`res-table-${tb.tableNumber}`}
-                              className={`tbl ${stCls} ${tb.heldUntil ? 'is-held' : ''} ${isSel ? 'sel' : ''} ${unfit ? 'unfit' : ''}`}
-                              aria-disabled={disabled}
-                              onClick={() => handleToggleTable(tb)}
-                            >
-                              {tb.label && <span className="floor-tbl-lbl">{tb.label}</span>}
-                              <b>{tb.tableNumber}</b>
-                              <small>
-                                {(tb.minSeats ?? 1) > 1 ? `${tb.minSeats}–${tb.seats}` : tb.seats}{' '}
-                                {t('seats')}
-                              </small>
-                              <em>
-                                <i
-                                  className={`dot ${isSel ? 'selected' : stCls}`}
-                                  style={isSel ? { background: '#fff' } : undefined}
-                                />
-                                {unfit
-                                  ? partySize > tb.seats
-                                    ? `Max ${tb.seats}`
-                                    : `Min ${tb.minSeats}`
-                                  : statusLabel(tb, isSel)}
-                              </em>
-                            </button>
-                          );
-                        })}
+                <div className="zone-filters">
+                  <button
+                    type="button"
+                    className={`zone-filter-pill ${zoneFilter === 'all' ? 'active' : ''}`}
+                    onClick={() => setZoneFilter('all')}
+                  >
+                    All zones
+                  </button>
+                  {floorZones.map((z) => (
+                    <button
+                      key={z.id}
+                      type="button"
+                      className={`zone-filter-pill ${zoneFilter === z.id ? 'active' : ''}`}
+                      onClick={() => setZoneFilter(z.id)}
+                    >
+                      {z.translations[locale] || z.name}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className={`zone-filter-pill ${listAvailOnly ? 'active' : ''}`}
+                    onClick={() => setListAvailOnly((v) => !v)}
+                  >
+                    Available only
+                  </button>
+                </div>
+
+                {floorZones
+                  .filter((z) => zoneFilter === 'all' || z.id === zoneFilter)
+                  .map((zone) => {
+                    const zoneLabel = zone.translations[locale] || zone.name;
+                    const zoneTables = (activeFloor
+                      ? zone.tables.filter(
+                          (tb) => (tb.floorId ?? availability.floors[0]?.id) === activeFloor.id,
+                        )
+                      : zone.tables
+                    ).filter((tb) => {
+                      if (!listAvailOnly) return true;
+                      return (
+                        tb.status === 'AVAILABLE' &&
+                        partySize <= tb.seats &&
+                        partySize >= (tb.minSeats ?? 1)
+                      );
+                    });
+                    if (zoneTables.length === 0) return null;
+                    const zoneKeyLower = zone.key.toLowerCase();
+                    const atmoHint = zoneKeyLower.includes('window')
+                      ? 'Natural daylight · Street view'
+                      : zoneKeyLower.includes('bar') || zoneKeyLower.includes('sushi')
+                        ? 'Open kitchen · Counter seating'
+                        : zoneKeyLower.includes('patio') || zoneKeyLower.includes('garden')
+                          ? 'Lantern courtyard · Relaxed dining'
+                          : 'Central dining room';
+
+                    return (
+                      <div key={zone.id}>
+                        <div className="zone-head-row">
+                          <div className="zone">{zoneLabel}</div>
+                          <span className="zone-atmo">{atmoHint}</span>
+                        </div>
+                        <div className="tables">
+                          {zoneTables.map((tb) => {
+                            const isSel = selectedTableNumber === tb.tableNumber;
+                            const stCls = statusCss(tb.status);
+                            const unfit = partySize > tb.seats || partySize < (tb.minSeats ?? 1);
+                            const disabled = tb.status !== 'AVAILABLE' || unfit;
+                            return (
+                              <div key={tb.id} className="tbl-wrap">
+                                <button
+                                  type="button"
+                                  data-testid={`res-table-${tb.tableNumber}`}
+                                  className={`tbl ${stCls} ${tb.heldUntil ? 'is-held' : ''} ${isSel ? 'sel' : ''} ${unfit ? 'unfit' : ''}`}
+                                  aria-disabled={disabled}
+                                  onClick={() => handleToggleTable(tb)}
+                                >
+                                  {tb.label && <span className="floor-tbl-lbl">{tb.label}</span>}
+                                  <b>{tb.tableNumber}</b>
+                                  <small>
+                                    {(tb.minSeats ?? 1) > 1 ? `${tb.minSeats}–${tb.seats}` : tb.seats}{' '}
+                                    {t('seats')}
+                                  </small>
+                                  <em>
+                                    <i
+                                      className={`dot ${isSel ? 'selected' : stCls}`}
+                                      style={isSel ? { background: '#fff' } : undefined}
+                                    />
+                                    {unfit
+                                      ? partySize > tb.seats
+                                        ? `Max ${tb.seats}`
+                                        : `Min ${tb.minSeats}`
+                                      : statusLabel(tb, isSel)}
+                                  </em>
+                                </button>
+                                {activeFloor360Enabled && tb.panoYaw != null && (
+                                  <button
+                                    type="button"
+                                    className="tbl-360-btn"
+                                    title={`Preview Table ${tb.tableNumber} in 360°`}
+                                    onClick={() => handlePreviewTableIn360(tb)}
+                                  >
+                                    360°
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
               </div>
             )}
 
@@ -827,7 +1009,7 @@ export function ReservationsClient({
           </div>
         </div>
 
-        <form className="panel form" onSubmit={(e) => void handleSubmit(e)} noValidate>
+        <form ref={formRef} className="panel form" onSubmit={(e) => void handleSubmit(e)} noValidate>
           <h2 className="h3">{t('cta_book')}</h2>
           <div className="grid2">
             <label className="field">
@@ -1071,6 +1253,32 @@ export function ReservationsClient({
               </button>
             </form>
           )}
+        </div>
+      )}
+
+      {!pass && (selectedTable != null || selectedCombination != null) && (
+        <div className="res-mobile-sticky">
+          <div>
+            <b>
+              {selectedCombination
+                ? selectedCombination.name
+                : `Table ${selectedTable?.tableNumber}`}
+            </b>
+            {holdSecondsLeft > 0 && (
+              <span className="ml-2 text-[#D9D3C8] text-[12px] num">
+                Held {Math.floor(holdSecondsLeft / 60)}:
+                {String(holdSecondsLeft % 60).padStart(2, '0')}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            className="btn sm"
+            style={{ background: '#fff', color: '#1A1918', borderColor: '#fff' }}
+            onClick={scrollToForm}
+          >
+            Continue ↓
+          </button>
         </div>
       )}
 
