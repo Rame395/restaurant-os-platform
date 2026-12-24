@@ -1094,14 +1094,35 @@ img {
 /* POS */
 .pos { display: grid; grid-template-columns: 65fr 35fr; height: calc(100vh - 56px); height: calc(100dvh - 56px); background: var(--linen); }
 .pos-left { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
-.pos-top { display: flex; align-items: center; gap: 16px; padding: 0 14px; background: var(--white); border-bottom: 1px solid var(--line); flex: none; }
-.pos-top .tabs { flex: 1; gap: 20px; }
-.pos-top .search { width: 200px; }
-.pos-grid { flex: 1; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 8px; padding: 12px; align-content: start; }
-.pbtn { min-height: 86px; background: var(--white); border: 1px solid var(--line); border-radius: 4px; padding: 12px; text-align: left; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; transition: border-color .15s var(--ease), background .15s var(--ease); }
+.pos-top { display: flex; align-items: center; gap: 12px; padding: 0 14px; background: var(--white); border-bottom: 1px solid var(--line); flex: none; }
+.pos-tabs-wrap { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
+.pos-tabs-wrap .tabs { flex: 1; gap: 18px; min-width: 0; }
+.pos-tab-cnt { font-size: 10.5px; font-weight: 700; color: var(--stone); margin-left: 5px; }
+.tabs button.active .pos-tab-cnt { color: var(--crimson); }
+.pos-tab-nav { width: 28px; height: 28px; flex: none; border: 1px solid var(--line); border-radius: 4px; background: var(--canvas); color: var(--ink); font-size: 14px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.pos-tab-nav:hover { border-color: var(--ink); background: var(--white); }
+.pos-top .search { width: 210px; flex: none; }
+.pos-search-clear { width: 22px; height: 22px; flex: none; border-radius: 3px; color: var(--stone); font-size: 14px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.pos-search-clear:hover { color: var(--crimson); background: var(--linen); }
+.pos-grid { flex: 1; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(154px, 1fr)); gap: 9px; padding: 12px; align-content: start; }
+.pbtn { position: relative; min-height: 92px; background: var(--white); border: 1px solid var(--line); border-top: 4px solid var(--stone); border-radius: 4px; padding: 11px 12px; text-align: left; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; transition: border-color .15s var(--ease), background .15s var(--ease); }
 .pbtn:hover { border-color: var(--ink); }
 .pbtn:active { background: var(--linen); }
+.pbtn.pcat-0 { border-top-color: #2B6E3F; }
+.pbtn.pcat-1 { border-top-color: #9E1B1B; }
+.pbtn.pcat-2 { border-top-color: #B86E1D; }
+.pbtn.pcat-3 { border-top-color: #2D4E68; }
+.pbtn.pcat-4 { border-top-color: #6E5485; }
+.pbtn.pcat-5 { border-top-color: #5E4B3C; }
+.pbtn.pcat-6 { border-top-color: #3B6E6C; }
+.pbtn.pcat-7 { border-top-color: #6E685F; }
+.pbtn.is-in-ticket { background: #FFFDF9; border-color: var(--ink); }
+.pbtn.is-soldout { opacity: .52; background: var(--canvas); border-top-color: var(--line); cursor: not-allowed; }
+.pbtn-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; width: 100%; }
 .pbtn b { font-size: 14px; font-weight: 600; line-height: 1.25; }
+.pbtn-qty { flex: none; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: var(--ink); color: #fff; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; font-variant-numeric: tabular-nums; }
+.pbtn-opts { font-size: 9.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; padding: 1px 5px; border: 1px solid var(--line); border-radius: 3px; color: var(--stone); background: var(--canvas); }
+.pbtn-sold-tag { font-size: 9.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; padding: 1px 5px; border-radius: 3px; background: var(--crimson); color: #fff; }
 .pbtn span { font-size: 14px; font-weight: 700; color: var(--crimson); font-variant-numeric: tabular-nums; }
 .pbtn span.ask { color: var(--stone); font-weight: 600; }
 
@@ -1136,7 +1157,24 @@ img {
 @media(max-width: 1180px) { .tk-actions .btn { font-size: 12.5px; gap: 6px; } }
 .tk-actions .pay { grid-column: 1/-1; height: 56px; font-size: 16px; background: var(--ok); border-color: var(--ok); color: #fff; }
 .tk-actions .pay:hover { background: #245833; border-color: #245833; }
+.tk-actions button:disabled { opacity: .45; cursor: not-allowed; }
 .tk-actions .send-full { grid-column: 1/-1; height: 52px; font-size: 15px; }
+.tk-meta-row { display: grid; grid-template-columns: 1.1fr .9fr; gap: 8px; }
+.tk-table-pick-row { display: flex; gap: 5px; }
+.tk-table-pick-row .inp { flex: 1; min-width: 0; }
+.tk-table-alert { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--res); border-radius: 4px; background: #FFF8EE; font-size: 12px; }
+.tk-fold-btn { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--canvas); font-size: 12px; font-weight: 700; color: var(--ink); }
+.tk-fold-btn:hover { border-color: var(--ink); }
+.tk-fold-badges { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.tk-fold-badge { padding: 1px 6px; border-radius: 3px; background: var(--ink); color: #fff; font-size: 10.5px; font-weight: 700; }
+.tk-table-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+@media(max-width: 560px) { .tk-table-grid { grid-template-columns: repeat(2, 1fr); } }
+.tk-table-tile { padding: 10px; border: 1px solid var(--line); border-top: 4px solid var(--ok); border-radius: 4px; background: var(--canvas); text-align: left; display: grid; gap: 3px; }
+.tk-table-tile:hover { border-color: var(--ink); }
+.tk-table-tile.is-occ { border-top-color: var(--occ); background: #FDF4F4; }
+.tk-table-tile.is-res { border-top-color: var(--res); }
+.tk-table-tile.sel { background: var(--ink); border-color: var(--ink); color: #fff; }
+.pos-ord-filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 @media(max-width: 860px) {
   .pos { grid-template-columns: 1fr; height: auto; }
   .pos-grid { max-height: 52vh; }

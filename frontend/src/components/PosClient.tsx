@@ -126,6 +126,11 @@ export function PosClient() {
   // Overlays
   const [heldOpen, setHeldOpen] = useState(false);
   const [ordersOpen, setOrdersOpen] = useState(false);
+  const [ordersFilter, setOrdersFilter] = useState<'all_open' | 'unpaid' | 'dine_in' | 'takeaway' | 'paid'>('all_open');
+  const [ordersSearch, setOrdersSearch] = useState('');
+  const [tablePickerOpen, setTablePickerOpen] = useState(false);
+  const [adjustmentsOpen, setAdjustmentsOpen] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const [salesOpen, setSalesOpen] = useState(false);
   const [salesSummary, setSalesSummary] = useState<DailySalesSummaryResponse | null>(null);
   const [shiftOpen, setShiftOpen] = useState(false);
@@ -147,6 +152,7 @@ export function PosClient() {
   const [toastOn, setToastOn] = useState(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tabBarRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [ink, setInk] = useState({ left: 0, width: 0 });
 
   const toast = useCallback((msg: string) => {
@@ -334,6 +340,20 @@ export function PosClient() {
 
   const allItems = useMemo(() => categories.flatMap((c) => c.items), [categories]);
 
+  const categoryColorIndex = useMemo(() => {
+    const map = new Map<string, number>();
+    categories.forEach((c, idx) => map.set(c.key, idx % 8));
+    return map;
+  }, [categories]);
+
+  const inTicketQtyByItemId = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const l of ticket.lines) {
+      map.set(l.menuItemId, (map.get(l.menuItemId) ?? 0) + l.qty);
+    }
+    return map;
+  }, [ticket.lines]);
+
   const gridItems = useMemo(() => {
     const q = posSearch.trim().toLowerCase();
     return allItems.filter(
@@ -341,6 +361,17 @@ export function PosClient() {
         m.isAvailable &&
         (posCat === 'all' || m.categoryKey === posCat) &&
         (!q || m.name.toLowerCase().includes(q)),
+    );
+  }, [allItems, posCat, posSearch]);
+
+  const soldOutSearchMatches = useMemo(() => {
+    const q = posSearch.trim().toLowerCase();
+    if (!q) return [];
+    return allItems.filter(
+      (m) =>
+        !m.isAvailable &&
+        (posCat === 'all' || m.categoryKey === posCat) &&
+        m.name.toLowerCase().includes(q),
     );
   }, [allItems, posCat, posSearch]);
 
@@ -817,6 +848,64 @@ export function PosClient() {
     setSalesOpen(false);
   };
 
+  const openActiveOrders = useMemo(
+    () => orders.filter((o) => !['COMPLETED', 'CANCELLED', 'VOIDED'].includes(o.status) || !o.isPaid),
+    [orders],
+  );
+  const existingOpenTableOrder =
+    ticket.type === 'DINE_IN' && ticket.tableNumber != null && !ticket.orderId
+      ? openActiveOrders.find((o) => o.tableNumber === ticket.tableNumber && !o.isPaid) ?? null
+      : null;
+
+  const filteredModalOrders = useMemo(() => {
+    const base =
+      ordersFilter === 'paid'
+        ? orders.filter((o) => o.isPaid)
+        : ordersFilter === 'unpaid'
+          ? openActiveOrders.filter((o) => !o.isPaid)
+          : ordersFilter === 'dine_in'
+            ? openActiveOrders.filter((o) => o.type === 'DINE_IN')
+            : ordersFilter === 'takeaway'
+              ? openActiveOrders.filter((o) => o.type !== 'DINE_IN')
+              : openActiveOrders;
+    const q = ordersSearch.trim().toLowerCase();
+    if (!q) return base;
+    return base.filter(
+      (o) =>
+        String(o.orderNumber).includes(q) ||
+        (o.tableNumber != null && `t${o.tableNumber}`.includes(q)) ||
+        (o.guestInitial && o.guestInitial.toLowerCase().includes(q)),
+    );
+  }, [orders, openActiveOrders, ordersFilter, ordersSearch]);
+
+  useEffect(() => {
+    if (!confirmClear) return;
+    const t = window.setTimeout(() => setConfirmClear(false), 3000);
+    return () => window.clearTimeout(t);
+  }, [confirmClear]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setModalDish(null);
+        setTablePickerOpen(false);
+        setHeldOpen(false);
+        setOrdersOpen(false);
+        setSalesOpen(false);
+        setShiftOpen(false);
+        setReceiptData(null);
+        return;
+      }
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (e.key === '/' && tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   if (!user || !settings) {
     return (
       <div className="min-h-screen bg-linen flex items-center justify-center p-6 text-stone font-semibold">
@@ -826,9 +915,6 @@ export function PosClient() {
   }
 
   const sym = settings.currencySymbol;
-  const openActiveOrders = orders.filter(
-    (o) => !['COMPLETED', 'CANCELLED', 'VOIDED'].includes(o.status) || !o.isPaid,
-  );
   const floorStatusMap = new Map(floorTables.map((tb) => [tb.tableNumber, tb.status]));
   const remainingDueMinor = Math.max(0, totals.totalMinor - ticket.alreadyPaidMinor);
   const parsedPartialMinor =
@@ -895,72 +981,142 @@ export function PosClient() {
       <div className="pos">
         <div className="pos-left">
           <div className="pos-top">
-            <div className="tabs" ref={tabBarRef}>
+            <div className="pos-tabs-wrap">
               <button
                 type="button"
-                className={posCat === 'all' ? 'active' : ''}
-                onClick={() => setPosCat('all')}
+                className="pos-tab-nav"
+                aria-label="Scroll categories left"
+                onClick={() => tabBarRef.current?.scrollBy({ left: -220, behavior: 'smooth' })}
               >
-                All
+                ‹
               </button>
-              {categories.map((c) => (
+              <div className="tabs" ref={tabBarRef}>
                 <button
-                  key={c.key}
                   type="button"
-                  className={posCat === c.key ? 'active' : ''}
-                  onClick={() => setPosCat(c.key)}
+                  className={posCat === 'all' ? 'active' : ''}
+                  onClick={() => setPosCat('all')}
                 >
-                  {c.name}
+                  All<span className="pos-tab-cnt">{allItems.filter((i) => i.isAvailable).length}</span>
                 </button>
-              ))}
-              <span
-                className="ink"
-                style={{ width: `${ink.width}px`, transform: `translateX(${ink.left}px)` }}
-              />
+                {categories.map((c) => {
+                  const availCount = c.items.filter((i) => i.isAvailable).length;
+                  return (
+                    <button
+                      key={c.key}
+                      type="button"
+                      className={posCat === c.key ? 'active' : ''}
+                      onClick={() => setPosCat(c.key)}
+                    >
+                      {c.name}
+                      <span className="pos-tab-cnt">{availCount}</span>
+                    </button>
+                  );
+                })}
+                <span
+                  className="ink"
+                  style={{ width: `${ink.width}px`, transform: `translateX(${ink.left}px)` }}
+                />
+              </div>
+              <button
+                type="button"
+                className="pos-tab-nav"
+                aria-label="Scroll categories right"
+                onClick={() => tabBarRef.current?.scrollBy({ left: 220, behavior: 'smooth' })}
+              >
+                ›
+              </button>
             </div>
 
-            <label className="search">
+            <div className="search">
               <Icon name="search" />
               <input
+                ref={searchInputRef}
                 type="search"
                 value={posSearch}
                 onChange={(e) => setPosSearch(e.target.value)}
-                placeholder="Search"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && gridItems.length === 1) {
+                    e.preventDefault();
+                    handleDishTap(gridItems[0]!);
+                    setPosSearch('');
+                  }
+                }}
+                placeholder="Search (/ key)"
                 aria-label="Search dishes"
               />
-            </label>
+              {posSearch && (
+                <button
+                  type="button"
+                  className="pos-search-clear"
+                  aria-label="Clear search"
+                  onClick={() => setPosSearch('')}
+                >
+                  ×
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="pos-grid">
-            {gridItems.length === 0 ? (
+            {gridItems.length === 0 && soldOutSearchMatches.length === 0 ? (
               <p className="tk-empty">No dishes found.</p>
             ) : (
-              gridItems.map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  className="pbtn"
-                  onClick={() => handleDishTap(m)}
-                >
-                  <b>{m.name}</b>
-                  <div className="flex items-center justify-between gap-2 w-full">
-                    {m.priceMinor == null ? (
-                      <span className="ask">
-                        {askPricesMinor[m.id]
-                          ? formatMoney(askPricesMinor[m.id]!, sym)
-                          : 'Set price'}
-                      </span>
-                    ) : (
-                      <span>{formatMoney(m.priceMinor, sym)}</span>
-                    )}
-                    {m.stockRemaining != null && m.stockRemaining > 0 && m.stockRemaining <= 5 && (
-                      <small className="text-[10.5px] font-bold text-res">
-                        {m.stockRemaining} left
-                      </small>
-                    )}
-                  </div>
-                </button>
-              ))
+              <>
+                {gridItems.map((m) => {
+                  const catIdx = categoryColorIndex.get(m.categoryKey) ?? 7;
+                  const ticketQty = inTicketQtyByItemId.get(m.id) ?? 0;
+                  const hasOptions = m.modifierGroups.length > 0 || m.priceMinor === null;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      className={`pbtn pcat-${catIdx} ${ticketQty > 0 ? 'is-in-ticket' : ''}`}
+                      onClick={() => handleDishTap(m)}
+                    >
+                      <div className="pbtn-head">
+                        <b>{m.name}</b>
+                        {ticketQty > 0 && <span className="pbtn-qty">{ticketQty}</span>}
+                      </div>
+                      <div className="flex items-center justify-between gap-1.5 w-full">
+                        {m.priceMinor == null ? (
+                          <span className="ask">
+                            {askPricesMinor[m.id]
+                              ? formatMoney(askPricesMinor[m.id]!, sym)
+                              : 'Set price'}
+                          </span>
+                        ) : (
+                          <span>{formatMoney(m.priceMinor, sym)}</span>
+                        )}
+                        <div className="flex items-center gap-1">
+                          {hasOptions && <small className="pbtn-opts">Opts</small>}
+                          {m.stockRemaining != null && m.stockRemaining > 0 && m.stockRemaining <= 5 && (
+                            <small className="text-[10.5px] font-bold text-res">
+                              {m.stockRemaining} left
+                            </small>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+                {soldOutSearchMatches.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    disabled
+                    className="pbtn is-soldout"
+                    title="86'd / Sold Out"
+                  >
+                    <div className="pbtn-head">
+                      <b>{m.name}</b>
+                      <small className="pbtn-sold-tag">86 · Sold Out</small>
+                    </div>
+                    <span>
+                      {m.priceMinor == null ? 'Ask us' : formatMoney(m.priceMinor, sym)}
+                    </span>
+                  </button>
+                ))}
+              </>
             )}
           </div>
         </div>
@@ -974,12 +1130,19 @@ export function PosClient() {
             <button
               type="button"
               className="mini"
+              style={confirmClear ? { borderColor: 'var(--crimson)', color: 'var(--crimson)' } : undefined}
+              disabled={ticket.lines.length === 0 && !ticket.orderId}
               onClick={() => {
+                if (ticket.lines.length > 0 && !confirmClear) {
+                  setConfirmClear(true);
+                  return;
+                }
+                setConfirmClear(false);
                 setTicket(emptyTicket());
                 setPromoInput('');
               }}
             >
-              Clear
+              {confirmClear ? 'Confirm clear?' : 'Clear'}
             </button>
           </div>
 
@@ -997,53 +1160,93 @@ export function PosClient() {
               ))}
             </div>
 
-            {ticket.type === 'DINE_IN' && (
+            {ticket.type === 'DINE_IN' ? (
+              <div className="tk-meta-row">
+                <div>
+                  <span className="tk-lbl">Table</span>
+                  <div className="tk-table-pick-row">
+                    <select
+                      className="inp"
+                      value={ticket.tableNumber ?? ''}
+                      onChange={(e) =>
+                        setTicket((p) => ({
+                          ...p,
+                          tableNumber: e.target.value ? Number(e.target.value) : null,
+                        }))
+                      }
+                    >
+                      <option value="">No table</option>
+                      {tables.map((tb) => {
+                        const liveStatus = floorStatusMap.get(tb.tableNumber);
+                        const statusLabel =
+                          liveStatus === 'OCCUPIED'
+                            ? ' · Occupied'
+                            : liveStatus === 'RESERVED'
+                              ? ' · Reserved'
+                              : liveStatus === 'NEEDS_CLEANING'
+                                ? ' · Cleaning'
+                                : liveStatus === 'AVAILABLE'
+                                  ? ' · Available'
+                                  : '';
+                        return (
+                          <option key={tb.id} value={tb.tableNumber}>
+                            Table {tb.tableNumber} · {tb.seats} seats{statusLabel}
+                          </option>
+                        );
+                      })}
+                    </select>
+                    <button
+                      type="button"
+                      className="mini"
+                      style={{ height: 40, flex: 'none' }}
+                      onClick={() => setTablePickerOpen(true)}
+                    >
+                      Grid
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <span className="tk-lbl">Guest</span>
+                  <input
+                    className="inp"
+                    type="text"
+                    value={ticket.guestName}
+                    onChange={(e) => setTicket((p) => ({ ...p, guestName: e.target.value }))}
+                    placeholder="Guest name"
+                    aria-label="Guest name"
+                  />
+                </div>
+              </div>
+            ) : (
               <div>
-                <span className="tk-lbl">Table</span>
-                <select
+                <span className="tk-lbl">Guest</span>
+                <input
                   className="inp"
-                  value={ticket.tableNumber ?? ''}
-                  onChange={(e) =>
-                    setTicket((p) => ({
-                      ...p,
-                      tableNumber: e.target.value ? Number(e.target.value) : null,
-                    }))
-                  }
-                >
-                  <option value="">No table</option>
-                  {tables.map((tb) => {
-                    const liveStatus = floorStatusMap.get(tb.tableNumber);
-                    const statusLabel =
-                      liveStatus === 'OCCUPIED'
-                        ? ' · Occupied'
-                        : liveStatus === 'RESERVED'
-                          ? ' · Reserved'
-                          : liveStatus === 'NEEDS_CLEANING'
-                            ? ' · Cleaning'
-                            : liveStatus === 'AVAILABLE'
-                              ? ' · Available'
-                              : '';
-                    return (
-                      <option key={tb.id} value={tb.tableNumber}>
-                        Table {tb.tableNumber} · {tb.seats} seats{statusLabel}
-                      </option>
-                    );
-                  })}
-                </select>
+                  type="text"
+                  value={ticket.guestName}
+                  onChange={(e) => setTicket((p) => ({ ...p, guestName: e.target.value }))}
+                  placeholder="Guest name (optional)"
+                  aria-label="Guest name"
+                />
               </div>
             )}
 
-            <div>
-              <span className="tk-lbl">Guest</span>
-              <input
-                className="inp"
-                type="text"
-                value={ticket.guestName}
-                onChange={(e) => setTicket((p) => ({ ...p, guestName: e.target.value }))}
-                placeholder="Guest name (optional)"
-                aria-label="Guest name"
-              />
-            </div>
+            {existingOpenTableOrder && (
+              <div className="tk-table-alert">
+                <span>
+                  Table <b>{ticket.tableNumber}</b> has open{' '}
+                  <b>#{existingOpenTableOrder.orderNumber}</b> (
+                  {formatMoney(existingOpenTableOrder.totalMinor, sym)})
+                </span>
+                <button
+                  type="button"
+                  className="mini"
+                  onClick={() => loadOrderIntoTill(existingOpenTableOrder)}
+                >
+                  Load #{existingOpenTableOrder.orderNumber}
+                </button>
+              </div>
+            )}
 
             <div className="tk-lines">
               {ticket.lines.length === 0 ? (
@@ -1134,66 +1337,98 @@ export function PosClient() {
             </div>
 
             <div>
-              <span className="tk-lbl">Discount</span>
-              <div className="seg sm">
-                {[0, 5, 10, 20].map((pct) => (
-                  <button
-                    key={pct}
-                    type="button"
-                    className={ticket.pct === pct ? 'active' : ''}
-                    onClick={() => setTicket((p) => ({ ...p, pct }))}
-                  >
-                    {pct === 0 ? 'None' : `${pct}%`}
-                  </button>
-                ))}
-              </div>
-              <div className="inline" style={{ marginTop: 8 }}>
-                <input
-                  className="inp"
-                  placeholder="Promo code"
-                  value={promoInput}
-                  onChange={(e) => setPromoInput(e.target.value)}
-                  autoCapitalize="characters"
-                />
-                <button
-                  type="button"
-                  className="btn dark sm"
-                  style={{ height: 40 }}
-                  onClick={() => void applyPromo()}
-                >
-                  Apply
-                </button>
-                <input
-                  className="inp"
-                  type="number"
-                  min="0"
-                  step="0.50"
-                  placeholder={`${sym} off`}
-                  value={ticket.amtPounds}
-                  onChange={(e) => setTicket((p) => ({ ...p, amtPounds: e.target.value }))}
-                  style={{ flex: '0 0 84px' }}
-                />
-              </div>
-            </div>
+              <button
+                type="button"
+                className="tk-fold-btn"
+                onClick={() => setAdjustmentsOpen((v) => !v)}
+              >
+                <span>Discounts, Promo &amp; Service {adjustmentsOpen ? '▴' : '▾'}</span>
+                <span className="tk-fold-badges">
+                  {ticket.pct > 0 && <span className="tk-fold-badge">{ticket.pct}% off</span>}
+                  {ticket.promoCode && <span className="tk-fold-badge">{ticket.promoCode}</span>}
+                  {fixedOffMinor > 0 && (
+                    <span className="tk-fold-badge">−{formatMoney(fixedOffMinor, sym)}</span>
+                  )}
+                  {ticket.svcBp > 0 && (
+                    <span className="tk-fold-badge">
+                      +{(ticket.svcBp / 100).toFixed(ticket.svcBp % 100 ? 1 : 0)}% svc
+                    </span>
+                  )}
+                  {ticket.pct === 0 &&
+                    !ticket.promoCode &&
+                    fixedOffMinor === 0 &&
+                    ticket.svcBp === 0 && (
+                      <small style={{ color: 'var(--stone)', fontWeight: 600 }}>None</small>
+                    )}
+                </span>
+              </button>
 
-            <div>
-              <span className="tk-lbl">Service charge / tip</span>
-              <div className="seg sm">
-                {[
-                  [0, '0%'],
-                  [1000, '10%'],
-                  [1250, '12.5%'],
-                ].map(([bp, label]) => (
-                  <button
-                    key={bp}
-                    type="button"
-                    className={ticket.svcBp === bp ? 'active' : ''}
-                    onClick={() => setTicket((p) => ({ ...p, svcBp: Number(bp) }))}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+              {adjustmentsOpen && (
+                <div className="grid gap-3 mt-2 p-2.5 border border-line rounded-[4px] bg-canvas">
+                  <div>
+                    <span className="tk-lbl">Discount</span>
+                    <div className="seg sm">
+                      {[0, 5, 10, 20].map((pct) => (
+                        <button
+                          key={pct}
+                          type="button"
+                          className={ticket.pct === pct ? 'active' : ''}
+                          onClick={() => setTicket((p) => ({ ...p, pct }))}
+                        >
+                          {pct === 0 ? 'None' : `${pct}%`}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="inline" style={{ marginTop: 8 }}>
+                      <input
+                        className="inp"
+                        placeholder="Promo code"
+                        value={promoInput}
+                        onChange={(e) => setPromoInput(e.target.value)}
+                        autoCapitalize="characters"
+                      />
+                      <button
+                        type="button"
+                        className="btn dark sm"
+                        style={{ height: 40 }}
+                        onClick={() => void applyPromo()}
+                      >
+                        Apply
+                      </button>
+                      <input
+                        className="inp"
+                        type="number"
+                        min="0"
+                        step="0.50"
+                        placeholder={`${sym} off`}
+                        value={ticket.amtPounds}
+                        onChange={(e) => setTicket((p) => ({ ...p, amtPounds: e.target.value }))}
+                        style={{ flex: '0 0 84px' }}
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <span className="tk-lbl">Service charge / tip</span>
+                    <div className="seg sm">
+                      {[
+                        [0, '0%'],
+                        [1000, '10%'],
+                        [1250, '12.5%'],
+                      ].map(([bp, label]) => (
+                        <button
+                          key={bp}
+                          type="button"
+                          className={ticket.svcBp === bp ? 'active' : ''}
+                          onClick={() => setTicket((p) => ({ ...p, svcBp: Number(bp) }))}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="sum">
@@ -1383,7 +1618,7 @@ export function PosClient() {
             <button
               type="button"
               className="btn dark"
-              disabled={sending || paying}
+              disabled={sending || paying || ticket.lines.length === 0}
               onClick={() => void sendToKitchen()}
             >
               {ticket.orderId ? 'Update Kitchen Order' : 'Send to Kitchen'}
@@ -1391,7 +1626,7 @@ export function PosClient() {
             <button
               type="button"
               className="btn ghost"
-              disabled={sending || paying}
+              disabled={sending || paying || ticket.lines.length === 0}
               onClick={() => void holdCurrentTicket()}
             >
               Hold Order
@@ -1399,7 +1634,7 @@ export function PosClient() {
             <button
               type="button"
               className="btn ghost"
-              disabled={sending || paying}
+              disabled={sending || paying || ticket.lines.length === 0}
               onClick={() => void openDraftBill()}
             >
               Print bill
@@ -1407,7 +1642,7 @@ export function PosClient() {
             <button
               type="button"
               className="btn pay"
-              disabled={sending || paying}
+              disabled={sending || paying || ticket.lines.length === 0}
               onClick={() => void completePayment()}
             >
               Complete payment · {formatMoney(totals.totalMinor, sym)}
@@ -1547,20 +1782,98 @@ export function PosClient() {
         </div>
       )}
 
-      {/* Open Orders Modal (Edit-after-send) */}
+      {/* Table Grid Picker Modal */}
+      {tablePickerOpen && (
+        <div className="ov open">
+          <div className="ov-bg" onClick={() => setTablePickerOpen(false)} />
+          <div className="modal" style={{ width: 'min(640px, calc(100% - 32px))' }} role="dialog" aria-modal="true">
+            <div className="ov-head">
+              <h2>Select Table</h2>
+              <button type="button" className="xbtn" onClick={() => setTablePickerOpen(false)}>
+                <Icon name="x" />
+              </button>
+            </div>
+            <div className="ov-body">
+              <div className="tk-table-grid">
+                {tables.map((tb) => {
+                  const st = floorStatusMap.get(tb.tableNumber) ?? 'AVAILABLE';
+                  const openOrd = openActiveOrders.find(
+                    (o) => o.tableNumber === tb.tableNumber && !o.isPaid,
+                  );
+                  const isSel = ticket.tableNumber === tb.tableNumber;
+                  return (
+                    <button
+                      key={tb.id}
+                      type="button"
+                      className={`tk-table-tile ${st === 'OCCUPIED' ? 'is-occ' : st === 'RESERVED' ? 'is-res' : ''} ${isSel ? 'sel' : ''}`}
+                      onClick={() => {
+                        setTicket((p) => ({ ...p, type: 'DINE_IN', tableNumber: tb.tableNumber }));
+                        setTablePickerOpen(false);
+                      }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <b className="text-[16px]">T{tb.tableNumber}</b>
+                        <small style={{ opacity: 0.8 }}>{tb.seats}s</small>
+                      </div>
+                      <small style={{ fontSize: 11, fontWeight: 700 }}>{st.replace('_', ' ')}</small>
+                      {openOrd && (
+                        <small style={{ fontSize: 11, color: isSel ? '#F2B56B' : 'var(--crimson)', fontWeight: 700 }}>
+                          #{openOrd.orderNumber} · {formatMoney(openOrd.totalMinor, sym)}
+                        </small>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Open Orders Modal (Edit-after-send & Filtered View) */}
       {ordersOpen && (
         <div className="ov open">
           <div className="ov-bg" onClick={() => setOrdersOpen(false)} />
-          <div className="modal" style={{ width: 'min(680px, calc(100% - 32px))' }} role="dialog" aria-modal="true">
+          <div className="modal" style={{ width: 'min(740px, calc(100% - 32px))' }} role="dialog" aria-modal="true">
             <div className="ov-head">
-              <h2>Open orders</h2>
+              <h2>Orders ({filteredModalOrders.length})</h2>
               <button type="button" className="xbtn" onClick={() => setOrdersOpen(false)}>
                 <Icon name="x" />
               </button>
             </div>
             <div className="ov-body">
-              {openActiveOrders.length === 0 ? (
-                <p className="tk-empty">No open orders.</p>
+              <div className="pos-ord-filters">
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      ['all_open', 'All Open'],
+                      ['unpaid', 'Unpaid'],
+                      ['dine_in', 'Dine-In'],
+                      ['takeaway', 'Takeaway / Online'],
+                      ['paid', 'Paid Today'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      className={`zone-filter-pill ${ordersFilter === key ? 'active' : ''}`}
+                      onClick={() => setOrdersFilter(key)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  className="inp"
+                  style={{ height: 34, width: 170 }}
+                  placeholder="Search #order or T..."
+                  value={ordersSearch}
+                  onChange={(e) => setOrdersSearch(e.target.value)}
+                />
+              </div>
+
+              {filteredModalOrders.length === 0 ? (
+                <p className="tk-empty">No matching orders.</p>
               ) : (
                 <table className="hist">
                   <thead>
@@ -1573,7 +1886,7 @@ export function PosClient() {
                     </tr>
                   </thead>
                   <tbody>
-                    {openActiveOrders.map((o) => (
+                    {filteredModalOrders.map((o) => (
                       <tr key={o.id}>
                         <td>
                           <b>#{o.orderNumber}</b>
