@@ -150,6 +150,7 @@ describe('admin.service', () => {
       requireTableCleaning: true,
       kdsWarnMinutes: 15,
       kdsLateMinutes: 25,
+      kdsCompletedHideMinutes: 10,
       displayFadeMinutes: 5,
       retentionDays: 365,
       timezone: 'Europe/London',
@@ -183,10 +184,19 @@ describe('admin.service', () => {
       featureFlags: { findUnique: vi.fn().mockResolvedValue(fullFlags) },
     });
 
-    const res = await updateAdminSettings(ctx, { bookingMinutes: 90, requireTableCleaning: true });
+    const res = await updateAdminSettings(ctx, {
+      bookingMinutes: 90,
+      requireTableCleaning: true,
+      kdsCompletedHideMinutes: 15,
+    });
     expect(res.bookingMinutes).toBe(90);
     expect(res.requireTableCleaning).toBe(true);
-    expect(settingsUpdate).toHaveBeenCalledTimes(1);
+    expect(res.kdsCompletedHideMinutes).toBe(10); // returned from mocked findUnique fullSettings
+    expect(settingsUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ kdsCompletedHideMinutes: 15 }),
+      }),
+    );
     expect(auditCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ action: 'SETTINGS_UPDATED' }),

@@ -2055,6 +2055,7 @@ export async function getAdminSettings(ctx: RequestContext): Promise<AdminSettin
     allowGuestTablePick: settings.allowGuestTablePick ?? true,
     kdsWarnMinutes: settings.kdsWarnMinutes,
     kdsLateMinutes: settings.kdsLateMinutes,
+    kdsCompletedHideMinutes: settings.kdsCompletedHideMinutes ?? 10,
     displayFadeMinutes: settings.displayFadeMinutes,
     retentionDays: settings.retentionDays,
     timezone: settings.timezone,

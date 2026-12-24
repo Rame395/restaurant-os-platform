@@ -313,6 +313,7 @@ export async function listKitchenAndPosOrders(ctx: RequestContext): Promise<Kitc
     orders: orders.map(serializeOrder),
     kdsWarnMinutes: settings?.kdsWarnMinutes ?? 15,
     kdsLateMinutes: settings?.kdsLateMinutes ?? 25,
+    kdsCompletedHideMinutes: settings?.kdsCompletedHideMinutes ?? 10,
     serverTime: new Date().toISOString(),
   });
 }

@@ -22,6 +22,8 @@ import { connectRealtimeStream, type StreamStatus } from '@/lib/realtime';
 type KdsColKey = 'new' | 'prep' | 'ready' | 'done';
 
 const SOUND_STORAGE_KEY = 'sbk_kds_sound';
+const COMPLETED_COLLAPSED_KEY = 'sbk_kds_done_collapsed';
+const COMPLETED_CLEARED_KEY = 'sbk_kds_done_cleared_at';
 
 const KCOLS: Array<{
   key: KdsColKey;
@@ -100,6 +102,37 @@ function formatLondonTime(iso: string | null): string {
   });
 }
 
+function formatRelativeAgo(iso: string | null, nowMs: number): string {
+  if (!iso) return '—';
+  const diffMs = Math.max(0, nowMs - Date.parse(iso));
+  const mins = Math.floor(diffMs / 60_000);
+  if (mins < 1) return 'Just now';
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  const rem = mins % 60;
+  return rem > 0 ? `${hrs}h ${rem}m ago` : `${hrs}h ago`;
+}
+
+function formatCookDuration(receivedIso: string, completedIso: string | null): string {
+  if (!completedIso) return 'Done';
+  const diffMs = Math.max(0, Date.parse(completedIso) - Date.parse(receivedIso));
+  const mins = Math.floor(diffMs / 60_000);
+  if (mins < 1) return '<1m';
+  if (mins < 60) return `${mins}m`;
+  const hrs = Math.floor(mins / 60);
+  const rem = mins % 60;
+  return rem > 0 ? `${hrs}h ${rem}m` : `${hrs}h`;
+}
+
+function getLondonYmd(ms: number): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/London',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(ms));
+}
+
 function nextLineStatus(current: OrderLineStatus): OrderLineStatus {
   if (current === 'RECEIVED') return 'PREPARING';
   if (current === 'PREPARING') return 'READY';
@@ -126,11 +159,19 @@ export function KitchenClient() {
   const [orders, setOrders] = useState<StaffOrderView[]>([]);
   const [warnMin, setWarnMin] = useState(15);
   const [lateMin, setLateMin] = useState(25);
+  const [completedHideMin, setCompletedHideMin] = useState(10);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [station, setStation] = useState<'ALL' | PrepStation>('ALL');
   const [typeFilter, setTypeFilter] = useState<'ALL' | OrderType>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [showAllDay, setShowAllDay] = useState(false);
+
+  // Completed strip & Recall drawer state
+  const [doneCollapsed, setDoneCollapsed] = useState(false);
+  const [clearedAtMs, setClearedAtMs] = useState(0);
+  const [recallOpen, setRecallOpen] = useState(false);
+  const [recallSearch, setRecallSearch] = useState('');
+  const [recallWindow, setRecallWindow] = useState<'all' | '15m' | '60m' | 'earlier'>('all');
 
   const [soundOn, setSoundOn] = useState(true);
   const soundOnRef = useRef(true);
@@ -163,6 +204,17 @@ export function KitchenClient() {
       setSoundOn(true);
       soundOnRef.current = true;
     }
+    if (window.localStorage.getItem(COMPLETED_COLLAPSED_KEY) === 'true') {
+      setDoneCollapsed(true);
+    }
+    const savedClearRaw = Number(window.localStorage.getItem(COMPLETED_CLEARED_KEY) || '0');
+    if (
+      Number.isFinite(savedClearRaw) &&
+      savedClearRaw > 0 &&
+      getLondonYmd(savedClearRaw) === getLondonYmd(Date.now())
+    ) {
+      setClearedAtMs(savedClearRaw);
+    }
     return initKitchenAudioUnlock();
   }, []);
 
@@ -171,6 +223,7 @@ export function KitchenClient() {
     setOrders(res.orders);
     setWarnMin(res.kdsWarnMinutes);
     setLateMin(res.kdsLateMinutes);
+    setCompletedHideMin(res.kdsCompletedHideMinutes ?? 10);
     setNowMs(Date.now());
   }, []);
 
@@ -211,7 +264,7 @@ export function KitchenClient() {
     };
   }, [user, loadOrders, triggerSound]);
 
-  // Escape key closes Order Detail Modal or Void Modal
+  // Escape key closes modals / drawers
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
@@ -219,11 +272,13 @@ export function KitchenClient() {
         setCancelTarget(null);
       } else if (selectedOrderId) {
         setSelectedOrderId(null);
+      } else if (recallOpen) {
+        setRecallOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [cancelTarget, selectedOrderId]);
+  }, [cancelTarget, selectedOrderId, recallOpen]);
 
   const toggleSoundPref = () => {
     const next = !soundOn;
@@ -442,6 +497,85 @@ export function KitchenClient() {
     [orders, selectedOrderId],
   );
 
+  const allCompletedOrders = useMemo(
+    () =>
+      orders
+        .filter((o) => o.status === 'COMPLETED')
+        .sort(
+          (a, b) =>
+            Date.parse(b.completedAt ?? b.receivedAt) -
+            Date.parse(a.completedAt ?? a.receivedAt),
+        ),
+    [orders],
+  );
+
+  const recentCompletedOrders = useMemo(() => {
+    const windowMs = completedHideMin * 60_000;
+    return filteredOrders
+      .filter((o) => {
+        if (o.status !== 'COMPLETED') return false;
+        const doneMs = Date.parse(o.completedAt ?? o.receivedAt);
+        if (clearedAtMs > 0 && doneMs < clearedAtMs) return false;
+        return nowMs - doneMs <= windowMs;
+      })
+      .sort(
+        (a, b) =>
+          Date.parse(b.completedAt ?? b.receivedAt) -
+          Date.parse(a.completedAt ?? a.receivedAt),
+      );
+  }, [filteredOrders, completedHideMin, clearedAtMs, nowMs]);
+
+  const archivedCompletedCount = Math.max(
+    0,
+    allCompletedOrders.length - recentCompletedOrders.length,
+  );
+
+  const recallFilteredOrders = useMemo(() => {
+    const q = recallSearch.trim().toLowerCase().replace(/^#/, '');
+    return allCompletedOrders.filter((o) => {
+      const ageMs = Math.max(0, nowMs - Date.parse(o.completedAt ?? o.receivedAt));
+      if (recallWindow === '15m' && ageMs > 15 * 60_000) return false;
+      if (recallWindow === '60m' && ageMs > 60 * 60_000) return false;
+      if (recallWindow === 'earlier' && ageMs <= 60 * 60_000) return false;
+      if (q) {
+        const numMatch = String(o.orderNumber).includes(q);
+        const tableMatch = o.tableNumber !== null && `t${o.tableNumber}`.includes(q);
+        const dishMatch = o.lines.some((l) => l.name.toLowerCase().includes(q));
+        if (!numMatch && !tableMatch && !dishMatch) return false;
+      }
+      return true;
+    });
+  }, [allCompletedOrders, recallWindow, recallSearch, nowMs]);
+
+  const toggleDoneCollapsed = () => {
+    setDoneCollapsed((prev) => {
+      const next = !prev;
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(COMPLETED_COLLAPSED_KEY, String(next));
+      }
+      return next;
+    });
+  };
+
+  const clearCompletedScreen = () => {
+    const latestVisibleMs = recentCompletedOrders.reduce(
+      (mx, o) => Math.max(mx, Date.parse(o.completedAt ?? o.receivedAt)),
+      0,
+    );
+    const cutoff = latestVisibleMs > 0 ? latestVisibleMs + 1 : Date.now();
+    setClearedAtMs(cutoff);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(COMPLETED_CLEARED_KEY, String(cutoff));
+    }
+  };
+
+  const restoreClearedScreen = () => {
+    setClearedAtMs(0);
+    if (typeof window !== 'undefined') {
+      window.localStorage.removeItem(COMPLETED_CLEARED_KEY);
+    }
+  };
+
   if (!user) {
     return (
       <div className="min-h-screen bg-ink text-white flex items-center justify-center p-6 font-semibold">
@@ -538,6 +672,16 @@ export function KitchenClient() {
           >
             All-Day (<span className="num">{allDayTotalQty}</span>)
           </button>
+
+          <button
+            type="button"
+            data-testid="kds-recall-btn"
+            className={`k-allday-btn ${recallOpen ? 'active' : ''}`}
+            onClick={() => setRecallOpen(true)}
+            title="Inspect & recall any completed order from today"
+          >
+            Recall (<span className="num">{allCompletedOrders.length}</span>)
+          </button>
         </div>
       </div>
 
@@ -570,8 +714,161 @@ export function KitchenClient() {
       <div className="kwrap flex-1">
         <div className="kds-vertical">
           {KCOLS.map((col) => {
+            if (col.key === 'done') {
+              return (
+                <section
+                  key={col.key}
+                  className="klane"
+                  data-s={col.key}
+                  data-testid="kcol-done"
+                >
+                  <div className="klane-h flex-wrap gap-2">
+                    <div className="klane-title flex-wrap">
+                      <span className="klane-dot" />
+                      <span>Recently Completed (Last {completedHideMin}m)</span>
+                      <i className="num">{recentCompletedOrders.length}</i>
+                      {archivedCompletedCount > 0 && (
+                        <span className="text-[11px] font-semibold tracking-normal normal-case text-[#A8A095]">
+                          · {archivedCompletedCount} older in Recall
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      {recentCompletedOrders.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={clearCompletedScreen}
+                          className="h-7 px-2.5 rounded-[4px] border border-[#4A4642] bg-[#262421] text-[#D9D3C8] hover:border-white hover:text-white text-[11px] font-bold tracking-[0.06em] uppercase"
+                        >
+                          Clear screen
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setRecallOpen(true)}
+                        className="h-7 px-2.5 rounded-[4px] border border-[#4A4642] bg-[#262421] text-[#D9D3C8] hover:border-white hover:text-white text-[11px] font-bold tracking-[0.06em] uppercase"
+                      >
+                        Recall ({allCompletedOrders.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={toggleDoneCollapsed}
+                        className="h-7 px-2.5 rounded-[4px] border border-[#4A4642] bg-[#262421] text-[#D9D3C8] hover:border-white hover:text-white text-[11px] font-bold tracking-[0.06em] uppercase"
+                      >
+                        {doneCollapsed ? 'Expand' : 'Collapse'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {doneCollapsed ? (
+                    <p className="k-empty">
+                      Completed strip collapsed ({recentCompletedOrders.length} recent ·{' '}
+                      {allCompletedOrders.length} total today).
+                    </p>
+                  ) : recentCompletedOrders.length === 0 ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 py-1 text-[13px] text-[#8B857C]">
+                      <span>
+                        No orders completed in the last {completedHideMin} minutes.
+                      </span>
+                      {allCompletedOrders.length > 0 && (
+                        <div className="flex items-center gap-2">
+                          {clearedAtMs > 0 && (
+                            <button
+                              type="button"
+                              onClick={restoreClearedScreen}
+                              className="text-[12px] font-bold text-[#D9D3C8] underline hover:text-white"
+                            >
+                              Restore cleared
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setRecallOpen(true)}
+                            className="text-[12px] font-bold text-[#84D49B] underline hover:text-white"
+                          >
+                            View {allCompletedOrders.length} in Recall →
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
+                      {recentCompletedOrders.slice(0, 8).map((o) => {
+                        const typeTag =
+                          o.type === 'DINE_IN'
+                            ? `Dine-In${o.tableNumber ? ` · T${o.tableNumber}` : ''}`
+                            : o.type[0] + o.type.slice(1).toLowerCase();
+                        const cookDur = formatCookDuration(o.receivedAt, o.completedAt);
+                        const ago = formatRelativeAgo(o.completedAt ?? o.receivedAt, nowMs);
+                        const headPreview = o.lines
+                          .slice(0, 2)
+                          .map((l) => `${l.qty}× ${l.name}`)
+                          .join(', ');
+                        const extra = Math.max(0, o.lines.length - 2);
+                        const preview = extra > 0 ? `${headPreview} +${extra}` : headPreview;
+                        const isBusy = Boolean(busyOrderIds[o.id]);
+
+                        return (
+                          <article
+                            key={o.id}
+                            data-testid={`kt-${o.orderNumber}`}
+                            onClick={() => setSelectedOrderId(o.id)}
+                            title="Click to inspect full order or recall"
+                            className="bg-[#24221F] border border-[#3E3A35] hover:border-[#8B857C] rounded-[4px] p-2.5 text-[#E9E4DA] flex flex-col gap-2 cursor-pointer transition-colors"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <b className="text-[15px] font-bold text-white num">
+                                  #{o.orderNumber}
+                                </b>
+                                <span className="px-1.5 py-0.5 rounded-[3px] bg-[#322F2B] text-[#D9D3C8] text-[10px] font-bold uppercase tracking-[0.05em] truncate">
+                                  {typeTag}
+                                </span>
+                              </div>
+                              <span className="px-1.5 py-0.5 rounded-[3px] bg-[#1D3B27] text-[#84D49B] text-[11px] font-bold whitespace-nowrap num">
+                                Done in {cookDur}
+                              </span>
+                            </div>
+
+                            <div className="flex items-baseline justify-between gap-2 text-[12px]">
+                              <span className="text-[#D9D3C8] truncate">{preview}</span>
+                              <span className="text-[11px] text-[#9E978D] whitespace-nowrap">
+                                {ago}
+                              </span>
+                            </div>
+
+                            <div
+                              className="flex items-center justify-between gap-2 pt-1 border-t border-[#322F2B]"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => setSelectedOrderId(o.id)}
+                                className="text-[11.5px] font-semibold text-[#A8A095] hover:text-white"
+                              >
+                                Details →
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void moveOrder(o, 'READY', true)}
+                                className="h-7 px-2.5 rounded-[3px] border border-[#4A4642] bg-[#1B1917] text-[#E9E4DA] hover:border-white hover:text-white text-[11.5px] font-bold disabled:opacity-45"
+                              >
+                                Undo
+                              </button>
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              );
+            }
+
             const matchingOrders = filteredOrders.filter((o) => col.statuses.includes(o.status));
-            const list = col.key === 'done' ? [...matchingOrders].reverse().slice(0, 12) : matchingOrders;
+            const list = matchingOrders;
 
             return (
               <section
@@ -741,6 +1038,153 @@ export function KitchenClient() {
           })}
         </div>
       </div>
+
+      {/* Completed Orders Recall Drawer / Modal */}
+      {recallOpen && (
+        <div className="ov open">
+          <div className="ov-bg" onClick={() => setRecallOpen(false)} />
+          <div
+            className="modal"
+            style={{ width: 'min(880px, calc(100% - 28px))' }}
+            role="dialog"
+            aria-modal="true"
+            data-testid="kds-recall-modal"
+          >
+            <div className="ov-head">
+              <div>
+                <h2>Completed Orders &amp; Recall ({allCompletedOrders.length} today)</h2>
+                <p className="text-[12px] text-stone m-0 mt-0.5">
+                  Live lane auto-hides completed tickets after {completedHideMin} minutes. Recall any
+                  order to Ready at any time.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="xbtn"
+                onClick={() => setRecallOpen(false)}
+                aria-label="Close"
+              >
+                <Icon name="x" />
+              </button>
+            </div>
+            <div className="ov-body flex flex-col gap-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      ['all', `All today (${allCompletedOrders.length})`],
+                      ['15m', 'Last 15m'],
+                      ['60m', 'Last hour'],
+                      ['earlier', 'Earlier (>1h)'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setRecallWindow(key)}
+                      className={`h-8 px-3 rounded-[4px] border text-[12px] font-bold ${
+                        recallWindow === key
+                          ? 'bg-ink border-ink text-white'
+                          : 'bg-canvas border-line text-stone hover:border-ink hover:text-ink'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                  {clearedAtMs > 0 && (
+                    <button
+                      type="button"
+                      onClick={restoreClearedScreen}
+                      className="h-8 px-3 rounded-[4px] border border-ok text-ok bg-white text-[12px] font-bold hover:bg-ok hover:text-white"
+                    >
+                      Show cleared on board
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="search"
+                  className="inp"
+                  style={{ width: 220, height: 34 }}
+                  value={recallSearch}
+                  onChange={(e) => setRecallSearch(e.target.value)}
+                  placeholder="Search #order, table, dish…"
+                />
+              </div>
+
+              {recallFilteredOrders.length === 0 ? (
+                <p className="tk-empty py-6">No completed orders match this filter.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="hist">
+                    <thead>
+                      <tr>
+                        <th>Order</th>
+                        <th>Completed</th>
+                        <th>Type</th>
+                        <th>Dishes</th>
+                        <th>Cook time</th>
+                        <th />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {recallFilteredOrders.map((o) => {
+                        const isBusy = Boolean(busyOrderIds[o.id]);
+                        return (
+                          <tr key={o.id}>
+                            <td>
+                              <b>#{o.orderNumber}</b>
+                            </td>
+                            <td>
+                              <div>{formatLondonTime(o.completedAt ?? o.receivedAt)}</div>
+                              <small className="text-stone">
+                                {formatRelativeAgo(o.completedAt ?? o.receivedAt, nowMs)}
+                              </small>
+                            </td>
+                            <td>
+                              {o.type.replace('_', '-')}
+                              {o.tableNumber ? ` · T${o.tableNumber}` : ''}
+                            </td>
+                            <td className="max-w-[260px] truncate text-stone">
+                              {o.lines.map((l) => `${l.qty}× ${l.name}`).join(', ')}
+                            </td>
+                            <td>
+                              <span className="pill paid">
+                                {formatCookDuration(o.receivedAt, o.completedAt)}
+                              </span>
+                            </td>
+                            <td className="r" style={{ whiteSpace: 'nowrap' }}>
+                              <button
+                                type="button"
+                                className="mini"
+                                onClick={() => {
+                                  setRecallOpen(false);
+                                  setSelectedOrderId(o.id);
+                                }}
+                              >
+                                Inspect
+                              </button>{' '}
+                              <button
+                                type="button"
+                                className="mini"
+                                disabled={isBusy}
+                                onClick={async () => {
+                                  await moveOrder(o, 'READY', true);
+                                }}
+                              >
+                                Recall to Ready
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Clear Order Detail Inspector Modal */}
       {selectedOrder && (() => {

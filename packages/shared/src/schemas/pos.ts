@@ -110,6 +110,7 @@ export const KitchenOrdersResponseSchema = z.object({
   orders: z.array(StaffOrderViewSchema),
   kdsWarnMinutes: z.number().int(),
   kdsLateMinutes: z.number().int(),
+  kdsCompletedHideMinutes: z.number().int().min(1).max(240).default(10),
   serverTime: z.string(),
 });
 export type KitchenOrdersResponse = z.infer<typeof KitchenOrdersResponseSchema>;

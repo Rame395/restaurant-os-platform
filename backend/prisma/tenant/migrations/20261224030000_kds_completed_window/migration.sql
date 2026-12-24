@@ -1,0 +1,1 @@
+ALTER TABLE "Settings" ADD COLUMN "kdsCompletedHideMinutes" INTEGER NOT NULL DEFAULT 10;

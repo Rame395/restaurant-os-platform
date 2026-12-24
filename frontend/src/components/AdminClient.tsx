@@ -2019,6 +2019,55 @@ export function AdminClient() {
                   />
                 </label>
                 <label className="field">
+                  <span>KDS warn / late (min)</span>
+                  <div className="flex gap-2">
+                    <input
+                      type="number"
+                      min={1}
+                      max={120}
+                      value={settingsData.kdsWarnMinutes}
+                      aria-label="KDS warn minutes"
+                      onChange={(e) =>
+                        setSettingsData({
+                          ...settingsData,
+                          kdsWarnMinutes: Math.max(1, Number(e.target.value) || 15),
+                        })
+                      }
+                    />
+                    <input
+                      type="number"
+                      min={2}
+                      max={180}
+                      value={settingsData.kdsLateMinutes}
+                      aria-label="KDS late minutes"
+                      onChange={(e) =>
+                        setSettingsData({
+                          ...settingsData,
+                          kdsLateMinutes: Math.max(2, Number(e.target.value) || 25),
+                        })
+                      }
+                    />
+                  </div>
+                </label>
+                <label className="field">
+                  <span>KDS completed auto-hide (min)</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={240}
+                    value={settingsData.kdsCompletedHideMinutes}
+                    onChange={(e) =>
+                      setSettingsData({
+                        ...settingsData,
+                        kdsCompletedHideMinutes: Math.max(
+                          1,
+                          Math.min(240, Number(e.target.value) || 10),
+                        ),
+                      })
+                    }
+                  />
+                </label>
+                <label className="field">
                   <span>Data retention (days)</span>
                   <input
                     type="number"
@@ -2097,6 +2146,9 @@ export function AdminClient() {
                         phone: settingsData.phone,
                         vatNumber: settingsData.vatNumber,
                         bookingMinutes: settingsData.bookingMinutes,
+                        kdsWarnMinutes: settingsData.kdsWarnMinutes,
+                        kdsLateMinutes: settingsData.kdsLateMinutes,
+                        kdsCompletedHideMinutes: settingsData.kdsCompletedHideMinutes,
                         displayFadeMinutes: settingsData.displayFadeMinutes,
                         retentionDays: settingsData.retentionDays,
                         requireTableCleaning: settingsData.requireTableCleaning,
