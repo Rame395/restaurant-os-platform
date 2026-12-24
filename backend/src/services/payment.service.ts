@@ -10,6 +10,8 @@ import {
   type CloseCashShiftRequest,
   type DailySalesSummaryResponse,
   type OpenCashShiftRequest,
+  type OrderSource,
+  type OrderType,
   type PaymentMethod,
   type ReceiptResponse,
   type RefundPaymentRequest,
@@ -32,12 +34,24 @@ import type { RequestContext } from '../tenant/context.js';
 import { verifySecret } from './auth.service.js';
 import { resolvePaymentProvider } from './payment-provider.js';
 import { serializeOrder, STAFF_ORDER_INCLUDE } from './pos.service.js';
+import { escapeCsvCell } from './reports.service.js';
 import { offerWaitlistForFreedTable } from './waitlist.service.js';
 
 function addDaysYmd(ymd: string, days: number): string {
   const [y, m, d] = ymd.split('-').map(Number);
   const dt = new Date(Date.UTC(y!, m! - 1, d! + days));
   return dt.toISOString().slice(0, 10);
+}
+
+function getLocalHourInTimezone(date: Date, timeZone: string): number {
+  const raw = new Intl.DateTimeFormat('en-GB', {
+    timeZone,
+    hour: '2-digit',
+    hour12: false,
+  }).format(date);
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed)) return 0;
+  return parsed === 24 ? 0 : Math.min(23, Math.max(0, parsed));
 }
 
 function buildReceiptPlainText(
@@ -635,45 +649,305 @@ export async function getDailySalesSummary(
   const startUtc = zonedDateTimeToUtc(dateYmd, '00:00', tz);
   const endUtc = zonedDateTimeToUtc(addDaysYmd(dateYmd, 1), '00:00', tz);
 
-  const dayOrders = await ctx.db.order.findMany({
+  const allDayOrders = await ctx.db.order.findMany({
     where: {
       receivedAt: { gte: startUtc, lt: endUtc },
-      status: { notIn: ['CANCELLED', 'VOIDED'] },
     },
     orderBy: { receivedAt: 'desc' },
     include: STAFF_ORDER_INCLUDE,
   });
 
-  const serialized = dayOrders.map(serializeOrder);
-  const paidOrders = serialized.filter((o) => o.isPaid);
-  const unpaidOrders = serialized.filter((o) => !o.isPaid);
+  const serializedAll = allDayOrders.map(serializeOrder);
+  const activeOrders = serializedAll.filter(
+    (o) => o.status !== 'CANCELLED' && o.status !== 'VOIDED',
+  );
+  const voidedOrders = serializedAll.filter(
+    (o) => o.status === 'CANCELLED' || o.status === 'VOIDED',
+  );
 
-  const revenueMinor = paidOrders.reduce((s, o) => s + o.totalMinor, 0);
-  const unpaidMinor = unpaidOrders.reduce((s, o) => s + o.totalMinor, 0);
+  const methods: PaymentMethod[] = ['CASH', 'CARD', 'SPLIT', 'STRIPE'];
+  const paymentMethodMap = new Map<PaymentMethod, { count: number; amountMinor: number }>(
+    methods.map((m) => [m, { count: 0, amountMinor: 0 }]),
+  );
+
+  const channels: OrderType[] = ['DINE_IN', 'TAKEAWAY', 'COLLECTION', 'DELIVERY'];
+  const channelMap = new Map<
+    OrderType,
+    { ordersCount: number; paidOrdersCount: number; revenueMinor: number }
+  >(channels.map((c) => [c, { ordersCount: 0, paidOrdersCount: 0, revenueMinor: 0 }]));
+
+  const sources: OrderSource[] = ['TILL', 'ONLINE', 'QR'];
+  const sourceMap = new Map<
+    OrderSource,
+    { ordersCount: number; paidOrdersCount: number; revenueMinor: number }
+  >(sources.map((s) => [s, { ordersCount: 0, paidOrdersCount: 0, revenueMinor: 0 }]));
+
+  const hourlyBuckets = Array.from({ length: 24 }, (_, hour) => ({
+    hour,
+    label: `${String(hour).padStart(2, '0')}:00`,
+    ordersCount: 0,
+    revenueMinor: 0,
+  }));
+
+  let unpaidMinor = 0;
+  let refundedMinor = 0;
+  let refundedCount = 0;
+
+  for (const o of serializedAll) {
+    for (const p of o.payments) {
+      if (p.status === 'REFUNDED') {
+        refundedCount += 1;
+        refundedMinor += p.amountMinor;
+      }
+    }
+  }
+
+  for (const o of activeOrders) {
+    let paidOnOrder = 0;
+    for (const p of o.payments) {
+      if (p.status === 'SUCCEEDED') {
+        paidOnOrder += p.amountMinor;
+        const entry = paymentMethodMap.get(p.method);
+        if (entry) {
+          entry.count += 1;
+          entry.amountMinor += p.amountMinor;
+        }
+      }
+    }
+
+    if (!o.isPaid) {
+      unpaidMinor += Math.max(0, o.totalMinor - paidOnOrder);
+    }
+
+    const ch = channelMap.get(o.type);
+    if (ch) {
+      ch.ordersCount += 1;
+      if (o.isPaid) ch.paidOrdersCount += 1;
+      ch.revenueMinor += paidOnOrder;
+    }
+
+    const src = sourceMap.get(o.source);
+    if (src) {
+      src.ordersCount += 1;
+      if (o.isPaid) src.paidOrdersCount += 1;
+      src.revenueMinor += paidOnOrder;
+    }
+
+    const hour = getLocalHourInTimezone(new Date(o.receivedAt), tz);
+    const hBucket = hourlyBuckets[hour];
+    if (hBucket) {
+      hBucket.ordersCount += 1;
+      hBucket.revenueMinor += paidOnOrder;
+    }
+  }
+
+  const paidOrders = activeOrders.filter((o) => o.isPaid);
+  const unpaidOrders = activeOrders.filter((o) => !o.isPaid);
+
+  const cashMinor = paymentMethodMap.get('CASH')?.amountMinor ?? 0;
+  const cardMinor = paymentMethodMap.get('CARD')?.amountMinor ?? 0;
+  const splitMinor = paymentMethodMap.get('SPLIT')?.amountMinor ?? 0;
+  const stripeMinor = paymentMethodMap.get('STRIPE')?.amountMinor ?? 0;
+  const revenueMinor = cashMinor + cardMinor + splitMinor + stripeMinor;
+
+  const grossSalesMinor = paidOrders.reduce((s, o) => s + o.subtotalMinor, 0);
+  const discountsMinor = paidOrders.reduce((s, o) => s + o.discountMinor, 0);
+  const serviceChargeMinor = paidOrders.reduce((s, o) => s + o.serviceMinor, 0);
+  const netSalesMinor = paidOrders.reduce((s, o) => s + o.netMinor, 0);
   const vatMinor = paidOrders.reduce((s, o) => s + o.vatMinor, 0);
+  const voidedMinor = voidedOrders.reduce((s, o) => s + o.totalMinor, 0);
 
-  const sumByMethod = (method: PaymentMethod) =>
-    paidOrders.reduce((s, o) => {
-      const m = o.payments[o.payments.length - 1]?.method;
-      return m === method ? s + o.totalMinor : s;
-    }, 0);
+  const dishMap = new Map<string, { qty: number; revenueMinor: number }>();
+  for (const o of paidOrders) {
+    for (const l of o.lines) {
+      const cur = dishMap.get(l.name) ?? { qty: 0, revenueMinor: 0 };
+      cur.qty += l.qty;
+      cur.revenueMinor += l.unitPriceMinor * l.qty;
+      dishMap.set(l.name, cur);
+    }
+  }
+  const topItems = Array.from(dishMap.entries())
+    .map(([name, vals]) => ({ name, qty: vals.qty, revenueMinor: vals.revenueMinor }))
+    .sort((a, b) => b.revenueMinor - a.revenueMinor || b.qty - a.qty)
+    .slice(0, 10);
 
   return DailySalesSummaryResponseSchema.parse({
     date: dateYmd,
+    restaurantName: settings.name,
+    timezone: settings.timezone,
     currencySymbol: settings.currencySymbol,
+    vatRateBp: settings.vatRateBp,
+    pricesIncludeVat: settings.pricesIncludeVat,
     revenueMinor,
-    ordersCount: serialized.length,
+    grossSalesMinor,
+    discountsMinor,
+    serviceChargeMinor,
+    netSalesMinor,
+    ordersCount: activeOrders.length,
     paidOrdersCount: paidOrders.length,
     unpaidOrdersCount: unpaidOrders.length,
     unpaidMinor,
-    cashMinor: sumByMethod('CASH'),
-    cardMinor: sumByMethod('CARD'),
-    splitMinor: sumByMethod('SPLIT'),
-    stripeMinor: sumByMethod('STRIPE'),
+    cashMinor,
+    cardMinor,
+    splitMinor,
+    stripeMinor,
     vatMinor,
-    averageOrderMinor: paidOrders.length > 0 ? Math.round(revenueMinor / paidOrders.length) : 0,
-    orders: serialized,
+    refundedMinor,
+    refundedCount,
+    voidedCount: voidedOrders.length,
+    voidedMinor,
+    averageOrderMinor:
+      paidOrders.length > 0
+        ? Math.round(paidOrders.reduce((s, o) => s + o.totalMinor, 0) / paidOrders.length)
+        : 0,
+    paymentBreakdown: methods.map((method) => ({
+      method,
+      count: paymentMethodMap.get(method)?.count ?? 0,
+      amountMinor: paymentMethodMap.get(method)?.amountMinor ?? 0,
+    })),
+    channelBreakdown: channels.map((type) => ({
+      type,
+      ordersCount: channelMap.get(type)?.ordersCount ?? 0,
+      paidOrdersCount: channelMap.get(type)?.paidOrdersCount ?? 0,
+      revenueMinor: channelMap.get(type)?.revenueMinor ?? 0,
+    })),
+    sourceBreakdown: sources.map((source) => ({
+      source,
+      ordersCount: sourceMap.get(source)?.ordersCount ?? 0,
+      paidOrdersCount: sourceMap.get(source)?.paidOrdersCount ?? 0,
+      revenueMinor: sourceMap.get(source)?.revenueMinor ?? 0,
+    })),
+    hourlyBreakdown: hourlyBuckets,
+    topItems,
+    orders: activeOrders,
+    voidedOrders,
   });
+}
+
+export async function exportDailySalesCsv(
+  ctx: RequestContext,
+  dateQuery?: string,
+): Promise<{ filename: string; csv: string }> {
+  const summary = await getDailySalesSummary(ctx, dateQuery);
+  const toDecimal = (minor: number) => (minor / 100).toFixed(2);
+  const vatPct = (summary.vatRateBp / 100).toFixed(summary.vatRateBp % 100 ? 1 : 0);
+
+  const rows: Array<Array<string | number>> = [
+    ['DAILY SALES & X-READ REPORT'],
+    ['Restaurant', summary.restaurantName || ctx.tenant.name],
+    ['Date', summary.date],
+    ['Timezone', summary.timezone],
+    ['Currency Symbol', summary.currencySymbol],
+    [],
+    ['FINANCIAL SUMMARY (X-READ)'],
+    ['Collected Revenue', toDecimal(summary.revenueMinor)],
+    ['Gross Menu Sales (Paid Orders)', toDecimal(summary.grossSalesMinor)],
+    ['Discounts & Promos', toDecimal(summary.discountsMinor)],
+    ['Service Charge / Tips', toDecimal(summary.serviceChargeMinor)],
+    ['Net Sales (ex-VAT)', toDecimal(summary.netSalesMinor)],
+    [`VAT (${vatPct}% ${summary.pricesIncludeVat ? 'incl.' : 'excl.'})`, toDecimal(summary.vatMinor)],
+    ['Unpaid Open Balance', toDecimal(summary.unpaidMinor)],
+    ['Refunds Count', summary.refundedCount],
+    ['Refunds Amount', toDecimal(summary.refundedMinor)],
+    ['Voided / Cancelled Orders', summary.voidedCount],
+    ['Voided / Cancelled Value', toDecimal(summary.voidedMinor)],
+    ['Active Orders', summary.ordersCount],
+    ['Paid Orders', summary.paidOrdersCount],
+    ['Unpaid Orders', summary.unpaidOrdersCount],
+    ['Average Paid Order', toDecimal(summary.averageOrderMinor)],
+    [],
+    ['PAYMENT TENDER BREAKDOWN'],
+    ['Method', 'Transactions', 'Collected'],
+    ...summary.paymentBreakdown.map((p) => [p.method, p.count, toDecimal(p.amountMinor)]),
+    [],
+    ['CHANNEL BREAKDOWN'],
+    ['Channel', 'Orders', 'Paid Orders', 'Collected'],
+    ...summary.channelBreakdown.map((c) => [
+      c.type,
+      c.ordersCount,
+      c.paidOrdersCount,
+      toDecimal(c.revenueMinor),
+    ]),
+    [],
+    ['ORDER SOURCE BREAKDOWN'],
+    ['Source', 'Orders', 'Paid Orders', 'Collected'],
+    ...summary.sourceBreakdown.map((s) => [
+      s.source,
+      s.ordersCount,
+      s.paidOrdersCount,
+      toDecimal(s.revenueMinor),
+    ]),
+    [],
+    ['HOURLY BREAKDOWN'],
+    ['Hour', 'Orders', 'Collected'],
+    ...summary.hourlyBreakdown
+      .filter((h) => h.ordersCount > 0 || h.revenueMinor > 0)
+      .map((h) => [h.label, h.ordersCount, toDecimal(h.revenueMinor)]),
+    [],
+    ['TOP SELLING DISHES'],
+    ['Dish', 'Qty Sold', 'Gross Sales'],
+    ...summary.topItems.map((item) => [item.name, item.qty, toDecimal(item.revenueMinor)]),
+    [],
+    ['ORDER & AUDIT LEDGER'],
+    [
+      'Order #',
+      'Time',
+      'Status',
+      'Type',
+      'Table',
+      'Source',
+      'Items',
+      'Subtotal',
+      'Discount',
+      'Service',
+      'VAT',
+      'Total',
+      'Paid',
+      'Remaining',
+      'Tenders',
+      'Refunded',
+    ],
+    ...[...summary.orders, ...summary.voidedOrders].map((o) => {
+      const paidMinor = o.payments
+        .filter((p) => p.status === 'SUCCEEDED')
+        .reduce((s, p) => s + p.amountMinor, 0);
+      const refundedOrderMinor = o.payments
+        .filter((p) => p.status === 'REFUNDED')
+        .reduce((s, p) => s + p.amountMinor, 0);
+      const tenders = Array.from(
+        new Set(o.payments.filter((p) => p.status === 'SUCCEEDED').map((p) => p.method)),
+      ).join(' + ');
+      const timeLocal = new Date(o.receivedAt).toLocaleTimeString('en-GB', {
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZone: summary.timezone,
+      });
+      const itemsText = o.lines.map((l) => `${l.qty}x ${l.name}`).join('; ');
+      return [
+        `#${o.orderNumber}`,
+        timeLocal,
+        o.status,
+        o.type,
+        o.tableNumber ?? '',
+        o.source,
+        itemsText,
+        toDecimal(o.subtotalMinor),
+        toDecimal(o.discountMinor),
+        toDecimal(o.serviceMinor),
+        toDecimal(o.vatMinor),
+        toDecimal(o.totalMinor),
+        toDecimal(paidMinor),
+        toDecimal(Math.max(0, o.totalMinor - paidMinor)),
+        tenders || (o.status === 'CANCELLED' || o.status === 'VOIDED' ? o.status : 'UNPAID'),
+        toDecimal(refundedOrderMinor),
+      ];
+    }),
+  ];
+
+  return {
+    filename: `${ctx.tenant.slug}-daily-sales-${summary.date}.csv`,
+    csv: rows.map((r) => r.map(escapeCsvCell).join(',')).join('\r\n'),
+  };
 }
 
 /**

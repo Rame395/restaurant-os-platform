@@ -5,6 +5,7 @@ import type { RequestContext } from '../tenant/context.js';
 import { verifyStripeSignature } from '../webhooks/stripe.js';
 import {
   closeCashShift,
+  exportDailySalesCsv,
   getDailySalesSummary,
   getOrderReceipt,
   openCashShift,
@@ -547,5 +548,197 @@ describe('payment.service', () => {
     );
     expect(closed.recentClosed[0]?.varianceMinor).toBe(-100);
     expect(openCashShift).toBeDefined();
+  });
+
+  it('accurately attributes mixed/partial tenders, refunds, voids, discounts, hourly/channel/source mix, top items, and CSV export', async () => {
+    // 1) Paid Dine-In order (#1050) with mixed tender: £5.00 CASH + £10.00 CARD + 1 refunded £2.00 + discount + service
+    const mixedOrder = makeOrderRow({
+      id: 'ord-mix',
+      orderNumber: 1050,
+      type: 'DINE_IN',
+      source: 'TILL',
+      status: 'COMPLETED',
+      isPaid: true,
+      subtotalMinor: 1500,
+      discountMinor: 150,
+      discountLabel: '10%',
+      serviceChargeBp: 1000,
+      serviceMinor: 150,
+      netMinor: 1250,
+      vatMinor: 250,
+      totalMinor: 1500,
+      receivedAt: new Date('2026-12-21T13:15:00.000Z'),
+      lines: [
+        {
+          id: 'l-mix-1',
+          menuItemId: 'm1',
+          itemNameSnapshot: 'Pad Thai',
+          unitPriceMinor: 900,
+          qty: 1,
+          isAskPrice: false,
+          selectedModifiers: [],
+          allergensSnapshot: [],
+          kitchenNote: null,
+          prepStation: 'WOK',
+          status: 'SERVED',
+          isUpdatedLine: false,
+        },
+        {
+          id: 'l-mix-2',
+          menuItemId: 'm2',
+          itemNameSnapshot: 'Prawn Crackers',
+          unitPriceMinor: 300,
+          qty: 2,
+          isAskPrice: false,
+          selectedModifiers: [],
+          allergensSnapshot: [],
+          kitchenNote: null,
+          prepStation: 'FRYER',
+          status: 'SERVED',
+          isUpdatedLine: false,
+        },
+      ],
+      payments: [
+        {
+          id: 'pay-cash-part',
+          method: 'CASH',
+          status: 'SUCCEEDED',
+          amountMinor: 500,
+          tenderedMinor: 500,
+          changeMinor: 0,
+          splitGuests: null,
+          providerRef: null,
+          paidAt: new Date('2026-12-21T13:30:00.000Z'),
+        },
+        {
+          id: 'pay-card-part',
+          method: 'CARD',
+          status: 'SUCCEEDED',
+          amountMinor: 1000,
+          tenderedMinor: null,
+          changeMinor: null,
+          splitGuests: null,
+          providerRef: null,
+          paidAt: new Date('2026-12-21T13:31:00.000Z'),
+        },
+        {
+          id: 'pay-ref-1',
+          method: 'CASH',
+          status: 'REFUNDED',
+          amountMinor: 200,
+          tenderedMinor: null,
+          changeMinor: null,
+          splitGuests: null,
+          providerRef: null,
+          paidAt: new Date('2026-12-21T13:32:00.000Z'),
+        },
+      ],
+    });
+
+    // 2) Unpaid Online Collection order (#1051) with partial £4.00 CARD deposit on £10.00 total
+    const partialOnlineOrder = makeOrderRow({
+      id: 'ord-part',
+      orderNumber: 1051,
+      type: 'COLLECTION',
+      source: 'ONLINE',
+      status: 'PREPARING',
+      tableId: null,
+      table: null,
+      isPaid: false,
+      subtotalMinor: 1000,
+      discountMinor: 0,
+      serviceChargeBp: 0,
+      serviceMinor: 0,
+      netMinor: 833,
+      vatMinor: 167,
+      totalMinor: 1000,
+      receivedAt: new Date('2026-12-21T18:20:00.000Z'),
+      payments: [
+        {
+          id: 'pay-online-part',
+          method: 'CARD',
+          status: 'SUCCEEDED',
+          amountMinor: 400,
+          tenderedMinor: null,
+          changeMinor: null,
+          splitGuests: null,
+          providerRef: null,
+          paidAt: new Date('2026-12-21T18:21:00.000Z'),
+        },
+      ],
+    });
+
+    // 3) Voided Takeaway order (#1052) for £12.00 — excluded from active sales, tracked in voidedOrders
+    const voidedOrder = makeOrderRow({
+      id: 'ord-void',
+      orderNumber: 1052,
+      type: 'TAKEAWAY',
+      source: 'TILL',
+      status: 'VOIDED',
+      tableId: null,
+      table: null,
+      isPaid: false,
+      subtotalMinor: 1200,
+      discountMinor: 0,
+      serviceChargeBp: 0,
+      serviceMinor: 0,
+      netMinor: 1000,
+      vatMinor: 200,
+      totalMinor: 1200,
+      receivedAt: new Date('2026-12-21T19:05:00.000Z'),
+      cancelledAt: new Date('2026-12-21T19:06:00.000Z'),
+      payments: [],
+    });
+
+    const ctx = makeCtx({
+      settings: { findUnique: vi.fn().mockResolvedValue(makeBaseSettings()) },
+      order: {
+        findMany: vi.fn().mockResolvedValue([mixedOrder, partialOnlineOrder, voidedOrder]),
+      },
+    });
+
+    const summary = await getDailySalesSummary(ctx, '2026-12-21');
+    expect(summary.restaurantName).toBe('Shabankyo');
+    expect(summary.cashMinor).toBe(500);
+    expect(summary.cardMinor).toBe(1400);
+    expect(summary.revenueMinor).toBe(1900);
+    expect(summary.unpaidMinor).toBe(600);
+    expect(summary.ordersCount).toBe(2);
+    expect(summary.paidOrdersCount).toBe(1);
+    expect(summary.unpaidOrdersCount).toBe(1);
+    expect(summary.grossSalesMinor).toBe(1500);
+    expect(summary.discountsMinor).toBe(150);
+    expect(summary.serviceChargeMinor).toBe(150);
+    expect(summary.netSalesMinor).toBe(1250);
+    expect(summary.vatMinor).toBe(250);
+    expect(summary.refundedCount).toBe(1);
+    expect(summary.refundedMinor).toBe(200);
+    expect(summary.voidedCount).toBe(1);
+    expect(summary.voidedMinor).toBe(1200);
+    expect(summary.voidedOrders.map((o) => o.orderNumber)).toEqual([1052]);
+
+    const cashRow = summary.paymentBreakdown.find((p) => p.method === 'CASH');
+    const cardRow = summary.paymentBreakdown.find((p) => p.method === 'CARD');
+    expect(cashRow).toEqual({ method: 'CASH', count: 1, amountMinor: 500 });
+    expect(cardRow).toEqual({ method: 'CARD', count: 2, amountMinor: 1400 });
+
+    const h13 = summary.hourlyBreakdown.find((h) => h.hour === 13);
+    const h18 = summary.hourlyBreakdown.find((h) => h.hour === 18);
+    expect(h13?.ordersCount).toBe(1);
+    expect(h13?.revenueMinor).toBe(1500);
+    expect(h18?.ordersCount).toBe(1);
+    expect(h18?.revenueMinor).toBe(400);
+
+    expect(summary.topItems[0]).toEqual({ name: 'Pad Thai', qty: 1, revenueMinor: 900 });
+    expect(summary.topItems[1]).toEqual({ name: 'Prawn Crackers', qty: 2, revenueMinor: 600 });
+
+    const { filename, csv } = await exportDailySalesCsv(ctx, '2026-12-21');
+    expect(filename).toBe('shabankyo-daily-sales-2026-12-21.csv');
+    expect(csv).toContain('DAILY SALES & X-READ REPORT');
+    expect(csv).toContain('Collected Revenue,19.00');
+    expect(csv).toContain('#1050');
+    expect(csv).toContain('CASH + CARD');
+    expect(csv).toContain('#1052');
+    expect(csv).toContain('VOIDED');
   });
 });

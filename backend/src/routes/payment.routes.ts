@@ -11,6 +11,7 @@ import { executeIdempotent } from '../lib/idempotency.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import {
   closeCashShift,
+  exportDailySalesCsv,
   getCashShiftStatus,
   getDailySalesSummary,
   getOrderReceipt,
@@ -73,6 +74,14 @@ export async function registerPaymentRoutes(app: FastifyInstance): Promise<void>
   app.get('/api/v1/sales/daily', { preHandler: [cashierGuard] }, async (request) => {
     const { date } = SalesQuerySchema.parse(request.query);
     return getDailySalesSummary(request.ctx, date);
+  });
+
+  app.get('/api/v1/sales/daily/csv', { preHandler: [cashierGuard] }, async (request, reply) => {
+    const { date } = SalesQuerySchema.parse(request.query);
+    const { filename, csv } = await exportDailySalesCsv(request.ctx, date);
+    reply.header('Content-Type', 'text/csv; charset=utf-8');
+    reply.header('Content-Disposition', `attachment; filename="${filename}"`);
+    return csv;
   });
 
   app.get('/api/v1/shifts/current', { preHandler: [cashierGuard] }, async (request) => {

@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { PaymentMethodSchema, TableStatusSchema } from '../enums.js';
+import {
+  OrderSourceSchema,
+  OrderTypeSchema,
+  PaymentMethodSchema,
+  TableStatusSchema,
+} from '../enums.js';
 import { PaymentSummarySchema, StaffOrderViewSchema } from './pos.js';
 
 export { PaymentSummarySchema, type PaymentSummary } from './pos.js';
@@ -63,10 +68,56 @@ export const ReceiptResponseSchema = z.object({
 });
 export type ReceiptResponse = z.infer<typeof ReceiptResponseSchema>;
 
+export const PaymentMethodBreakdownItemSchema = z.object({
+  method: PaymentMethodSchema,
+  count: z.number().int().nonnegative(),
+  amountMinor: z.number().int().nonnegative(),
+});
+export type PaymentMethodBreakdownItem = z.infer<typeof PaymentMethodBreakdownItemSchema>;
+
+export const ChannelBreakdownItemSchema = z.object({
+  type: OrderTypeSchema,
+  ordersCount: z.number().int().nonnegative(),
+  paidOrdersCount: z.number().int().nonnegative(),
+  revenueMinor: z.number().int().nonnegative(),
+});
+export type ChannelBreakdownItem = z.infer<typeof ChannelBreakdownItemSchema>;
+
+export const SourceBreakdownItemSchema = z.object({
+  source: OrderSourceSchema,
+  ordersCount: z.number().int().nonnegative(),
+  paidOrdersCount: z.number().int().nonnegative(),
+  revenueMinor: z.number().int().nonnegative(),
+});
+export type SourceBreakdownItem = z.infer<typeof SourceBreakdownItemSchema>;
+
+export const HourlySalesBucketSchema = z.object({
+  hour: z.number().int().min(0).max(23),
+  label: z.string(),
+  ordersCount: z.number().int().nonnegative(),
+  revenueMinor: z.number().int().nonnegative(),
+});
+export type HourlySalesBucket = z.infer<typeof HourlySalesBucketSchema>;
+
+export const DailyTopItemSchema = z.object({
+  name: z.string(),
+  qty: z.number().int().nonnegative(),
+  revenueMinor: z.number().int().nonnegative(),
+});
+export type DailyTopItem = z.infer<typeof DailyTopItemSchema>;
+
 export const DailySalesSummaryResponseSchema = z.object({
   date: z.string(),
+  restaurantName: z.string().default(''),
+  timezone: z.string().default('Europe/London'),
   currencySymbol: z.string(),
+  vatRateBp: z.number().int().nonnegative().default(2000),
+  pricesIncludeVat: z.boolean().default(true),
   revenueMinor: z.number().int(),
+  grossSalesMinor: z.number().int().nonnegative().default(0),
+  discountsMinor: z.number().int().nonnegative().default(0),
+  serviceChargeMinor: z.number().int().nonnegative().default(0),
+  netSalesMinor: z.number().int().nonnegative().default(0),
   ordersCount: z.number().int(),
   paidOrdersCount: z.number().int(),
   unpaidOrdersCount: z.number().int(),
@@ -76,8 +127,18 @@ export const DailySalesSummaryResponseSchema = z.object({
   splitMinor: z.number().int(),
   stripeMinor: z.number().int(),
   vatMinor: z.number().int(),
+  refundedMinor: z.number().int().nonnegative().default(0),
+  refundedCount: z.number().int().nonnegative().default(0),
+  voidedCount: z.number().int().nonnegative().default(0),
+  voidedMinor: z.number().int().nonnegative().default(0),
   averageOrderMinor: z.number().int(),
+  paymentBreakdown: z.array(PaymentMethodBreakdownItemSchema).default([]),
+  channelBreakdown: z.array(ChannelBreakdownItemSchema).default([]),
+  sourceBreakdown: z.array(SourceBreakdownItemSchema).default([]),
+  hourlyBreakdown: z.array(HourlySalesBucketSchema).default([]),
+  topItems: z.array(DailyTopItemSchema).default([]),
   orders: z.array(StaffOrderViewSchema),
+  voidedOrders: z.array(StaffOrderViewSchema).default([]),
 });
 export type DailySalesSummaryResponse = z.infer<typeof DailySalesSummaryResponseSchema>;
 
