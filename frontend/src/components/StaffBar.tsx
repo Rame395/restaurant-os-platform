@@ -20,10 +20,12 @@ export function StaffBar({ user, rightSlot }: StaffBarProps) {
     router.replace('/staff/login');
   };
 
+  const canViewSales = user.role !== 'KITCHEN';
   const links: Array<[string, string]> = [
     ['/pos', 'Till'],
     ['/kitchen', 'Kitchen'],
     ['/floor', 'Floor'],
+    ...(canViewSales ? ([['/sales', 'Sales']] as Array<[string, string]>) : []),
     ...(user.role === 'OWNER' || user.role === 'MANAGER' ? ([['/admin', 'Admin']] as Array<[string, string]>) : []),
   ];
 

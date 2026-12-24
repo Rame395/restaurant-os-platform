@@ -6,7 +6,6 @@ import {
   AuthResponseSchema,
   calculateTotalsMinor,
   CashShiftStatusResponseSchema,
-  DailySalesSummaryResponseSchema,
   formatMoney,
   HeldTicketsListResponseSchema,
   KitchenOrdersResponseSchema,
@@ -19,7 +18,6 @@ import {
   ValidatePromoResponseSchema,
   type AuthUser,
   type CashShiftStatusResponse,
-  type DailySalesSummaryResponse,
   type HeldTicket,
   type MenuCategoryPublic,
   type MenuItemPublic,
@@ -131,26 +129,13 @@ export function PosClient() {
   const [tablePickerOpen, setTablePickerOpen] = useState(false);
   const [adjustmentsOpen, setAdjustmentsOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
-  const [salesOpen, setSalesOpen] = useState(false);
-  const [salesSummary, setSalesSummary] = useState<DailySalesSummaryResponse | null>(null);
-  const [salesDate, setSalesDate] = useState('');
-  const [salesLoading, setSalesLoading] = useState(false);
-  const [salesFilter, setSalesFilter] = useState<
-    'all' | 'paid' | 'unpaid' | 'cash' | 'card' | 'split' | 'online' | 'refunded' | 'voided'
-  >('all');
-  const [salesSearch, setSalesSearch] = useState('');
-  const [salesShowAnalytics, setSalesShowAnalytics] = useState(true);
-  const [xReadOpen, setXReadOpen] = useState(false);
   const [shiftOpen, setShiftOpen] = useState(false);
   const [shiftStatus, setShiftStatus] = useState<CashShiftStatusResponse | null>(null);
   const [shiftFloatPounds, setShiftFloatPounds] = useState('100.00');
   const [shiftCountedPounds, setShiftCountedPounds] = useState('');
   const [shiftNotes, setShiftNotes] = useState('');
-  const [refundTarget, setRefundTarget] = useState<{ orderId: string; orderNumber: number; paymentId: string; amountMinor: number; method: string } | null>(null);
-  const [refundReason, setRefundReason] = useState('');
-  const [refundPin, setRefundPin] = useState('');
-  const [refundErr, setRefundErr] = useState<string | null>(null);
   const [isOffline, setIsOffline] = useState(false);
+  const consumedOrderParamRef = useRef<string | null>(null);
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
   const [syncingQueue, setSyncingQueue] = useState(false);
   const [receiptData, setReceiptData] = useState<ReceiptResponse | null>(null);
@@ -198,73 +183,6 @@ export function PosClient() {
         router.replace('/staff/login');
       });
   }, [router, refreshLive]);
-
-  const todayYmd = useMemo(() => {
-    const tz = settings?.timezone ?? 'Europe/London';
-    return new Intl.DateTimeFormat('en-CA', {
-      timeZone: tz,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(new Date());
-  }, [settings?.timezone]);
-
-  const shiftYmd = (ymd: string, deltaDays: number): string => {
-    const [y, m, d] = ymd.split('-').map(Number);
-    return new Date(Date.UTC(y!, m! - 1, d! + deltaDays)).toISOString().slice(0, 10);
-  };
-
-  const loadDailySales = useCallback(
-    async (dateOverride?: string) => {
-      setSalesLoading(true);
-      try {
-        const query =
-          dateOverride && /^\d{4}-\d{2}-\d{2}$/.test(dateOverride)
-            ? `?date=${encodeURIComponent(dateOverride)}`
-            : '';
-        const data = await apiFetch(`/api/v1/sales/daily${query}`, {
-          schema: DailySalesSummaryResponseSchema,
-        });
-        setSalesSummary(data);
-        setSalesDate(data.date);
-      } catch {
-        toast('Unable to load sales summary');
-      } finally {
-        setSalesLoading(false);
-      }
-    },
-    [toast],
-  );
-
-  const openSalesModal = async () => {
-    setSalesOpen(true);
-    setSalesFilter('all');
-    setSalesSearch('');
-    await loadDailySales(todayYmd || undefined);
-  };
-
-  const downloadDailySalesCsv = async () => {
-    if (!salesSummary) return;
-    try {
-      const res = await fetch(
-        `${getPublicApiUrl()}/api/v1/sales/daily/csv?date=${encodeURIComponent(salesSummary.date)}`,
-        { credentials: 'include' },
-      );
-      if (!res.ok) throw new Error('CSV export failed');
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `daily-sales-${salesSummary.date}.csv`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-      toast(`Exported daily-sales-${salesSummary.date}.csv`);
-    } catch {
-      toast('Unable to export CSV');
-    }
-  };
 
   const loadShiftStatus = useCallback(async () => {
     try {
@@ -315,28 +233,6 @@ export function PosClient() {
     }
   };
 
-  const submitRefund = async () => {
-    if (!refundTarget) return;
-    setRefundErr(null);
-    try {
-      await apiFetch(`/api/v1/orders/${refundTarget.orderId}/refund`, {
-        method: 'POST',
-        body: {
-          paymentId: refundTarget.paymentId,
-          reason: refundReason,
-          managerPin: refundPin,
-        },
-      });
-      toast(`Refunded payment on #${refundTarget.orderNumber}`);
-      setRefundTarget(null);
-      setRefundReason('');
-      setRefundPin('');
-      await Promise.all([refreshLive(), loadDailySales(salesDate || undefined)]);
-    } catch (err) {
-      setRefundErr(err instanceof ApiClientError ? err.message : 'Unable to process refund');
-    }
-  };
-
   const syncOfflineQueue = useCallback(async () => {
     setSyncingQueue(true);
     try {
@@ -384,12 +280,9 @@ export function PosClient() {
           return;
         }
         void refreshLive();
-        if (salesOpen) {
-          void loadDailySales();
-        }
       },
     });
-  }, [user, refreshLive, salesOpen, loadDailySales]);
+  }, [user, refreshLive]);
 
   useEffect(() => {
     const bar = tabBarRef.current;
@@ -855,57 +748,71 @@ export function PosClient() {
     await refreshLive();
   };
 
-  const loadOrderIntoTill = (o: StaffOrderView) => {
-    const mappedLines: TicketLine[] = o.lines
-      .filter((l) => l.menuItemId)
-      .map((l) => {
-        const item = allItems.find((m) => m.id === l.menuItemId);
-        // Re-resolve modifier option IDs from label snapshots where possible
-        const optionIds: string[] = [];
-        if (item) {
-          for (const g of item.modifierGroups) {
-            for (const opt of g.options) {
-              const expectedLabel =
-                g.key === 'base' && opt.priceMinor > 0 ? `+ ${opt.label}` : opt.label;
-              if (l.modifiers.includes(expectedLabel) || l.modifiers.includes(opt.label)) {
-                optionIds.push(opt.id);
+  const loadOrderIntoTill = useCallback(
+    (o: StaffOrderView) => {
+      const mappedLines: TicketLine[] = o.lines
+        .filter((l) => l.menuItemId)
+        .map((l) => {
+          const item = allItems.find((m) => m.id === l.menuItemId);
+          // Re-resolve modifier option IDs from label snapshots where possible
+          const optionIds: string[] = [];
+          if (item) {
+            for (const g of item.modifierGroups) {
+              for (const opt of g.options) {
+                const expectedLabel =
+                  g.key === 'base' && opt.priceMinor > 0 ? `+ ${opt.label}` : opt.label;
+                if (l.modifiers.includes(expectedLabel) || l.modifiers.includes(opt.label)) {
+                  optionIds.push(opt.id);
+                }
               }
             }
           }
-        }
-        return {
-          key: `${l.menuItemId}|${optionIds.join(',')}|${l.kitchenNote ?? ''}|${l.unitPriceMinor}`,
-          menuItemId: l.menuItemId!,
-          name: l.name,
-          unitPriceMinor: l.unitPriceMinor,
-          isAskPrice: l.isAskPrice,
-          askPricePounds: l.isAskPrice ? '' : (l.unitPriceMinor / 100).toFixed(2),
-          qty: l.qty,
-          selectedOptionIds: optionIds,
-          modifierLabels: l.modifiers,
-          kitchenNote: l.kitchenNote ?? '',
-        };
+          return {
+            key: `${l.menuItemId}|${optionIds.join(',')}|${l.kitchenNote ?? ''}|${l.unitPriceMinor}`,
+            menuItemId: l.menuItemId!,
+            name: l.name,
+            unitPriceMinor: l.unitPriceMinor,
+            isAskPrice: l.isAskPrice,
+            askPricePounds: l.isAskPrice ? '' : (l.unitPriceMinor / 100).toFixed(2),
+            qty: l.qty,
+            selectedOptionIds: optionIds,
+            modifierLabels: l.modifiers,
+            kitchenNote: l.kitchenNote ?? '',
+          };
+        });
+
+      const paidSoFar = o.payments
+        .filter((p) => p.status === 'SUCCEEDED')
+        .reduce((sum, p) => sum + p.amountMinor, 0);
+
+      setTicket({
+        ...emptyTicket(),
+        orderId: o.id,
+        orderNumber: o.orderNumber,
+        expectedVersion: o.version,
+        type: o.type === 'COLLECTION' ? 'TAKEAWAY' : (o.type as PosOrderType),
+        tableNumber: o.tableNumber,
+        guestName: '',
+        lines: mappedLines,
+        svcBp: o.serviceChargeBp,
+        alreadyPaidMinor: paidSoFar,
       });
+      setOrdersOpen(false);
+    },
+    [allItems],
+  );
 
-    const paidSoFar = o.payments
-      .filter((p) => p.status === 'SUCCEEDED')
-      .reduce((sum, p) => sum + p.amountMinor, 0);
-
-    setTicket({
-      ...emptyTicket(),
-      orderId: o.id,
-      orderNumber: o.orderNumber,
-      expectedVersion: o.version,
-      type: o.type === 'COLLECTION' ? 'TAKEAWAY' : (o.type as PosOrderType),
-      tableNumber: o.tableNumber,
-      guestName: '',
-      lines: mappedLines,
-      svcBp: o.serviceChargeBp,
-      alreadyPaidMinor: paidSoFar,
-    });
-    setOrdersOpen(false);
-    setSalesOpen(false);
-  };
+  useEffect(() => {
+    if (typeof window === 'undefined' || orders.length === 0 || allItems.length === 0) return;
+    const orderParam = new URLSearchParams(window.location.search).get('orderId');
+    if (!orderParam || consumedOrderParamRef.current === orderParam) return;
+    const found = orders.find((o) => o.id === orderParam);
+    if (!found) return;
+    consumedOrderParamRef.current = orderParam;
+    loadOrderIntoTill(found);
+    toast(`Loaded Order #${found.orderNumber} into till`);
+    window.history.replaceState({}, '', '/pos');
+  }, [orders, allItems, loadOrderIntoTill, toast]);
 
   const openActiveOrders = useMemo(
     () => orders.filter((o) => !['COMPLETED', 'CANCELLED', 'VOIDED'].includes(o.status) || !o.isPaid),
@@ -937,64 +844,6 @@ export function PosClient() {
     );
   }, [orders, openActiveOrders, ordersFilter, ordersSearch]);
 
-  const filteredSalesOrders = useMemo(() => {
-    if (!salesSummary) return [];
-    const base =
-      salesFilter === 'voided'
-        ? salesSummary.voidedOrders
-        : salesSummary.orders.filter((o) => {
-            if (salesFilter === 'paid') return o.isPaid;
-            if (salesFilter === 'unpaid') return !o.isPaid;
-            if (salesFilter === 'cash') {
-              return o.payments.some((p) => p.status === 'SUCCEEDED' && p.method === 'CASH');
-            }
-            if (salesFilter === 'card') {
-              return o.payments.some((p) => p.status === 'SUCCEEDED' && p.method === 'CARD');
-            }
-            if (salesFilter === 'split') {
-              return o.payments.some((p) => p.status === 'SUCCEEDED' && p.method === 'SPLIT');
-            }
-            if (salesFilter === 'online') {
-              return o.source === 'ONLINE' || o.source === 'QR';
-            }
-            if (salesFilter === 'refunded') {
-              return o.payments.some((p) => p.status === 'REFUNDED');
-            }
-            return true;
-          });
-
-    const q = salesSearch.trim().toLowerCase();
-    if (!q) return base;
-    return base.filter(
-      (o) =>
-        `#${o.orderNumber}`.toLowerCase().includes(q) ||
-        String(o.orderNumber).includes(q) ||
-        (o.tableNumber != null && `t${o.tableNumber}`.includes(q)) ||
-        (o.guestInitial && o.guestInitial.toLowerCase().includes(q)) ||
-        o.type.toLowerCase().includes(q) ||
-        o.lines.some((l) => l.name.toLowerCase().includes(q)) ||
-        o.payments.some((p) => p.method.toLowerCase().includes(q)),
-    );
-  }, [salesSummary, salesFilter, salesSearch]);
-
-  const salesHourlyChart = useMemo(() => {
-    const buckets = salesSummary?.hourlyBreakdown ?? [];
-    if (buckets.length === 0) {
-      return { visible: [], maxRev: 1, peak: null as DailySalesSummaryResponse['hourlyBreakdown'][number] | null };
-    }
-    const active = buckets.filter((b) => b.ordersCount > 0 || b.revenueMinor > 0);
-    const startH = active.length > 0 ? Math.min(11, active[0]!.hour) : 11;
-    const endH = active.length > 0 ? Math.max(22, active[active.length - 1]!.hour) : 22;
-    const visible = buckets.slice(startH, endH + 1);
-    const maxRev = Math.max(1, ...visible.map((b) => b.revenueMinor));
-    const peak =
-      visible.reduce<DailySalesSummaryResponse['hourlyBreakdown'][number] | null>((best, b) => {
-        if (!best || b.revenueMinor > best.revenueMinor) return b;
-        return best;
-      }, null) ?? null;
-    return { visible, maxRev, peak: peak && peak.revenueMinor > 0 ? peak : null };
-  }, [salesSummary]);
-
   useEffect(() => {
     if (!confirmClear) return;
     const t = window.setTimeout(() => setConfirmClear(false), 3000);
@@ -1008,8 +857,6 @@ export function PosClient() {
         setTablePickerOpen(false);
         setHeldOpen(false);
         setOrdersOpen(false);
-        setSalesOpen(false);
-        setXReadOpen(false);
         setShiftOpen(false);
         setReceiptData(null);
         return;
@@ -1057,7 +904,7 @@ export function PosClient() {
             <button type="button" className="sbtn" onClick={() => void openShiftModal()}>
               <span>Drawer / Z-Read</span>
             </button>
-            <button type="button" className="sbtn" onClick={() => void openSalesModal()}>
+            <button type="button" className="sbtn" onClick={() => router.push('/sales')}>
               <Icon name="chart" />
               <span>Sales</span>
             </button>
@@ -2048,760 +1895,6 @@ export function PosClient() {
         </div>
       )}
 
-      {/* Daily Sales & X-Read Analytics Modal */}
-      {salesOpen && (
-        <div className="ov open">
-          <div className="ov-bg" onClick={() => setSalesOpen(false)} />
-          <div
-            className="modal sales-modal"
-            style={{ width: 'min(1060px, calc(100% - 28px))' }}
-            role="dialog"
-            aria-modal="true"
-            data-testid="sales-modal"
-          >
-            <div className="ov-head">
-              <div>
-                <h2>Daily sales &amp; X-Read{salesSummary ? ` · ${salesSummary.date}` : ''}</h2>
-                {salesSummary && (
-                  <p className="sales-sub">
-                    {salesSummary.restaurantName || settings.name} · {salesSummary.timezone}
-                    {salesLoading ? ' · Updating…' : ''}
-                  </p>
-                )}
-              </div>
-              <button
-                type="button"
-                className="xbtn"
-                onClick={() => setSalesOpen(false)}
-                aria-label="Close"
-              >
-                <Icon name="x" />
-              </button>
-            </div>
-            <div className="ov-body">
-              {!salesSummary ? (
-                <p className="tk-empty">Loading sales…</p>
-              ) : (
-                <>
-                  <div className="sales-toolbar">
-                    <div className="sales-date-nav">
-                      <button
-                        type="button"
-                        className="mini"
-                        disabled={salesLoading}
-                        onClick={() => void loadDailySales(shiftYmd(salesSummary.date, -1))}
-                      >
-                        ‹ Prev day
-                      </button>
-                      <input
-                        type="date"
-                        className="inp sales-date-inp"
-                        value={salesDate || salesSummary.date}
-                        max={todayYmd}
-                        aria-label="Sales report date"
-                        onChange={(e) => {
-                          if (e.target.value) {
-                            void loadDailySales(e.target.value);
-                          }
-                        }}
-                      />
-                      <button
-                        type="button"
-                        className="mini"
-                        disabled={salesLoading || salesSummary.date >= todayYmd}
-                        onClick={() => void loadDailySales(shiftYmd(salesSummary.date, 1))}
-                      >
-                        Next ›
-                      </button>
-                      {salesSummary.date !== todayYmd && (
-                        <button
-                          type="button"
-                          className="mini"
-                          disabled={salesLoading}
-                          onClick={() => void loadDailySales(todayYmd)}
-                        >
-                          Today
-                        </button>
-                      )}
-                    </div>
-                    <div className="sales-actions">
-                      <button
-                        type="button"
-                        className="mini"
-                        disabled={salesLoading}
-                        onClick={() => void loadDailySales(salesSummary.date)}
-                      >
-                        Refresh
-                      </button>
-                      <button
-                        type="button"
-                        className="mini"
-                        onClick={() => setSalesShowAnalytics((v) => !v)}
-                      >
-                        {salesShowAnalytics ? 'Hide analytics' : 'Show analytics'}
-                      </button>
-                      <button
-                        type="button"
-                        className="mini"
-                        onClick={() => setXReadOpen(true)}
-                      >
-                        <Icon name="print" /> Print X-Read
-                      </button>
-                      <button
-                        type="button"
-                        className="mini sales-csv-btn"
-                        onClick={() => void downloadDailySalesCsv()}
-                      >
-                        Export CSV
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Primary KPI Row */}
-                  <div className="sales-kpis-primary">
-                    <div className="sales-kpi is-ok">
-                      <small>Revenue collected</small>
-                      <b>{formatMoney(salesSummary.revenueMinor, salesSummary.currencySymbol)}</b>
-                      <span>
-                        {salesSummary.paidOrdersCount} paid · {salesSummary.ordersCount} active
-                      </span>
-                    </div>
-                    <div className="sales-kpi is-res">
-                      <small>Unpaid balance ({salesSummary.unpaidOrdersCount})</small>
-                      <b>{formatMoney(salesSummary.unpaidMinor, salesSummary.currencySymbol)}</b>
-                      <span>Outstanding open bills</span>
-                    </div>
-                    <div className="sales-kpi is-crimson">
-                      <small>
-                        VAT ({(salesSummary.vatRateBp / 100).toFixed(salesSummary.vatRateBp % 100 ? 1 : 0)}
-                        % {salesSummary.pricesIncludeVat ? 'incl.' : 'excl.'})
-                      </small>
-                      <b>{formatMoney(salesSummary.vatMinor, salesSummary.currencySymbol)}</b>
-                      <span>
-                        Net ex-VAT{' '}
-                        {formatMoney(salesSummary.netSalesMinor, salesSummary.currencySymbol)}
-                      </span>
-                    </div>
-                    <div className="sales-kpi is-ink">
-                      <small>Average paid order</small>
-                      <b>
-                        {formatMoney(salesSummary.averageOrderMinor, salesSummary.currencySymbol)}
-                      </b>
-                      <span>
-                        {salesSummary.ordersCount > 0
-                          ? `${Math.round((salesSummary.paidOrdersCount / salesSummary.ordersCount) * 100)}% settled`
-                          : 'No active orders'}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Accounting & Loss-Prevention Strip */}
-                  <div className="sales-kpis-secondary">
-                    <div className="sales-kpi-sm">
-                      <small>Gross menu sales</small>
-                      <b>{formatMoney(salesSummary.grossSalesMinor, salesSummary.currencySymbol)}</b>
-                    </div>
-                    <div className="sales-kpi-sm">
-                      <small>Discounts / promos</small>
-                      <b>
-                        -{formatMoney(salesSummary.discountsMinor, salesSummary.currencySymbol)}
-                      </b>
-                    </div>
-                    <div className="sales-kpi-sm">
-                      <small>Service / tips</small>
-                      <b>
-                        +
-                        {formatMoney(salesSummary.serviceChargeMinor, salesSummary.currencySymbol)}
-                      </b>
-                    </div>
-                    <div
-                      className={`sales-kpi-sm ${
-                        salesSummary.refundedCount > 0 || salesSummary.voidedCount > 0
-                          ? 'has-alert'
-                          : ''
-                      }`}
-                    >
-                      <small>Refunds &amp; voids audit</small>
-                      <b>
-                        {salesSummary.refundedCount} ref (
-                        {formatMoney(salesSummary.refundedMinor, salesSummary.currencySymbol)}) ·{' '}
-                        {salesSummary.voidedCount} void (
-                        {formatMoney(salesSummary.voidedMinor, salesSummary.currencySymbol)})
-                      </b>
-                    </div>
-                  </div>
-
-                  {/* Visual Analytics Grid */}
-                  {salesShowAnalytics && (
-                    <div className="sales-analytics">
-                      {/* Tender Mix */}
-                      <div className="sales-card">
-                        <div className="sales-card-h">
-                          <span>Tender mix</span>
-                          <small>
-                            {formatMoney(salesSummary.revenueMinor, salesSummary.currencySymbol)}
-                          </small>
-                        </div>
-                        <div className="sales-stack-bar" aria-label="Tender mix bar">
-                          {salesSummary.revenueMinor > 0 ? (
-                            (salesSummary.paymentBreakdown.length > 0
-                              ? salesSummary.paymentBreakdown
-                              : [
-                                  {
-                                    method: 'CASH' as const,
-                                    count: 0,
-                                    amountMinor: salesSummary.cashMinor,
-                                  },
-                                  {
-                                    method: 'CARD' as const,
-                                    count: 0,
-                                    amountMinor: salesSummary.cardMinor,
-                                  },
-                                  {
-                                    method: 'SPLIT' as const,
-                                    count: 0,
-                                    amountMinor: salesSummary.splitMinor,
-                                  },
-                                  {
-                                    method: 'STRIPE' as const,
-                                    count: 0,
-                                    amountMinor: salesSummary.stripeMinor,
-                                  },
-                                ]
-                            )
-                              .filter((p) => p.amountMinor > 0)
-                              .map((p) => (
-                                <span
-                                  key={p.method}
-                                  className={`seg is-${p.method.toLowerCase()}`}
-                                  style={{
-                                    width: `${Math.max(3, (p.amountMinor / salesSummary.revenueMinor) * 100)}%`,
-                                  }}
-                                  title={`${p.method}: ${formatMoney(p.amountMinor, salesSummary.currencySymbol)}`}
-                                />
-                              ))
-                          ) : (
-                            <span className="seg is-empty" style={{ width: '100%' }} />
-                          )}
-                        </div>
-                        <div className="sales-kv-list">
-                          {(salesSummary.paymentBreakdown.length > 0
-                            ? salesSummary.paymentBreakdown
-                            : [
-                                {
-                                  method: 'CASH' as const,
-                                  count: 0,
-                                  amountMinor: salesSummary.cashMinor,
-                                },
-                                {
-                                  method: 'CARD' as const,
-                                  count: 0,
-                                  amountMinor: salesSummary.cardMinor,
-                                },
-                                {
-                                  method: 'SPLIT' as const,
-                                  count: 0,
-                                  amountMinor: salesSummary.splitMinor,
-                                },
-                                {
-                                  method: 'STRIPE' as const,
-                                  count: 0,
-                                  amountMinor: salesSummary.stripeMinor,
-                                },
-                              ]
-                          ).map((p) => {
-                            const pct =
-                              salesSummary.revenueMinor > 0
-                                ? Math.round((p.amountMinor / salesSummary.revenueMinor) * 100)
-                                : 0;
-                            return (
-                              <div key={p.method} className="sales-kv-row">
-                                <span className="sales-kv-lbl">
-                                  <i className={`sales-dot is-${p.method.toLowerCase()}`} />
-                                  {p.method}
-                                  <small>{p.count} tx</small>
-                                </span>
-                                <span className="sales-kv-val">
-                                  <small>{pct}%</small>
-                                  <b>{formatMoney(p.amountMinor, salesSummary.currencySymbol)}</b>
-                                </span>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      {/* Service Channels & Order Sources */}
-                      <div className="sales-card">
-                        <div className="sales-card-h">
-                          <span>Channels &amp; sources</span>
-                          <small>{salesSummary.ordersCount} orders</small>
-                        </div>
-                        <div className="sales-split-cols">
-                          <div className="sales-kv-list">
-                            <span className="sales-mini-hdr">Channel</span>
-                            {salesSummary.channelBreakdown
-                              .filter((c) => c.ordersCount > 0 || c.type === 'DINE_IN' || c.type === 'TAKEAWAY')
-                              .map((c) => (
-                                <div key={c.type} className="sales-kv-row">
-                                  <span className="sales-kv-lbl">
-                                    {c.type.replace('_', '-')}
-                                    <small>{c.ordersCount}</small>
-                                  </span>
-                                  <b className="sales-kv-val">
-                                    {formatMoney(c.revenueMinor, salesSummary.currencySymbol)}
-                                  </b>
-                                </div>
-                              ))}
-                          </div>
-                          <div className="sales-kv-list">
-                            <span className="sales-mini-hdr">Source</span>
-                            {salesSummary.sourceBreakdown
-                              .filter((s) => s.ordersCount > 0 || s.source === 'TILL' || s.source === 'ONLINE')
-                              .map((s) => (
-                                <div key={s.source} className="sales-kv-row">
-                                  <span className="sales-kv-lbl">
-                                    {s.source}
-                                    <small>{s.ordersCount}</small>
-                                  </span>
-                                  <b className="sales-kv-val">
-                                    {formatMoney(s.revenueMinor, salesSummary.currencySymbol)}
-                                  </b>
-                                </div>
-                              ))}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Hourly Sales Curve */}
-                      <div className="sales-card">
-                        <div className="sales-card-h">
-                          <span>Hourly revenue</span>
-                          <small>
-                            {salesHourlyChart.peak
-                              ? `Peak ${salesHourlyChart.peak.label} (${formatMoney(salesHourlyChart.peak.revenueMinor, salesSummary.currencySymbol)})`
-                              : 'No collected revenue'}
-                          </small>
-                        </div>
-                        <div className="sales-hour-chart">
-                          {salesHourlyChart.visible.map((b) => {
-                            const hPct =
-                              b.revenueMinor > 0
-                                ? Math.max(8, Math.round((b.revenueMinor / salesHourlyChart.maxRev) * 100))
-                                : b.ordersCount > 0
-                                  ? 6
-                                  : 0;
-                            const isPeak = salesHourlyChart.peak?.hour === b.hour;
-                            return (
-                              <div
-                                key={b.hour}
-                                className="sales-hour-col"
-                                title={`${b.label}: ${b.ordersCount} order(s) · ${formatMoney(b.revenueMinor, salesSummary.currencySymbol)}`}
-                              >
-                                <div className="sales-hour-track">
-                                  {hPct > 0 && (
-                                    <span
-                                      className={`sales-hour-bar ${
-                                        b.revenueMinor === 0
-                                          ? 'is-unpaid'
-                                          : isPeak
-                                            ? 'is-peak'
-                                            : ''
-                                      }`}
-                                      style={{ height: `${hPct}%` }}
-                                    />
-                                  )}
-                                </div>
-                                <small>{String(b.hour).padStart(2, '0')}</small>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      {/* Top Selling Dishes */}
-                      <div className="sales-card">
-                        <div className="sales-card-h">
-                          <span>Top selling dishes</span>
-                          <small>Paid orders</small>
-                        </div>
-                        {salesSummary.topItems.length === 0 ? (
-                          <p className="tk-empty" style={{ margin: 0 }}>
-                            No paid dishes yet for this date.
-                          </p>
-                        ) : (
-                          <div className="sales-top-list">
-                            {salesSummary.topItems.slice(0, 6).map((item) => {
-                              const maxItemRev = Math.max(1, salesSummary.topItems[0]?.revenueMinor ?? 1);
-                              const widthPct = Math.max(
-                                6,
-                                Math.round((item.revenueMinor / maxItemRev) * 100),
-                              );
-                              return (
-                                <div key={item.name} className="sales-top-row">
-                                  <div className="sales-top-meta">
-                                    <span>
-                                      <b>{item.qty}x</b> {item.name}
-                                    </span>
-                                    <b>
-                                      {formatMoney(item.revenueMinor, salesSummary.currencySymbol)}
-                                    </b>
-                                  </div>
-                                  <div className="sales-top-track">
-                                    <span style={{ width: `${widthPct}%` }} />
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Orders & Audit Ledger */}
-                  <div className="pos-ord-filters">
-                    <div className="floor-tabs" style={{ marginBottom: 0 }}>
-                      {(
-                        [
-                          ['all', `All (${salesSummary.ordersCount})`],
-                          ['paid', `Paid (${salesSummary.paidOrdersCount})`],
-                          ['unpaid', `Unpaid (${salesSummary.unpaidOrdersCount})`],
-                          [
-                            'cash',
-                            `Cash (${
-                              salesSummary.orders.filter((o) =>
-                                o.payments.some((p) => p.status === 'SUCCEEDED' && p.method === 'CASH'),
-                              ).length
-                            })`,
-                          ],
-                          [
-                            'card',
-                            `Card (${
-                              salesSummary.orders.filter((o) =>
-                                o.payments.some((p) => p.status === 'SUCCEEDED' && p.method === 'CARD'),
-                              ).length
-                            })`,
-                          ],
-                          [
-                            'online',
-                            `Online (${
-                              salesSummary.orders.filter(
-                                (o) => o.source === 'ONLINE' || o.source === 'QR',
-                              ).length
-                            })`,
-                          ],
-                          [
-                            'refunded',
-                            `Refunded (${
-                              salesSummary.orders.filter((o) =>
-                                o.payments.some((p) => p.status === 'REFUNDED'),
-                              ).length
-                            })`,
-                          ],
-                          ['voided', `Voids / Cancels (${salesSummary.voidedCount})`],
-                        ] as const
-                      ).map(([key, label]) => (
-                        <button
-                          key={key}
-                          type="button"
-                          className={`floor-tab ${salesFilter === key ? 'active' : ''}`}
-                          onClick={() => setSalesFilter(key)}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                    <input
-                      className="inp"
-                      style={{ width: 220, height: 34 }}
-                      value={salesSearch}
-                      onChange={(e) => setSalesSearch(e.target.value)}
-                      placeholder="Search #order, table, dish…"
-                    />
-                  </div>
-
-                  <div style={{ overflowX: 'auto' }}>
-                    <table className="hist">
-                      <thead>
-                        <tr>
-                          <th>No.</th>
-                          <th>Time</th>
-                          <th>Type</th>
-                          <th>Source</th>
-                          <th>Items</th>
-                          <th className="r">Total</th>
-                          <th>Payment</th>
-                          <th />
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {filteredSalesOrders.length === 0 ? (
-                          <tr>
-                            <td colSpan={8} className="tk-empty">
-                              {salesFilter === 'voided'
-                                ? 'No voided or cancelled orders on this date.'
-                                : 'No matching orders for this filter.'}
-                            </td>
-                          </tr>
-                        ) : (
-                          filteredSalesOrders.map((o) => {
-                            const succeededPays = o.payments.filter((p) => p.status === 'SUCCEEDED');
-                            const refundedPays = o.payments.filter((p) => p.status === 'REFUNDED');
-                            const paidMinor = succeededPays.reduce((s, p) => s + p.amountMinor, 0);
-                            const tenderLabel = Array.from(
-                              new Set(succeededPays.map((p) => p.method)),
-                            ).join(' + ');
-                            const isVoided = o.status === 'VOIDED' || o.status === 'CANCELLED';
-                            const refundablePay =
-                              succeededPays[succeededPays.length - 1] ?? null;
-
-                            return (
-                              <tr key={o.id}>
-                                <td>
-                                  <b>#{o.orderNumber}</b>
-                                </td>
-                                <td>
-                                  {new Date(o.receivedAt).toLocaleTimeString('en-GB', {
-                                    hour: '2-digit',
-                                    minute: '2-digit',
-                                    timeZone: salesSummary.timezone || settings.timezone,
-                                  })}
-                                </td>
-                                <td>
-                                  {o.type.replace('_', '-')}
-                                  {o.tableNumber ? ` · T${o.tableNumber}` : ''}
-                                </td>
-                                <td>
-                                  {o.source === 'ONLINE'
-                                    ? 'Online'
-                                    : o.source === 'QR'
-                                      ? 'QR'
-                                      : 'Till'}
-                                </td>
-                                <td className="sales-items-cell">
-                                  {o.lines
-                                    .slice(0, 2)
-                                    .map((l) => `${l.qty}x ${l.name}`)
-                                    .join(', ')}
-                                  {o.lines.length > 2 ? ` +${o.lines.length - 2} more` : ''}
-                                </td>
-                                <td className="r">
-                                  <b>{formatMoney(o.totalMinor, salesSummary.currencySymbol)}</b>
-                                  {o.discountMinor > 0 && (
-                                    <div className="sales-cell-note">
-                                      −{formatMoney(o.discountMinor, salesSummary.currencySymbol)}{' '}
-                                      disc
-                                    </div>
-                                  )}
-                                </td>
-                                <td>
-                                  <div className="sales-pay-pills">
-                                    {isVoided ? (
-                                      <span className="pill sales-pill-void">{o.status}</span>
-                                    ) : o.isPaid ? (
-                                      <span className="pill paid">{tenderLabel || 'PAID'}</span>
-                                    ) : paidMinor > 0 ? (
-                                      <>
-                                        <span className="pill sales-pill-partial">
-                                          PARTIAL · {tenderLabel}
-                                        </span>
-                                        <small className="sales-cell-note">
-                                          Paid {formatMoney(paidMinor, salesSummary.currencySymbol)}
-                                        </small>
-                                      </>
-                                    ) : (
-                                      <span className="pill unpaid">UNPAID</span>
-                                    )}
-                                    {refundedPays.length > 0 && (
-                                      <span className="pill sales-pill-void">REFUNDED</span>
-                                    )}
-                                  </div>
-                                </td>
-                                <td className="r" style={{ whiteSpace: 'nowrap' }}>
-                                  {!o.isPaid && !isVoided && (
-                                    <button
-                                      type="button"
-                                      className="mini"
-                                      onClick={() => loadOrderIntoTill(o)}
-                                    >
-                                      Open in till
-                                    </button>
-                                  )}{' '}
-                                  <button
-                                    type="button"
-                                    className="mini"
-                                    onClick={() => void openOrderReceipt(o.id)}
-                                  >
-                                    Receipt
-                                  </button>
-                                  {refundablePay && (
-                                    <>
-                                      {' '}
-                                      <button
-                                        type="button"
-                                        className="mini"
-                                        onClick={() => {
-                                          setRefundTarget({
-                                            orderId: o.id,
-                                            orderNumber: o.orderNumber,
-                                            paymentId: refundablePay.id,
-                                            amountMinor: refundablePay.amountMinor,
-                                            method: refundablePay.method,
-                                          });
-                                          setRefundErr(null);
-                                        }}
-                                      >
-                                        Refund
-                                      </button>
-                                    </>
-                                  )}
-                                </td>
-                              </tr>
-                            );
-                          })
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 80mm Thermal X-Read Report Modal */}
-      {xReadOpen && salesSummary && (
-        <div id="xreadModal" className="ov open">
-          <div className="ov-bg" onClick={() => setXReadOpen(false)} />
-          <div className="modal" role="dialog" aria-modal="true" style={{ width: 'min(420px, 100%)' }}>
-            <div className="ov-head">
-              <h2>X-Read Report · {salesSummary.date}</h2>
-              <button
-                type="button"
-                className="xbtn"
-                onClick={() => setXReadOpen(false)}
-                aria-label="Close"
-              >
-                <Icon name="x" />
-              </button>
-            </div>
-            <div className="ov-body">
-              <div className="rc">
-                <h3>{(salesSummary.restaurantName || settings.name).toUpperCase()}</h3>
-                <p className="c">DAILY X-READ SUMMARY</p>
-                <p className="c">Business Date: {salesSummary.date}</p>
-                <hr />
-                <div className="r">
-                  <span>Active Orders</span>
-                  <span>{salesSummary.ordersCount}</span>
-                </div>
-                <div className="r">
-                  <span>Paid / Unpaid</span>
-                  <span>
-                    {salesSummary.paidOrdersCount} / {salesSummary.unpaidOrdersCount}
-                  </span>
-                </div>
-                <div className="r">
-                  <span>Average Paid Order</span>
-                  <span>
-                    {formatMoney(salesSummary.averageOrderMinor, salesSummary.currencySymbol)}
-                  </span>
-                </div>
-                <hr />
-                <div className="r">
-                  <span>Gross Menu Sales</span>
-                  <span>
-                    {formatMoney(salesSummary.grossSalesMinor, salesSummary.currencySymbol)}
-                  </span>
-                </div>
-                <div className="r">
-                  <span>Discounts / Promos</span>
-                  <span>
-                    -{formatMoney(salesSummary.discountsMinor, salesSummary.currencySymbol)}
-                  </span>
-                </div>
-                <div className="r">
-                  <span>Service Charge / Tips</span>
-                  <span>
-                    +{formatMoney(salesSummary.serviceChargeMinor, salesSummary.currencySymbol)}
-                  </span>
-                </div>
-                <div className="r">
-                  <span>Net Sales (ex-VAT)</span>
-                  <span>
-                    {formatMoney(salesSummary.netSalesMinor, salesSummary.currencySymbol)}
-                  </span>
-                </div>
-                <div className="r">
-                  <span>
-                    VAT ({(salesSummary.vatRateBp / 100).toFixed(salesSummary.vatRateBp % 100 ? 1 : 0)}
-                    %)
-                  </span>
-                  <span>{formatMoney(salesSummary.vatMinor, salesSummary.currencySymbol)}</span>
-                </div>
-                <div className="r t">
-                  <span>TOTAL COLLECTED</span>
-                  <span>{formatMoney(salesSummary.revenueMinor, salesSummary.currencySymbol)}</span>
-                </div>
-                <div className="r">
-                  <span>Unpaid Open Bills</span>
-                  <span>{formatMoney(salesSummary.unpaidMinor, salesSummary.currencySymbol)}</span>
-                </div>
-                <hr />
-                <div>TENDER BREAKDOWN</div>
-                {(salesSummary.paymentBreakdown.length > 0
-                  ? salesSummary.paymentBreakdown
-                  : [
-                      { method: 'CASH', count: 0, amountMinor: salesSummary.cashMinor },
-                      { method: 'CARD', count: 0, amountMinor: salesSummary.cardMinor },
-                      { method: 'SPLIT', count: 0, amountMinor: salesSummary.splitMinor },
-                      { method: 'STRIPE', count: 0, amountMinor: salesSummary.stripeMinor },
-                    ]
-                ).map((p) => (
-                  <div key={p.method} className="r">
-                    <span>
-                      {p.method} ({p.count})
-                    </span>
-                    <span>{formatMoney(p.amountMinor, salesSummary.currencySymbol)}</span>
-                  </div>
-                ))}
-                <hr />
-                <div>AUDIT &amp; EXCEPTIONS</div>
-                <div className="r">
-                  <span>Refunds ({salesSummary.refundedCount})</span>
-                  <span>{formatMoney(salesSummary.refundedMinor, salesSummary.currencySymbol)}</span>
-                </div>
-                <div className="r">
-                  <span>Voids / Cancels ({salesSummary.voidedCount})</span>
-                  <span>{formatMoney(salesSummary.voidedMinor, salesSummary.currencySymbol)}</span>
-                </div>
-                <hr />
-                <p className="c">
-                  Printed{' '}
-                  {new Date().toLocaleString('en-GB', {
-                    timeZone: salesSummary.timezone || settings.timezone,
-                  })}
-                </p>
-              </div>
-            </div>
-            <div
-              className="ov-foot"
-              style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}
-            >
-              <button type="button" className="btn ghost" onClick={() => setXReadOpen(false)}>
-                Close
-              </button>
-              <button type="button" className="btn" onClick={() => window.print()}>
-                <Icon name="print" />
-                <span>Print X-Read</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* 80mm Receipt Modal */}
       {receiptData && (
         <div id="rcModal" className="ov open">
@@ -3225,47 +2318,6 @@ export function PosClient() {
                   )}
                 </>
               )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {refundTarget && (
-        <div className="ov open">
-          <div className="ov-bg" onClick={() => setRefundTarget(null)} />
-          <div className="modal" role="dialog" aria-modal="true">
-            <div className="ov-head">
-              <h2>
-                Refund #{refundTarget.orderNumber} ({refundTarget.method}{' '}
-                {formatMoney(refundTarget.amountMinor, sym)})
-              </h2>
-              <button type="button" className="xbtn" onClick={() => setRefundTarget(null)}>
-                <Icon name="x" />
-              </button>
-            </div>
-            <div className="ov-body form">
-              <label className="field">
-                <span>Reason</span>
-                <input
-                  value={refundReason}
-                  onChange={(e) => setRefundReason(e.target.value)}
-                  placeholder="Customer complaint / overcharge"
-                />
-              </label>
-              <label className="field">
-                <span>Manager / Owner PIN</span>
-                <input
-                  type="password"
-                  inputMode="numeric"
-                  value={refundPin}
-                  onChange={(e) => setRefundPin(e.target.value)}
-                  placeholder="Enter manager PIN"
-                />
-              </label>
-              {refundErr && <p className="err">{refundErr}</p>}
-              <button type="button" className="btn block" onClick={() => void submitRefund()}>
-                Confirm Refund
-              </button>
             </div>
           </div>
         </div>

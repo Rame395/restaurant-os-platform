@@ -753,7 +753,10 @@ export async function getDailySalesSummary(
   const grossSalesMinor = paidOrders.reduce((s, o) => s + o.subtotalMinor, 0);
   const discountsMinor = paidOrders.reduce((s, o) => s + o.discountMinor, 0);
   const serviceChargeMinor = paidOrders.reduce((s, o) => s + o.serviceMinor, 0);
-  const netSalesMinor = paidOrders.reduce((s, o) => s + o.netMinor, 0);
+  const netSalesMinor = paidOrders.reduce(
+    (s, o) => s + (settings.pricesIncludeVat ? Math.max(0, o.netMinor - o.vatMinor) : o.netMinor),
+    0,
+  );
   const vatMinor = paidOrders.reduce((s, o) => s + o.vatMinor, 0);
   const voidedMinor = voidedOrders.reduce((s, o) => s + o.totalMinor, 0);
 

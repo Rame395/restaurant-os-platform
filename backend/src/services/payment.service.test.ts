@@ -564,7 +564,7 @@ describe('payment.service', () => {
       discountLabel: '10%',
       serviceChargeBp: 1000,
       serviceMinor: 150,
-      netMinor: 1250,
+      netMinor: 1500,
       vatMinor: 250,
       totalMinor: 1500,
       receivedAt: new Date('2026-12-21T13:15:00.000Z'),

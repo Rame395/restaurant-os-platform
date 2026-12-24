@@ -95,12 +95,13 @@ test.describe('POS Payment + Atomic Table Auto-Free', () => {
       timeout: 5_000,
     });
 
-    // 7. Verify Daily Sales Summary modal shows the paid order and Cash totals
+    // 7. Verify dedicated /sales page shows the paid order and Cash totals
     await posPage.getByRole('button', { name: 'Sales' }).click();
-    const salesModal = posPage.getByTestId('sales-modal');
-    await expect(salesModal).toBeVisible({ timeout: 10_000 });
-    await expect(salesModal).toContainText(`#${orderNumber}`);
-    await expect(salesModal).toContainText('CASH');
+    await posPage.waitForURL('**/sales');
+    const salesPage = posPage.getByTestId('sales-page');
+    await expect(salesPage).toBeVisible({ timeout: 10_000 });
+    await expect(salesPage).toContainText(`#${orderNumber}`);
+    await expect(salesPage).toContainText('CASH');
 
     await context.close();
   });
