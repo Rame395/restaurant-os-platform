@@ -8,6 +8,9 @@ import { getTenantPoolStats } from '../tenant/db-factory.js';
 export async function registerMetricsRoutes(app: FastifyInstance): Promise<void> {
   app.get('/api/v1/metrics', async (request, reply) => {
     const env = loadEnv();
+    if (env.NODE_ENV === 'production' && !env.METRICS_TOKEN) {
+      throw new UnauthorizedError('METRICS_TOKEN must be configured in production');
+    }
     if (env.METRICS_TOKEN) {
       const auth = request.headers.authorization;
       if (auth !== `Bearer ${env.METRICS_TOKEN}`) {

@@ -1,0 +1,16 @@
+node_modules/
+.pnpm-store/
+.git/
+.next/
+.next-e2e/
+dist/
+build/
+coverage/
+test-results/
+playwright-report/
+.env
+.env.*
+!.env.example
+!**/.env.example
+backend/src/generated/
+*.log

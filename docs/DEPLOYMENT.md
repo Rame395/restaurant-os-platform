@@ -24,17 +24,34 @@ Shabankyo runs as two decoupled Node/TypeScript applications sharing Zod contrac
      - `JWT_SECRET` (`openssl rand -hex 32`)
      - `TENANT_ENCRYPTION_KEY` (`openssl rand -hex 32`, 64 hex chars)
      - `CORS_ORIGIN=https://your-restaurant-domain.com`
-     - `ALLOW_TENANT_SLUG_HEADER=false` in production (resolve solely via `X-Tenant-Host` / `Host`)
-     - Optional: `RESEND_API_KEY`, `EMAIL_FROM`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `SENTRY_DSN`
+     - `ALLOW_TENANT_SLUG_HEADER=false` (automatically defaults to `false` when `NODE_ENV=production`; resolve solely via `X-Tenant-Host` / `Host`)
+     - `COOKIE_SAMESITE=lax` (`none` if frontend & API are on separate root domains over HTTPS) and optional `COOKIE_DOMAIN=.your-restaurant-domain.com`
+     - `METRICS_TOKEN` (`openssl rand -hex 24`, required in production for `/api/v1/metrics`)
+     - Optional: `RESEND_API_KEY`, `EMAIL_FROM` (must use a verified domain, never `.local`), `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `SENTRY_DSN`, `REDIS_URL`
+   - Health probes for load balancers / Kubernetes:
+     - `GET /healthz` — tenant-free liveness check
+     - `GET /readyz` — tenant-free control-plane DB readiness check
+     - `GET /api/v1/health` — tenant-specific health check
+   - Production admin/owner bootstrap (never run dev `db:seed` in production):
+     - Set `PLATFORM_ADMIN_EMAIL`, `PLATFORM_ADMIN_PASSWORD`, `OWNER_EMAIL`, `OWNER_PASSWORD`, `OWNER_PIN` and run:
+       ```bash
+       pnpm bootstrap:prod
+       ```
 3. **Frontend (Vercel)**:
    - Root Directory: `.` with build command `pnpm --filter @shabankyo/shared build && pnpm --filter @shabankyo/frontend build`.
-   - Set `NEXT_PUBLIC_API_URL=https://api.your-restaurant-domain.com` and `INTERNAL_API_URL=https://api.your-restaurant-domain.com`.
+   - Set `NEXT_PUBLIC_API_URL=https://api.your-restaurant-domain.com`, `INTERNAL_API_URL=https://api.your-restaurant-domain.com`, and `NEXT_PUBLIC_SITE_URL=https://your-restaurant-domain.com`.
 
 ---
 
-## 3. Deployment Option B — Docker / VPS with Nginx Reverse Proxy
+## 3. Deployment Option B — Production Docker Compose (`docker-compose.prod.yml`) + Nginx
 
-Run PostgreSQL 16 + built backend/frontend containers on an Ubuntu VPS with Nginx or Caddy handling TLS (Let's Encrypt). **SSE endpoints require buffering disabled**:
+Both apps have hardened multi-stage non-root Dockerfiles (`backend/Dockerfile`, `frontend/Dockerfile`). Run the full stack (`postgres`, `redis`, `backend`, `frontend`) with:
+
+```bash
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+Front it with Nginx or Caddy handling TLS (Let's Encrypt). **SSE endpoints require buffering disabled**:
 
 ```nginx
 server {
@@ -86,20 +103,16 @@ Bind custom domains in `TenantDomain` (control DB). Next.js server components fo
 
 Because each restaurant owns a dedicated database, back up **`restaurant_control`** and **every active `restaurant_<slug>` database** on the same schedule.
 
-### Automated Daily Dump (`pg_dump` custom compressed format)
+### Automated Daily Dump (`scripts/backup-dbs.sh`)
+
+Run `scripts/backup-dbs.sh` on a daily cron timer (`02:30 UTC`) and sync `/var/backups/shabankyo` to off-site encrypted S3/R2 storage:
 
 ```bash
-#!/usr/bin/env bash
-set -euo pipefail
-STAMP=$(date -u +%Y-%m-%d_%H%M)
-BACKUP_DIR=/var/backups/shabankyo/$STAMP
-mkdir -p "$BACKUP_DIR"
-
-pg_dump "$CONTROL_DATABASE_URL" -Fc -f "$BACKUP_DIR/restaurant_control.dump"
-pg_dump "$DEFAULT_TENANT_DATABASE_URL" -Fc -f "$BACKUP_DIR/restaurant_shabankyo.dump"
-
-# Prune local backups older than 30 days (ship off-site to encrypted S3/R2 first)
-find /var/backups/shabankyo -maxdepth 1 -type d -mtime +30 -exec rm -rf {} +
+CONTROL_DATABASE_URL="$CONTROL_DATABASE_URL" \
+DEFAULT_TENANT_DATABASE_URL="$DEFAULT_TENANT_DATABASE_URL" \
+BACKUP_ROOT=/var/backups/shabankyo \
+RETENTION_DAYS=30 \
+./scripts/backup-dbs.sh
 ```
 
 ### Restore & Drill Procedure

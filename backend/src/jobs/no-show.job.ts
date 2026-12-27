@@ -28,6 +28,9 @@ export function startNoShowCronJob(): ScheduledTask {
             if (db.tableHold?.deleteMany) {
               await db.tableHold.deleteMany({ where: { expiresAt: { lt: now } } });
             }
+            if (db.idempotencyRecord?.deleteMany) {
+              await db.idempotencyRecord.deleteMany({ where: { expiresAt: { lt: now } } });
+            }
             if (db.waitlistEntry?.updateMany) {
               await db.waitlistEntry.updateMany({
                 where: { status: 'OFFERED', offerExpiresAt: { lt: now } },

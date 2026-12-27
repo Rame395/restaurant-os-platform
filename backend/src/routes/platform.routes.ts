@@ -25,11 +25,13 @@ const IdParamSchema = z.object({ id: z.string().min(1) });
 
 function setPlatformCookie(reply: FastifyReply, token: string): void {
   const env = loadEnv();
+  const isProd = env.NODE_ENV === 'production';
   reply.setCookie(PLATFORM_COOKIE_NAME, token, {
     path: '/',
     httpOnly: true,
-    sameSite: 'lax',
-    secure: env.NODE_ENV === 'production',
+    sameSite: env.COOKIE_SAMESITE,
+    secure: isProd || env.COOKIE_SAMESITE === 'none',
+    ...(env.COOKIE_DOMAIN ? { domain: env.COOKIE_DOMAIN } : {}),
     maxAge: PLATFORM_SESSION_TTL_SEC,
   });
 }
@@ -60,7 +62,11 @@ export async function registerPlatformRoutes(app: FastifyInstance): Promise<void
   );
 
   app.post('/api/v1/platform/auth/logout', async (_request, reply) => {
-    reply.clearCookie(PLATFORM_COOKIE_NAME, { path: '/' });
+    const env = loadEnv();
+    reply.clearCookie(PLATFORM_COOKIE_NAME, {
+      path: '/',
+      ...(env.COOKIE_DOMAIN ? { domain: env.COOKIE_DOMAIN } : {}),
+    });
     return { ok: true };
   });
 

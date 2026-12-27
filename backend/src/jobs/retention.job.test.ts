@@ -3,9 +3,10 @@ import type { RequestContext } from '../tenant/context.js';
 import { purgeExpiredRecordsForTenant } from './retention.job.js';
 
 describe('retention.job', () => {
-  it('deletes expired enquiries and terminal reservations older than retentionDays', async () => {
+  it('deletes expired enquiries, terminal reservations, and expired idempotency records', async () => {
     const deleteEnq = vi.fn().mockResolvedValue({ count: 3 });
     const deleteRes = vi.fn().mockResolvedValue({ count: 2 });
+    const deleteIdem = vi.fn().mockResolvedValue({ count: 5 });
     const auditCreate = vi.fn().mockResolvedValue({});
 
     const ctx = {
@@ -22,6 +23,7 @@ describe('retention.job', () => {
         settings: { findUnique: vi.fn().mockResolvedValue({ retentionDays: 180 }) },
         contactEnquiry: { deleteMany: deleteEnq },
         reservation: { deleteMany: deleteRes },
+        idempotencyRecord: { deleteMany: deleteIdem },
         auditLog: { create: auditCreate },
         $transaction: vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
       } as unknown as RequestContext['db'],
@@ -33,7 +35,12 @@ describe('retention.job', () => {
     const now = new Date('2026-12-22T03:15:00.000Z');
     const result = await purgeExpiredRecordsForTenant(ctx, now);
 
-    expect(result).toEqual({ enquiriesDeleted: 3, reservationsDeleted: 2 });
+    expect(result).toEqual({
+      enquiriesDeleted: 3,
+      reservationsDeleted: 2,
+      idempotencyDeleted: 5,
+    });
+    expect(deleteIdem).toHaveBeenCalledWith({ where: { expiresAt: { lt: now } } });
     expect(auditCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({

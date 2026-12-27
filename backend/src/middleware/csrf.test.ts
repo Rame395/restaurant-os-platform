@@ -56,6 +56,32 @@ describe('assertSameOriginCsrf', () => {
     ).toThrow(/Cross-origin mutation rejected/);
   });
 
+  it('protects platform admin cookie mutations against cross-origin CSRF', () => {
+    expect(() =>
+      assertSameOriginCsrf(
+        {
+          method: 'PATCH',
+          url: '/api/v1/platform/tenants/t1',
+          headers: { origin: 'https://shabankyo.co.uk' },
+          cookies: { shabankyo_platform: 'jwt' },
+        },
+        allowed,
+      ),
+    ).not.toThrow();
+
+    expect(() =>
+      assertSameOriginCsrf(
+        {
+          method: 'PATCH',
+          url: '/api/v1/platform/tenants/t1',
+          headers: { origin: 'https://evil.example' },
+          cookies: { shabankyo_platform: 'jwt' },
+        },
+        allowed,
+      ),
+    ).toThrow(/Cross-origin mutation rejected/);
+  });
+
   it('exempts webhook endpoints from cookie CSRF checks', () => {
     expect(() =>
       assertSameOriginCsrf(

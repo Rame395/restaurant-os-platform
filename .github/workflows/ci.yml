@@ -58,11 +58,11 @@ jobs:
       - name: Generate Prisma clients and migrate databases
         run: |
           pnpm db:generate
-          pnpm db:migrate
+          pnpm tenant:migrate:all
           pnpm db:seed
 
-      - name: Security dependency audit (high+)
-        run: pnpm audit --audit-level=high || true
+      - name: Security dependency audit (critical)
+        run: pnpm audit --audit-level=critical
 
       - name: Typecheck and unit tests
         run: |
@@ -74,3 +74,9 @@ jobs:
 
       - name: Concurrent orders load check
         run: pnpm test:load
+
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Run Playwright E2E suite (isolated)
+        run: pnpm test:e2e:isolated

@@ -5,18 +5,26 @@ import { getControlDb } from '../tenant/control-db.js';
 import { getTenantDb } from '../tenant/db-factory.js';
 
 /**
- * Deletes expired contact enquiries and old terminal reservations according to
- * `Settings.retentionDays` for UK GDPR storage limitation compliance.
+ * Deletes expired contact enquiries, old terminal reservations, and expired
+ * idempotency records according to `Settings.retentionDays` (UK GDPR storage limitation).
  */
 export async function purgeExpiredRecordsForTenant(
   ctx: RequestContext,
   now = new Date(),
-): Promise<{ enquiriesDeleted: number; reservationsDeleted: number }> {
+): Promise<{
+  enquiriesDeleted: number;
+  reservationsDeleted: number;
+  idempotencyDeleted: number;
+}> {
   const settings = await ctx.db.settings.findUnique({ where: { id: 'default' } });
   const retentionDays = settings?.retentionDays ?? 365;
   const cutoff = new Date(now.getTime() - retentionDays * 86_400_000);
 
-  const [enqRes, resRes] = await ctx.db.$transaction([
+  const txOps: [
+    ReturnType<typeof ctx.db.contactEnquiry.deleteMany>,
+    ReturnType<typeof ctx.db.reservation.deleteMany>,
+    ...Array<ReturnType<typeof ctx.db.idempotencyRecord.deleteMany>>,
+  ] = [
     ctx.db.contactEnquiry.deleteMany({
       where: { createdAt: { lt: cutoff } },
     }),
@@ -26,9 +34,22 @@ export async function purgeExpiredRecordsForTenant(
         status: { in: ['COMPLETED', 'CANCELLED', 'NO_SHOW'] },
       },
     }),
-  ]);
+  ];
 
-  if (enqRes.count > 0 || resRes.count > 0) {
+  if (ctx.db.idempotencyRecord?.deleteMany) {
+    txOps.push(
+      ctx.db.idempotencyRecord.deleteMany({
+        where: { expiresAt: { lt: now } },
+      }),
+    );
+  }
+
+  const results = await ctx.db.$transaction(txOps);
+  const enqRes = results[0] as { count: number };
+  const resRes = results[1] as { count: number };
+  const idemRes = (results[2] as { count: number } | undefined) ?? { count: 0 };
+
+  if (enqRes.count > 0 || resRes.count > 0 || idemRes.count > 0) {
     await ctx.db.auditLog.create({
       data: {
         action: 'RETENTION_CLEANUP_RUN',
@@ -38,6 +59,7 @@ export async function purgeExpiredRecordsForTenant(
           retentionDays,
           enquiriesDeleted: enqRes.count,
           reservationsDeleted: resRes.count,
+          idempotencyDeleted: idemRes.count,
         },
       },
     });
@@ -46,6 +68,7 @@ export async function purgeExpiredRecordsForTenant(
   return {
     enquiriesDeleted: enqRes.count,
     reservationsDeleted: resRes.count,
+    idempotencyDeleted: idemRes.count,
   };
 }
 

@@ -17,11 +17,13 @@ import {
 
 function setSessionCookie(reply: FastifyReply, token: string): void {
   const env = loadEnv();
+  const isProd = env.NODE_ENV === 'production';
   reply.setCookie(SESSION_COOKIE_NAME, token, {
     path: '/',
     httpOnly: true,
-    sameSite: 'lax',
-    secure: env.NODE_ENV === 'production',
+    sameSite: env.COOKIE_SAMESITE,
+    secure: isProd || env.COOKIE_SAMESITE === 'none',
+    ...(env.COOKIE_DOMAIN ? { domain: env.COOKIE_DOMAIN } : {}),
     maxAge: 60 * 60 * 12,
   });
 }
@@ -73,7 +75,11 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     { preHandler: [authenticateOptional] },
     async (request, reply) => {
       await recordLogout(request.ctx);
-      reply.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
+      const env = loadEnv();
+      reply.clearCookie(SESSION_COOKIE_NAME, {
+        path: '/',
+        ...(env.COOKIE_DOMAIN ? { domain: env.COOKIE_DOMAIN } : {}),
+      });
       return { ok: true };
     },
   );

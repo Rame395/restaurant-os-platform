@@ -1,6 +1,7 @@
 import type { FastifyRequest } from 'fastify';
 import { ForbiddenError } from '../lib/errors.js';
 import { SESSION_COOKIE_NAME } from '../services/auth.service.js';
+import { PLATFORM_COOKIE_NAME } from '../services/platform.service.js';
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
@@ -24,7 +25,9 @@ export function assertSameOriginCsrf(
   if (!MUTATING_METHODS.has(request.method.toUpperCase())) return;
   if (request.url.startsWith('/api/v1/webhooks/')) return;
 
-  const hasSessionCookie = Boolean(request.cookies?.[SESSION_COOKIE_NAME]);
+  const hasSessionCookie = Boolean(
+    request.cookies?.[SESSION_COOKIE_NAME] || request.cookies?.[PLATFORM_COOKIE_NAME],
+  );
   if (!hasSessionCookie) return;
 
   const originHeader = Array.isArray(request.headers.origin)
