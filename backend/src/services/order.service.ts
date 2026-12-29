@@ -4,12 +4,14 @@ import {
   CreateOnlineOrderResponseSchema,
   OrderTrackResponseSchema,
   PrintJobLineSnapshotSchema,
+  QrOrderGuardConfigSchema,
   type CreateOnlineOrderRequest,
   type CreateOnlineOrderResponse,
   type OrderTrackResponse,
   type PrintJobLineSnapshot,
 } from '@shabankyo/shared';
 import { ForbiddenError, NotFoundError, ValidationError } from '../lib/errors.js';
+import { evaluateQrOrderGeoGuard } from '../lib/geo.js';
 import { verifyTableQrToken } from '../lib/qr-token.js';
 import { decrementStockForOrder } from '../lib/stock.js';
 import { realtimeBus } from '../realtime/hub.js';
@@ -42,7 +44,11 @@ export async function createOnlineOrder(
     throw new NotFoundError('Tenant settings have not been seeded');
   }
 
-  // Resolve table if Dine-In with tableNumber (and verify QR signature when provided)
+  const guard = QrOrderGuardConfigSchema.parse(
+    (settings as { qrOrderGuardConfig?: unknown }).qrOrderGuardConfig ?? {},
+  );
+
+  // Resolve table if Dine-In with tableNumber (and verify QR signature & anti-fake rules when provided)
   let resolvedTableId: string | null = null;
   let orderSource: 'ONLINE' | 'QR' = 'ONLINE';
   if (input.type === 'DINE_IN' && input.tableNumber != null) {
@@ -59,6 +65,53 @@ export async function createOnlineOrder(
       throw new ValidationError(`Table ${input.tableNumber} is not available`);
     }
     resolvedTableId = table.id;
+
+    if (guard.requireSeatedTableForQr && ctx.db.tableSession?.findFirst) {
+      const openSession = await ctx.db.tableSession.findFirst({
+        where: { tableId: resolvedTableId, status: 'OPEN' },
+      });
+      if (!openSession) {
+        throw new ForbiddenError(
+          'Table is not open yet — please ask a staff member to seat your table before ordering.',
+        );
+      }
+    }
+
+    if (guard.requireDailyTableCode && guard.dailyTableCode.trim()) {
+      const expectedCode = guard.dailyTableCode.trim().toUpperCase();
+      const providedCode = (input.tableCode ?? '').trim().toUpperCase();
+      if (providedCode !== expectedCode) {
+        throw new ForbiddenError(
+          'Invalid table ordering code — please check today’s code with your server.',
+        );
+      }
+    }
+
+    if (guard.maxPendingQrOrdersPerTable > 0 && ctx.db.order?.count) {
+      const pendingCount = await ctx.db.order.count({
+        where: {
+          tableId: resolvedTableId,
+          requiresApproval: true,
+          status: 'RECEIVED',
+        },
+      });
+      if (pendingCount >= guard.maxPendingQrOrdersPerTable) {
+        throw new ForbiddenError(
+          'This table already has pending orders awaiting counter confirmation.',
+        );
+      }
+    }
+  }
+
+  const geoResult = evaluateQrOrderGeoGuard({
+    orderType: input.type,
+    guard,
+    guestLat: input.guestLat,
+    guestLng: input.guestLng,
+    clientIp: ctx.ip ?? '',
+  });
+  if (geoResult.blockedMessage) {
+    throw new ForbiddenError(geoResult.blockedMessage);
   }
 
   // Fetch all referenced menu items and their valid modifier options
@@ -212,6 +265,12 @@ export async function createOnlineOrder(
   const now = new Date();
   let openedNewSession = false;
   const printConfig = parsePrintConfig((settings as { printConfig?: unknown }).printConfig);
+  const autoAcceptOnlineOrders =
+    (settings as { autoAcceptOnlineOrders?: boolean }).autoAcceptOnlineOrders !== false;
+  const exceedsUnapprovedCap =
+    guard.maxUnapprovedOrderMinor > 0 && totals.totalMinor > guard.maxUnapprovedOrderMinor;
+  const requiresApproval =
+    !autoAcceptOnlineOrders || exceedsUnapprovedCap || Boolean(geoResult.geoWarning);
 
   const createdOrder = await ctx.db.$transaction(async (tx) => {
     const auto86Slugs = await decrementStockForOrder(tx, ctx, input.lines, itemMap);
@@ -221,7 +280,7 @@ export async function createOnlineOrder(
       let openSession = await tx.tableSession.findFirst({
         where: { tableId: resolvedTableId, status: 'OPEN' },
       });
-      if (!openSession) {
+      if (!openSession && !requiresApproval) {
         openSession = await tx.tableSession.create({
           data: { tableId: resolvedTableId, status: 'OPEN' },
         });
@@ -231,7 +290,7 @@ export async function createOnlineOrder(
         });
         openedNewSession = true;
       }
-      tableSessionId = openSession.id;
+      tableSessionId = openSession?.id ?? null;
     }
 
     const seq = await tx.orderSequence.upsert({
@@ -262,6 +321,9 @@ export async function createOnlineOrder(
         vatMinor: totals.vatMinor,
         totalMinor: totals.totalMinor,
         isPaid: false,
+        requiresApproval,
+        geoDistanceMeters: geoResult.distanceMeters,
+        geoWarning: geoResult.geoWarning,
         receivedAt: now,
         lines: {
           create: preparedLines.map((l) => ({
@@ -275,14 +337,16 @@ export async function createOnlineOrder(
             kitchenNote: l.kitchenNote,
             prepStation: l.prepStation,
             status: 'RECEIVED',
-            printedQty: printConfig.autoPrintOnlineOrders ? l.qty : 0,
+            printedQty: !requiresApproval && printConfig.autoPrintOnlineOrders ? l.qty : 0,
           })),
         },
         statusEvents: {
           create: {
             fromStatus: null,
             toStatus: 'RECEIVED',
-            reason: 'Online order submitted',
+            reason: requiresApproval
+              ? 'Online/QR order queued for counter approval'
+              : 'Online order submitted',
           },
         },
       },
@@ -295,53 +359,67 @@ export async function createOnlineOrder(
     realtimeBus.publish(ctx.tenant.id, 'pos', 'MENU_UPDATED', { slug, isAvailable: false });
   }
 
-  realtimeBus.publish(ctx.tenant.id, 'kitchen', 'ORDER_CREATED', {
-    orderId: createdOrder.order.id,
-    orderNumber: createdOrder.order.orderNumber,
-    source: createdOrder.order.source,
-    type: createdOrder.order.type,
-  });
-  realtimeBus.publish(ctx.tenant.id, 'display', 'ORDER_CREATED', {
-    orderId: createdOrder.order.id,
-    orderNumber: createdOrder.order.orderNumber,
-  });
-  if (openedNewSession && resolvedTableId) {
-    realtimeBus.publish(ctx.tenant.id, 'floor', 'TABLE_SEATED', {
-      tableId: resolvedTableId,
+  if (requiresApproval) {
+    realtimeBus.publish(ctx.tenant.id, 'pos', 'ORDER_PENDING_APPROVAL', {
       orderId: createdOrder.order.id,
+      orderNumber: createdOrder.order.orderNumber,
+      source: createdOrder.order.source,
+      type: createdOrder.order.type,
+      geoWarning: geoResult.geoWarning,
     });
-    realtimeBus.publish(ctx.tenant.id, 'public-floor', 'FLOOR_UPDATED', {});
-  }
-
-  if (printConfig.autoPrintOnlineOrders) {
-    const snapshots: PrintJobLineSnapshot[] = preparedLines.map((l) =>
-      PrintJobLineSnapshotSchema.parse({
-        menuItemId: l.menuItemId,
-        qty: l.qty,
-        name: l.itemNameSnapshot,
-        modifiers: l.selectedModifiers,
-        allergens: l.allergensSnapshot,
-        kitchenNote: l.kitchenNote,
-        prepStation: l.prepStation,
-        unitPriceMinor: l.unitPriceMinor,
-        deltaType: 'ADD',
-      }),
-    );
-    await enqueueKotJobsForOrder(
-      ctx,
-      {
+    realtimeBus.publish(ctx.tenant.id, 'print', 'ORDER_PENDING_APPROVAL', {
+      orderId: createdOrder.order.id,
+      orderNumber: createdOrder.order.orderNumber,
+    });
+  } else {
+    realtimeBus.publish(ctx.tenant.id, 'kitchen', 'ORDER_CREATED', {
+      orderId: createdOrder.order.id,
+      orderNumber: createdOrder.order.orderNumber,
+      source: createdOrder.order.source,
+      type: createdOrder.order.type,
+    });
+    realtimeBus.publish(ctx.tenant.id, 'display', 'ORDER_CREATED', {
+      orderId: createdOrder.order.id,
+      orderNumber: createdOrder.order.orderNumber,
+    });
+    if (openedNewSession && resolvedTableId) {
+      realtimeBus.publish(ctx.tenant.id, 'floor', 'TABLE_SEATED', {
+        tableId: resolvedTableId,
         orderId: createdOrder.order.id,
-        orderNumber: createdOrder.order.orderNumber,
-        tableNumber: input.type === 'DINE_IN' ? (input.tableNumber ?? null) : null,
-        orderType: createdOrder.order.type,
-        orderSource: createdOrder.order.source,
-        waiterName: orderSource === 'QR' ? 'Table QR' : 'Online',
-        guestName: formatGuestInitial(input.guestName),
-      },
-      snapshots,
-      'NEW',
-      printConfig,
-    );
+      });
+      realtimeBus.publish(ctx.tenant.id, 'public-floor', 'FLOOR_UPDATED', {});
+    }
+
+    if (printConfig.autoPrintOnlineOrders) {
+      const snapshots: PrintJobLineSnapshot[] = preparedLines.map((l) =>
+        PrintJobLineSnapshotSchema.parse({
+          menuItemId: l.menuItemId,
+          qty: l.qty,
+          name: l.itemNameSnapshot,
+          modifiers: l.selectedModifiers,
+          allergens: l.allergensSnapshot,
+          kitchenNote: l.kitchenNote,
+          prepStation: l.prepStation,
+          unitPriceMinor: l.unitPriceMinor,
+          deltaType: 'ADD',
+        }),
+      );
+      await enqueueKotJobsForOrder(
+        ctx,
+        {
+          orderId: createdOrder.order.id,
+          orderNumber: createdOrder.order.orderNumber,
+          tableNumber: input.type === 'DINE_IN' ? (input.tableNumber ?? null) : null,
+          orderType: createdOrder.order.type,
+          orderSource: createdOrder.order.source,
+          waiterName: orderSource === 'QR' ? 'Table QR' : 'Online',
+          guestName: formatGuestInitial(input.guestName),
+        },
+        snapshots,
+        'NEW',
+        printConfig,
+      );
+    }
   }
 
   return CreateOnlineOrderResponseSchema.parse({
@@ -349,6 +427,7 @@ export async function createOnlineOrder(
     orderNumber: createdOrder.order.orderNumber,
     publicToken: createdOrder.order.publicToken,
     status: createdOrder.order.status,
+    requiresApproval,
     subtotalMinor: createdOrder.order.subtotalMinor,
     discountMinor: createdOrder.order.discountMinor,
     discountLabel: createdOrder.order.discountLabel,
@@ -377,6 +456,7 @@ export async function trackOrderByToken(
   return OrderTrackResponseSchema.parse({
     orderNumber: order.orderNumber,
     status: order.status,
+    requiresApproval: (order as { requiresApproval?: boolean }).requiresApproval ?? false,
     type: order.type,
     tableNumber: order.table?.tableNumber ?? null,
     guestInitial: formatGuestInitial(order.guestName),

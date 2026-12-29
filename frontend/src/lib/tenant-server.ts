@@ -3,6 +3,7 @@ import {
   OffersListResponseSchema,
   PublicMenuResponseSchema,
   PublicSettingsResponseSchema,
+  QrGuardPublicSchema,
   SiteConfigSchema,
   type OffersListResponse,
   type PublicMenuResponse,
@@ -57,6 +58,7 @@ export const DEFAULT_PUBLIC_SETTINGS: PublicSettingsResponse = {
     serviceCalls: true,
   },
   siteConfig: SiteConfigSchema.parse({}),
+  qrGuardPublic: QrGuardPublicSchema.parse({}),
   openingHours: [],
   socialLinks: {},
 };

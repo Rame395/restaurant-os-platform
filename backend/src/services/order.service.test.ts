@@ -335,4 +335,163 @@ describe('order.service', () => {
       }),
     );
   });
+
+  it('enforces seated-table rule, daily code, STRICT geofence, and holds WARN orders for counter approval', async () => {
+    const orderCreateMock = vi.fn().mockImplementation(async ({ data }) => ({
+      id: 'ord-guard-1',
+      orderNumber: data.orderNumber,
+      publicToken: data.publicToken,
+      status: data.status,
+      subtotalMinor: data.subtotalMinor,
+      discountMinor: data.discountMinor,
+      discountLabel: data.discountLabel,
+      vatMinor: data.vatMinor,
+      totalMinor: data.totalMinor,
+      createdAt: new Date('2026-12-21T12:00:00.000Z'),
+    }));
+    const sessionCreateMock = vi.fn();
+
+    let tableOpen = false;
+    let guardConfig = {
+      latitude: 51.5074,
+      longitude: -0.1278,
+      qrRadiusMeters: 150,
+      deliveryRadiusKm: 5,
+      geoMode: 'STRICT',
+      requireSeatedTableForQr: true,
+      requireDailyTableCode: true,
+      dailyTableCode: '4829',
+      maxPendingQrOrdersPerTable: 3,
+      maxUnapprovedOrderMinor: 0,
+      trustedWifiIps: [] as string[],
+    };
+
+    const txMock = {
+      tableSession: {
+        findFirst: vi.fn(async () => (tableOpen ? { id: 'sess-5' } : null)),
+        create: sessionCreateMock,
+      },
+      diningTable: { update: vi.fn() },
+      orderSequence: { upsert: vi.fn().mockResolvedValue({ lastNumber: 1200 }) },
+      order: { create: orderCreateMock },
+    };
+
+    const ctx = {
+      tenant: {
+        id: 't1',
+        name: 'Shabankyo',
+        slug: 'shabankyo',
+        domain: null,
+        plan: 'PRO',
+        status: 'ACTIVE',
+        databaseUrlEncrypted: 'unused',
+      },
+      db: {
+        featureFlags: { findUnique: vi.fn().mockResolvedValue({ onlineOrdering: true }) },
+        settings: {
+          findUnique: vi.fn(async () => ({
+            vatRateBp: 2000,
+            pricesIncludeVat: true,
+            autoAcceptOnlineOrders: true,
+            qrOrderGuardConfig: guardConfig,
+          })),
+        },
+        diningTable: {
+          findUnique: vi.fn().mockResolvedValue({ id: 'tbl-5', tableNumber: 5, isActive: true }),
+        },
+        tableSession: {
+          findFirst: vi.fn(async () => (tableOpen ? { id: 'sess-5' } : null)),
+        },
+        order: {
+          count: vi.fn().mockResolvedValue(0),
+        },
+        menuItem: {
+          findMany: vi.fn().mockResolvedValue([
+            {
+              id: 'item-1',
+              name: 'Gyoza',
+              priceMinor: 650,
+              isAvailable: true,
+              prepStation: 'FRYER',
+              allergens: [],
+              modifierGroups: [],
+            },
+          ]),
+        },
+        $transaction: vi.fn(async (cb: (tx: typeof txMock) => Promise<unknown>) => cb(txMock)),
+      } as unknown as RequestContext['db'],
+      user: null,
+      requestId: 'req-guard',
+      ip: '198.51.100.77',
+    } satisfies RequestContext;
+
+    const validSig = signTableQrToken('t1', 5);
+
+    // 1. Fails when table is not seated yet
+    await expect(
+      createOnlineOrder(ctx, {
+        type: 'DINE_IN',
+        tableNumber: 5,
+        qrSig: validSig,
+        tableCode: '4829',
+        guestLat: 51.5074,
+        guestLng: -0.1278,
+        guestName: 'Test Guest',
+        lines: [{ menuItemId: 'item-1', qty: 1, selectedOptionIds: [] }],
+      }),
+    ).rejects.toMatchObject({ statusCode: 403 });
+
+    // Seat table
+    tableOpen = true;
+
+    // 2. Fails with wrong daily table code
+    await expect(
+      createOnlineOrder(ctx, {
+        type: 'DINE_IN',
+        tableNumber: 5,
+        qrSig: validSig,
+        tableCode: '0000',
+        guestLat: 51.5074,
+        guestLng: -0.1278,
+        guestName: 'Test Guest',
+        lines: [{ menuItemId: 'item-1', qty: 1, selectedOptionIds: [] }],
+      }),
+    ).rejects.toMatchObject({ statusCode: 403 });
+
+    // 3. Fails when outside STRICT geo radius
+    await expect(
+      createOnlineOrder(ctx, {
+        type: 'DINE_IN',
+        tableNumber: 5,
+        qrSig: validSig,
+        tableCode: '4829',
+        guestLat: 51.525,
+        guestLng: -0.1278,
+        guestName: 'Test Guest',
+        lines: [{ menuItemId: 'item-1', qty: 1, selectedOptionIds: [] }],
+      }),
+    ).rejects.toMatchObject({ statusCode: 403 });
+
+    // 4. Switches to WARN mode -> holds order as requiresApproval=true when out of radius
+    guardConfig = { ...guardConfig, geoMode: 'WARN' };
+    const held = await createOnlineOrder(ctx, {
+      type: 'DINE_IN',
+      tableNumber: 5,
+      qrSig: validSig,
+      tableCode: '4829',
+      guestLat: 51.525,
+      guestLng: -0.1278,
+      guestName: 'Remote Guest',
+      lines: [{ menuItemId: 'item-1', qty: 1, selectedOptionIds: [] }],
+    });
+    expect(held.requiresApproval).toBe(true);
+    expect(orderCreateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          requiresApproval: true,
+        }),
+      }),
+    );
+    expect(sessionCreateMock).not.toHaveBeenCalled();
+  });
 });

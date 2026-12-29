@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   CancelOrderRequestSchema,
   CreateHeldTicketRequestSchema,
+  RejectPendingOrderRequestSchema,
   TransitionOrderRequestSchema,
   UpdateOrderLineStatusRequestSchema,
   UpsertPosOrderRequestSchema,
@@ -15,11 +16,13 @@ import {
   updateOrderLineStatus,
 } from '../services/order-state.js';
 import {
+  approvePendingOrder,
   createHeldTicket,
   createPosOrder,
   deleteHeldTicket,
   listHeldTickets,
   listKitchenAndPosOrders,
+  rejectPendingOrder,
   updatePosOrder,
 } from '../services/pos.service.js';
 
@@ -28,6 +31,7 @@ const LineParamSchema = z.object({ id: z.string().min(1), lineId: z.string().min
 
 export async function registerPosRoutes(app: FastifyInstance): Promise<void> {
   const posGuard = requirePermission('POS_TILL', 'WAITER_PAD');
+  const approveGuard = requirePermission('POS_TILL', 'WAITER_PAD', 'PRINT_STATION');
   const kdsOrPosGuard = requirePermission('KITCHEN_KDS', 'POS_TILL', 'WAITER_PAD');
 
   app.get('/api/v1/orders', { preHandler: [requireAuth] }, async (request) => {
@@ -47,6 +51,17 @@ export async function registerPosRoutes(app: FastifyInstance): Promise<void> {
     const { id } = IdParamSchema.parse(request.params);
     const body = UpsertPosOrderRequestSchema.parse(request.body);
     return updatePosOrder(request.ctx, id, body);
+  });
+
+  app.post('/api/v1/pos/orders/:id/approve', { preHandler: [approveGuard] }, async (request) => {
+    const { id } = IdParamSchema.parse(request.params);
+    return approvePendingOrder(request.ctx, id);
+  });
+
+  app.post('/api/v1/pos/orders/:id/reject', { preHandler: [approveGuard] }, async (request) => {
+    const { id } = IdParamSchema.parse(request.params);
+    const body = RejectPendingOrderRequestSchema.parse(request.body ?? {});
+    return rejectPendingOrder(request.ctx, id, body.reason);
   });
 
   app.post(

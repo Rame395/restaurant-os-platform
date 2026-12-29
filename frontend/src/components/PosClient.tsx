@@ -34,6 +34,8 @@ import {
   type StaffOrderView,
 } from '@shabankyo/shared';
 import { Icon } from '@/components/Icon';
+import { PendingOrdersBanner } from '@/components/PendingOrdersBanner';
+import { PrintQueueAlertBanner } from '@/components/PrintQueueAlertBanner';
 import { ServiceCallsBanner } from '@/components/ServiceCallsBanner';
 import { StaffBar } from '@/components/StaffBar';
 import { apiFetch, ApiClientError } from '@/lib/api-client';
@@ -601,6 +603,9 @@ export function PosClient() {
       status: 'RECEIVED',
       version: 1,
       isUpdated: false,
+      requiresApproval: false,
+      geoDistanceMeters: null,
+      geoWarning: null,
       tableNumber: ticket.type === 'DINE_IN' ? ticket.tableNumber : null,
       guestInitial: null,
       subtotalMinor: totals.subtotalMinor,
@@ -951,6 +956,11 @@ export function PosClient() {
       />
 
       <ServiceCallsBanner />
+      <PendingOrdersBanner
+        currencySymbol={sym}
+        onOrderChanged={() => void refreshLive()}
+      />
+      <PrintQueueAlertBanner />
 
       {(isOffline || pendingSyncCount > 0) && (
         <div

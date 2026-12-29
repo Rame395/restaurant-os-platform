@@ -410,6 +410,11 @@ export function KitchenClient() {
     }
   };
 
+  const visibleKitchenOrders = useMemo(
+    () => orders.filter((o) => !o.requiresApproval),
+    [orders],
+  );
+
   const stationDishCounts = useMemo(() => {
     const counts: Record<'ALL' | PrepStation, number> = {
       ALL: 0,
@@ -420,7 +425,7 @@ export function KitchenClient() {
       DESSERT: 0,
       PASS: 0,
     };
-    for (const o of orders) {
+    for (const o of visibleKitchenOrders) {
       if (o.status !== 'RECEIVED' && o.status !== 'PREPARING') continue;
       for (const l of o.lines) {
         if (l.status === 'READY' || l.status === 'SERVED') continue;
@@ -429,10 +434,10 @@ export function KitchenClient() {
       }
     }
     return counts;
-  }, [orders]);
+  }, [visibleKitchenOrders]);
 
   const kpis = useMemo(() => {
-    const activeOrders = orders.filter(
+    const activeOrders = visibleKitchenOrders.filter(
       (o) =>
         o.status === 'RECEIVED' ||
         o.status === 'PREPARING' ||
@@ -455,11 +460,11 @@ export function KitchenClient() {
       lateCount,
       avgWaitMin,
     };
-  }, [orders, nowMs, lateMin]);
+  }, [visibleKitchenOrders, nowMs, lateMin]);
 
   const allDayItems = useMemo(() => {
     const map = new Map<string, { name: string; prepStation: PrepStation; qty: number }>();
-    for (const o of orders) {
+    for (const o of visibleKitchenOrders) {
       if (o.status !== 'RECEIVED' && o.status !== 'PREPARING') continue;
       if (typeFilter !== 'ALL' && o.type !== typeFilter) continue;
       for (const l of o.lines) {
@@ -475,7 +480,7 @@ export function KitchenClient() {
       }
     }
     return [...map.values()].sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name));
-  }, [orders, station, typeFilter]);
+  }, [visibleKitchenOrders, station, typeFilter]);
 
   const allDayTotalQty = useMemo(
     () => allDayItems.reduce((sum, item) => sum + item.qty, 0),
@@ -484,7 +489,7 @@ export function KitchenClient() {
 
   const filteredOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase().replace(/^#/, '');
-    return orders.filter((o) => {
+    return visibleKitchenOrders.filter((o) => {
       if (station !== 'ALL' && !o.lines.some((l) => l.prepStation === station)) {
         return false;
       }
@@ -499,23 +504,26 @@ export function KitchenClient() {
       }
       return true;
     });
-  }, [orders, station, typeFilter, searchQuery]);
+  }, [visibleKitchenOrders, station, typeFilter, searchQuery]);
 
   const selectedOrder = useMemo(
-    () => (selectedOrderId ? orders.find((o) => o.id === selectedOrderId) ?? null : null),
-    [orders, selectedOrderId],
+    () =>
+      selectedOrderId
+        ? visibleKitchenOrders.find((o) => o.id === selectedOrderId) ?? null
+        : null,
+    [visibleKitchenOrders, selectedOrderId],
   );
 
   const allCompletedOrders = useMemo(
     () =>
-      orders
+      visibleKitchenOrders
         .filter((o) => o.status === 'COMPLETED')
         .sort(
           (a, b) =>
             Date.parse(b.completedAt ?? b.receivedAt) -
             Date.parse(a.completedAt ?? a.receivedAt),
         ),
-    [orders],
+    [visibleKitchenOrders],
   );
 
   const recentCompletedOrders = useMemo(() => {

@@ -16,7 +16,8 @@
     "bootstrap:prod": "tsx scripts/bootstrap-prod.ts",
     "staff:reset-password": "tsx scripts/staff-reset-password.ts",
     "tenant:create": "tsx scripts/tenant-create.ts",
-    "tenant:migrate:all": "tsx scripts/tenant-migrate-all.ts"
+    "tenant:migrate:all": "tsx scripts/tenant-migrate-all.ts",
+    "print:bridge": "tsx scripts/print-bridge.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1197.0",

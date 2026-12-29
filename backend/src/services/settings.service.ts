@@ -1,6 +1,8 @@
 import {
   FeatureFlagsSchema,
   PublicSettingsResponseSchema,
+  QrGuardPublicSchema,
+  QrOrderGuardConfigSchema,
   SiteConfigSchema,
   ThemeTokensSchema,
   type PublicSettingsResponse,
@@ -40,6 +42,17 @@ export async function getPublicSettings(ctx: RequestContext): Promise<PublicSett
   const siteConfig = SiteConfigSchema.parse(
     (settings as { siteConfig?: unknown }).siteConfig ?? {},
   );
+  const qrGuard = QrOrderGuardConfigSchema.parse(
+    (settings as { qrOrderGuardConfig?: unknown }).qrOrderGuardConfig ?? {},
+  );
+  const qrGuardPublic = QrGuardPublicSchema.parse({
+    geoMode: qrGuard.geoMode,
+    qrRadiusMeters: qrGuard.qrRadiusMeters,
+    deliveryRadiusKm: qrGuard.deliveryRadiusKm,
+    hasVenueLocation: qrGuard.latitude != null && qrGuard.longitude != null,
+    requireSeatedTableForQr: qrGuard.requireSeatedTableForQr,
+    requireDailyTableCode: qrGuard.requireDailyTableCode,
+  });
   const socialLinksRaw = (settings.socialLinks ?? {}) as Record<string, unknown>;
   const printCfgRaw = ((settings as { printConfig?: unknown }).printConfig ?? {}) as Record<
     string,
@@ -77,6 +90,7 @@ export async function getPublicSettings(ctx: RequestContext): Promise<PublicSett
     themeTokens,
     featureFlags,
     siteConfig,
+    qrGuardPublic,
     openingHours: hours.map((h) => ({
       weekday: h.weekday,
       openTime: h.openTime,

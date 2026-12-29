@@ -21,15 +21,19 @@ import {
   type PrintQueueResponse,
 } from '@shabankyo/shared';
 import { StaffBar } from '@/components/StaffBar';
+import { PendingOrdersBanner } from '@/components/PendingOrdersBanner';
 import { apiFetch, ApiClientError } from '@/lib/api-client';
 import { getPublicApiUrl } from '@/lib/env';
 import { connectRealtimeStream } from '@/lib/realtime';
 
 const LS_AUTO_KEY = 'sbk_print_auto_v1';
+const LS_AUTO_MODE_KEY = 'sbk_print_auto_mode_v1';
 const LS_STATION_KEY = 'sbk_print_station_v1';
+const STALE_WAIT_MS = 45_000;
 
 type StationFilter = 'ALL' | 'KOT' | 'BOT';
 type StatusTab = 'PENDING' | 'FAILED' | 'PRINTED';
+type AutoPrintMode = 'BROWSER' | 'RAWBT';
 
 function playPrintChime(): void {
   if (typeof window === 'undefined') return;
@@ -63,19 +67,28 @@ export function PrintStationClient() {
   const [statusTab, setStatusTab] = useState<StatusTab>('PENDING');
   const [stationFilter, setStationFilter] = useState<StationFilter>('ALL');
   const [autoPrint, setAutoPrint] = useState(false);
+  const [autoPrintMode, setAutoPrintMode] = useState<AutoPrintMode>('BROWSER');
+  const [bridgeHelpOpen, setBridgeHelpOpen] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [connected, setConnected] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [printingAll, setPrintingAll] = useState(false);
   const [activePrintJob, setActivePrintJob] = useState<PrintJobView | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const printedLockRef = useRef<Set<string>>(new Set());
   const autoPrintRef = useRef(autoPrint);
+  const autoPrintModeRef = useRef(autoPrintMode);
   const stationFilterRef = useRef(stationFilter);
 
   useEffect(() => {
     autoPrintRef.current = autoPrint;
   }, [autoPrint]);
+
+  useEffect(() => {
+    autoPrintModeRef.current = autoPrintMode;
+  }, [autoPrintMode]);
 
   useEffect(() => {
     stationFilterRef.current = stationFilter;
@@ -84,10 +97,16 @@ export function PrintStationClient() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     setAutoPrint(window.localStorage.getItem(LS_AUTO_KEY) === '1');
+    const savedMode = window.localStorage.getItem(LS_AUTO_MODE_KEY);
+    if (savedMode === 'BROWSER' || savedMode === 'RAWBT') {
+      setAutoPrintMode(savedMode);
+    }
     const savedStation = window.localStorage.getItem(LS_STATION_KEY);
     if (savedStation === 'KOT' || savedStation === 'BOT' || savedStation === 'ALL') {
       setStationFilter(savedStation);
     }
+    const t = window.setInterval(() => setNowMs(Date.now()), 10_000);
+    return () => window.clearInterval(t);
   }, []);
 
   const fetchQueue = useCallback(async () => {
@@ -174,7 +193,18 @@ export function PrintStationClient() {
                     !printedLockRef.current.has(job.id)
                   ) {
                     printedLockRef.current.add(job.id);
-                    void triggerBrowserPrint(job, true);
+                    if (autoPrintModeRef.current === 'RAWBT') {
+                      void apiFetch(`/api/v1/print/jobs/${job.id}/rawbt`, {
+                        schema: PrintRawBtResponseSchema,
+                      })
+                        .then(async (raw) => {
+                          window.location.href = raw.rawBtUri;
+                          await updateJobStatus(job.id, 'PRINTED');
+                        })
+                        .catch(() => null);
+                    } else {
+                      void triggerBrowserPrint(job, true);
+                    }
                   }
                 }
               }
@@ -223,6 +253,50 @@ export function PrintStationClient() {
     }
   };
 
+  const changeAutoPrintMode = (mode: AutoPrintMode) => {
+    setAutoPrintMode(mode);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(LS_AUTO_MODE_KEY, mode);
+    }
+  };
+
+  const handlePrintAllPending = async () => {
+    if (!queue) return;
+    const pendingList = queue.jobs.filter(
+      (j) =>
+        j.status === 'PENDING' &&
+        (stationFilter === 'ALL' || j.jobType === stationFilter),
+    );
+    if (pendingList.length === 0) return;
+    setPrintingAll(true);
+    setError(null);
+    try {
+      for (let idx = 0; idx < pendingList.length; idx++) {
+        const job = pendingList[idx]!;
+        if (autoPrintMode === 'RAWBT') {
+          const raw = await apiFetch(`/api/v1/print/jobs/${job.id}/rawbt`, {
+            schema: PrintRawBtResponseSchema,
+          });
+          window.location.href = raw.rawBtUri;
+          await updateJobStatus(job.id, 'PRINTED');
+          if (idx < pendingList.length - 1) {
+            await new Promise((r) => setTimeout(r, 2000));
+          }
+        } else {
+          await triggerBrowserPrint(job, true);
+          if (idx < pendingList.length - 1) {
+            await new Promise((r) => setTimeout(r, 600));
+          }
+        }
+      }
+      setNotice(`Dispatched ${pendingList.length} pending slip(s)`);
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Batch print interrupted');
+    } finally {
+      setPrintingAll(false);
+    }
+  };
+
   const handleRawBtPrint = async (job: PrintJobView) => {
     setBusyId(job.id);
     setError(null);
@@ -264,6 +338,21 @@ export function PrintStationClient() {
     setStatusTab('PENDING');
   };
 
+  const pendingFiltered = useMemo(() => {
+    if (!queue) return [];
+    return queue.jobs.filter(
+      (j) =>
+        j.status === 'PENDING' &&
+        (stationFilter === 'ALL' || j.jobType === stationFilter),
+    );
+  }, [queue, stationFilter]);
+
+  const stalePendingCount = useMemo(
+    () =>
+      pendingFiltered.filter((j) => nowMs - Date.parse(j.createdAt) >= STALE_WAIT_MS).length,
+    [pendingFiltered, nowMs],
+  );
+
   const visibleJobs = useMemo(() => {
     if (!queue) return [];
     return queue.jobs.filter((j) => {
@@ -293,6 +382,11 @@ export function PrintStationClient() {
             {connected ? 'Live Queue' : 'Reconnecting'}
           </span>
         }
+      />
+
+      <PendingOrdersBanner
+        currencySymbol={queue?.currencySymbol ?? '£'}
+        onOrderChanged={() => void fetchQueue()}
       />
 
       <main className="admin-wrap">
@@ -332,8 +426,46 @@ export function PrintStationClient() {
               {autoPrint ? 'Auto-Print: ON' : 'Auto-Print: OFF'}
             </button>
 
+            <div className="seg sm" style={{ width: 'auto' }}>
+              <button
+                type="button"
+                className={autoPrintMode === 'BROWSER' ? 'active' : ''}
+                onClick={() => changeAutoPrintMode('BROWSER')}
+                title="Browser / Chrome --kiosk-printing"
+              >
+                USB / Kiosk
+              </button>
+              <button
+                type="button"
+                className={autoPrintMode === 'RAWBT' ? 'active' : ''}
+                onClick={() => changeAutoPrintMode('RAWBT')}
+                title="Android Bluetooth RawBT app"
+              >
+                RawBT
+              </button>
+            </div>
+
+            {pendingFiltered.length > 0 && (
+              <button
+                type="button"
+                className="btn sm"
+                disabled={printingAll}
+                onClick={() => void handlePrintAllPending()}
+              >
+                {printingAll ? 'Printing…' : `Print All Pending (${pendingFiltered.length})`}
+              </button>
+            )}
+
             <button type="button" className="btn dark sm" onClick={() => void handleSendTestKot()}>
               Test Print Slip
+            </button>
+
+            <button
+              type="button"
+              className="mini"
+              onClick={() => setBridgeHelpOpen((v) => !v)}
+            >
+              {bridgeHelpOpen ? 'Hide Bridge Setup' : 'LAN Print Bridge'}
             </button>
 
             <button type="button" className="mini" onClick={() => void fetchQueue()}>
@@ -341,6 +473,46 @@ export function PrintStationClient() {
             </button>
           </div>
         </div>
+
+        {bridgeHelpOpen && (
+          <div className="panel grid gap-2 text-[13px]">
+            <b className="text-ink">
+              Hands-Free Counter Thermal Bridge (USB / LAN 80mm / 58mm Printers)
+            </b>
+            <p className="text-stone">
+              Create a <code>PRINT_BRIDGE</code> Device Token in <b>/admin → Settings → Device
+              Tokens</b>, then run this 1-line bridge on your counter PC or Raspberry Pi for silent
+              FIFO printing during rush hour:
+            </p>
+            <pre className="p-3 rounded-[4px] border border-line bg-canvas font-mono text-[12px] overflow-x-auto">
+              {`PRINT_BRIDGE_TOKEN="<token>" PRINTER_TARGET="tcp://192.168.1.200:9100" pnpm print:bridge`}
+            </pre>
+            <p className="text-[12px] text-stone">
+              For no-PC Android tablets, switch Auto-Print above to <b>RawBT</b>, or on Windows
+              launch Chrome with <code>--kiosk-printing</code>.
+            </p>
+          </div>
+        )}
+
+        {stalePendingCount > 0 && (
+          <div
+            className="p-3.5 rounded-[4px] bg-res text-white flex flex-wrap items-center justify-between gap-3"
+            role="alert"
+          >
+            <div className="text-[14px] font-bold">
+              {stalePendingCount} pending slip(s) have waited over 45 seconds — check thermal paper
+              or tap Print All Pending.
+            </div>
+            <button
+              type="button"
+              disabled={printingAll}
+              onClick={() => void handlePrintAllPending()}
+              className="h-[34px] px-3 rounded-[4px] bg-white text-ink font-bold text-[12.5px]"
+            >
+              Print All Pending ({pendingFiltered.length})
+            </button>
+          </div>
+        )}
 
         {notice && (
           <div className="p-3 border border-ok bg-white text-ok rounded-[4px] font-semibold text-[13.5px] flex items-center justify-between gap-2">

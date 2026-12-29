@@ -115,6 +115,7 @@ export async function getHallDisplayBoard(
 
   const orders = await ctx.db.order.findMany({
     where: {
+      requiresApproval: false,
       status: { in: ['RECEIVED', 'PREPARING', 'READY'] },
       OR: [{ receivedAt: { gte: startOfTodayUtc } }, { status: { in: ['RECEIVED', 'PREPARING'] } }],
     },

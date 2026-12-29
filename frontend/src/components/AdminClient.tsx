@@ -2711,6 +2711,318 @@ export function AdminClient() {
             <div className="panel">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
+                  <h3 className="h3">QR Anti-Fake &amp; Location Radius Guard</h3>
+                  <p className="text-[13px] text-stone">
+                    Stop remote prank scans: verify guest distance, require seated tables or daily
+                    table code, and hold flagged QR orders at the counter before printing.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn ghost sm"
+                  onClick={() => {
+                    if (typeof window === 'undefined' || !('geolocation' in navigator)) {
+                      fail(new Error('Browser geolocation unavailable'));
+                      return;
+                    }
+                    navigator.geolocation.getCurrentPosition(
+                      (pos) => {
+                        setSettingsData((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                qrOrderGuardConfig: {
+                                  ...prev.qrOrderGuardConfig,
+                                  latitude: Number(pos.coords.latitude.toFixed(6)),
+                                  longitude: Number(pos.coords.longitude.toFixed(6)),
+                                },
+                              }
+                            : prev,
+                        );
+                        flash('Captured restaurant GPS coordinates from this device');
+                      },
+                      () => fail(new Error('Location permission denied — enter coordinates manually')),
+                      { enableHighAccuracy: true, timeout: 6000 },
+                    );
+                  }}
+                >
+                  Use My Current Location
+                </button>
+              </div>
+
+              <div className="grid2 mt-4" style={{ gap: 14 }}>
+                <label className="field">
+                  <span>Venue Latitude (optional)</span>
+                  <input
+                    type="number"
+                    step="0.000001"
+                    value={settingsData.qrOrderGuardConfig.latitude ?? ''}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value);
+                      setSettingsData({
+                        ...settingsData,
+                        qrOrderGuardConfig: {
+                          ...settingsData.qrOrderGuardConfig,
+                          latitude: e.target.value.trim() && Number.isFinite(val) ? val : null,
+                        },
+                      });
+                    }}
+                    placeholder="e.g. 51.5074"
+                  />
+                </label>
+
+                <label className="field">
+                  <span>Venue Longitude (optional)</span>
+                  <input
+                    type="number"
+                    step="0.000001"
+                    value={settingsData.qrOrderGuardConfig.longitude ?? ''}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value);
+                      setSettingsData({
+                        ...settingsData,
+                        qrOrderGuardConfig: {
+                          ...settingsData.qrOrderGuardConfig,
+                          longitude: e.target.value.trim() && Number.isFinite(val) ? val : null,
+                        },
+                      });
+                    }}
+                    placeholder="e.g. -0.1278"
+                  />
+                </label>
+
+                <label className="field">
+                  <span>Location Radius Mode</span>
+                  <select
+                    value={settingsData.qrOrderGuardConfig.geoMode}
+                    onChange={(e) =>
+                      setSettingsData({
+                        ...settingsData,
+                        qrOrderGuardConfig: {
+                          ...settingsData.qrOrderGuardConfig,
+                          geoMode: e.target.value as 'OFF' | 'WARN' | 'STRICT',
+                        },
+                      })
+                    }
+                  >
+                    <option value="OFF">OFF — Do not check guest GPS</option>
+                    <option value="WARN">WARN — Hold outside-radius orders at counter</option>
+                    <option value="STRICT">STRICT — Block orders outside venue radius</option>
+                  </select>
+                </label>
+
+                <label className="field">
+                  <span>Dine-In QR Radius (meters, rec. 150–250m)</span>
+                  <input
+                    type="number"
+                    min={30}
+                    max={5000}
+                    value={settingsData.qrOrderGuardConfig.qrRadiusMeters}
+                    onChange={(e) =>
+                      setSettingsData({
+                        ...settingsData,
+                        qrOrderGuardConfig: {
+                          ...settingsData.qrOrderGuardConfig,
+                          qrRadiusMeters: Math.max(
+                            30,
+                            Math.min(5000, Number(e.target.value) || 200),
+                          ),
+                        },
+                      })
+                    }
+                  />
+                </label>
+
+                <label className="field">
+                  <span>Delivery Radius (km)</span>
+                  <input
+                    type="number"
+                    min={0.5}
+                    max={100}
+                    step="0.5"
+                    value={settingsData.qrOrderGuardConfig.deliveryRadiusKm}
+                    onChange={(e) =>
+                      setSettingsData({
+                        ...settingsData,
+                        qrOrderGuardConfig: {
+                          ...settingsData.qrOrderGuardConfig,
+                          deliveryRadiusKm: Math.max(
+                            0.5,
+                            Math.min(100, Number(e.target.value) || 8),
+                          ),
+                        },
+                      })
+                    }
+                  />
+                </label>
+
+                <label className="field">
+                  <span>Max Pending QR Orders per Table</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={settingsData.qrOrderGuardConfig.maxPendingQrOrdersPerTable}
+                    onChange={(e) =>
+                      setSettingsData({
+                        ...settingsData,
+                        qrOrderGuardConfig: {
+                          ...settingsData.qrOrderGuardConfig,
+                          maxPendingQrOrdersPerTable: Math.max(
+                            1,
+                            Math.min(20, Number(e.target.value) || 3),
+                          ),
+                        },
+                      })
+                    }
+                  />
+                </label>
+
+                <label className="field">
+                  <span>
+                    Force Counter Approval Over ({settingsData.currencySymbol}, 0 = off)
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    step="1"
+                    value={(settingsData.qrOrderGuardConfig.maxUnapprovedOrderMinor / 100).toFixed(
+                      0,
+                    )}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value);
+                      setSettingsData({
+                        ...settingsData,
+                        qrOrderGuardConfig: {
+                          ...settingsData.qrOrderGuardConfig,
+                          maxUnapprovedOrderMinor:
+                            Number.isFinite(val) && val >= 0 ? Math.round(val * 100) : 0,
+                        },
+                      });
+                    }}
+                  />
+                </label>
+
+                <div className="field">
+                  <span>Daily Table Code (optional)</span>
+                  <div className="flex gap-2">
+                    <input
+                      maxLength={12}
+                      value={settingsData.qrOrderGuardConfig.dailyTableCode}
+                      onChange={(e) =>
+                        setSettingsData({
+                          ...settingsData,
+                          qrOrderGuardConfig: {
+                            ...settingsData.qrOrderGuardConfig,
+                            dailyTableCode: e.target.value.toUpperCase(),
+                          },
+                        })
+                      }
+                      placeholder="e.g. 4829"
+                    />
+                    <button
+                      type="button"
+                      className="mini shrink-0"
+                      onClick={() =>
+                        setSettingsData({
+                          ...settingsData,
+                          qrOrderGuardConfig: {
+                            ...settingsData.qrOrderGuardConfig,
+                            dailyTableCode: generateRandomPin(),
+                          },
+                        })
+                      }
+                    >
+                      Random
+                    </button>
+                  </div>
+                </div>
+
+                <label className="field" style={{ gridColumn: '1 / -1' }}>
+                  <span>Trusted Venue Wi-Fi Public IPs (comma-separated, skips GPS prompt)</span>
+                  <input
+                    value={settingsData.qrOrderGuardConfig.trustedWifiIps.join(', ')}
+                    onChange={(e) =>
+                      setSettingsData({
+                        ...settingsData,
+                        qrOrderGuardConfig: {
+                          ...settingsData.qrOrderGuardConfig,
+                          trustedWifiIps: e.target.value
+                            .split(',')
+                            .map((s) => s.trim())
+                            .filter(Boolean)
+                            .slice(0, 10),
+                        },
+                      })
+                    }
+                    placeholder="e.g. 203.0.113.10, 198.51.100.4"
+                  />
+                </label>
+              </div>
+
+              <div className="flex flex-wrap gap-5 mt-4 text-[14px] font-semibold">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={settingsData.qrOrderGuardConfig.requireSeatedTableForQr}
+                    onChange={(e) =>
+                      setSettingsData({
+                        ...settingsData,
+                        qrOrderGuardConfig: {
+                          ...settingsData.qrOrderGuardConfig,
+                          requireSeatedTableForQr: e.target.checked,
+                        },
+                      })
+                    }
+                  />
+                  Require staff to seat table before QR ordering
+                </label>
+
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={settingsData.qrOrderGuardConfig.requireDailyTableCode}
+                    onChange={(e) =>
+                      setSettingsData({
+                        ...settingsData,
+                        qrOrderGuardConfig: {
+                          ...settingsData.qrOrderGuardConfig,
+                          requireDailyTableCode: e.target.checked,
+                        },
+                      })
+                    }
+                  />
+                  Require daily table code at checkout
+                </label>
+              </div>
+
+              <button
+                type="button"
+                className="btn mt-4"
+                onClick={async () => {
+                  try {
+                    const updated = await apiFetch('/api/v1/admin/settings', {
+                      method: 'PUT',
+                      body: {
+                        autoAcceptOnlineOrders: settingsData.autoAcceptOnlineOrders,
+                        qrOrderGuardConfig: settingsData.qrOrderGuardConfig,
+                      },
+                      schema: AdminSettingsResponseSchema,
+                    });
+                    setSettingsData(updated);
+                    flash('Saved QR Anti-Fake & Location Radius Guard settings');
+                  } catch (err) {
+                    fail(err);
+                  }
+                }}
+              >
+                Save QR Guard Settings
+              </button>
+            </div>
+
+            <div className="panel">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
                   <h3 className="h3">Guest Hub, Wi-Fi &amp; Loyalty (/hub)</h3>
                   <p className="text-[13px] text-stone">
                     Configure table-tent Wi-Fi quick join, digital stamp rewards, Sudoku, and Suggestion Box.

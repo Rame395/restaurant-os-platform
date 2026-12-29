@@ -231,6 +231,7 @@ model Settings {
   guestHubConfig         Json     @default("{}")
   printConfig            Json     @default("{}")
   siteConfig             Json     @default("{}")
+  qrOrderGuardConfig     Json     @default("{}")
   createdAt              DateTime @default(now())
   updatedAt              DateTime @updatedAt
 }
@@ -615,6 +616,11 @@ model Order {
   totalMinor        Int         @default(0)
   isPaid            Boolean     @default(false)
   paidAt            DateTime?
+  requiresApproval  Boolean     @default(false)
+  approvedAt        DateTime?
+  approvedById      String?
+  geoDistanceMeters Int?
+  geoWarning        String?
   receivedAt        DateTime    @default(now())
   preparingAt       DateTime?
   readyAt           DateTime?
@@ -636,6 +642,7 @@ model Order {
   printJobs    PrintJob[]
 
   @@index([status, receivedAt])
+  @@index([requiresApproval, status])
   @@index([tableSessionId])
   @@index([createdAt])
 }

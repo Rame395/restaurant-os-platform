@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { RequestContext } from '../tenant/context.js';
-import { createPosOrder, updatePosOrder } from './pos.service.js';
+import {
+  approvePendingOrder,
+  createPosOrder,
+  rejectPendingOrder,
+  updatePosOrder,
+} from './pos.service.js';
 
 describe('pos.service', () => {
   it('creates a POS order with server-computed Ask-Us pricing and TableSession', async () => {
@@ -274,5 +279,162 @@ describe('pos.service', () => {
         }),
       }),
     );
+  });
+
+  it('approves or rejects unapproved pending orders at the counter and opens TableSession on approve', async () => {
+    const orderUpdate = vi.fn().mockResolvedValue({});
+    const printCreate = vi.fn().mockResolvedValue({
+      id: 'pj-1',
+      ticketNumber: 'KOT-001',
+      jobType: 'KOT',
+      ticketKind: 'NEW',
+      status: 'PENDING',
+      orderId: 'ord-pend-1',
+      orderNumber: 1055,
+      tableNumber: 4,
+      orderType: 'DINE_IN',
+      orderSource: 'QR',
+      waiterName: 'Table QR (Approved by Cashier)',
+      guestName: 'A.',
+      copies: 1,
+      paperWidthMm: 80,
+      linesSnapshot: [
+        {
+          menuItemId: 'm1',
+          qty: 1,
+          name: 'Pad Thai',
+          modifiers: [],
+          allergens: [],
+          kitchenNote: null,
+          prepStation: 'WOK',
+          unitPriceMinor: 999,
+          deltaType: 'ADD',
+        },
+      ],
+      headerNote: null,
+      errorMessage: null,
+      printedAt: null,
+      createdAt: new Date('2026-12-21T12:00:00.000Z'),
+    });
+
+    let currentRequiresApproval = true;
+    let currentStatus: 'RECEIVED' | 'CANCELLED' = 'RECEIVED';
+
+    const makeOrderRecord = () => ({
+      id: 'ord-pend-1',
+      orderNumber: 1055,
+      type: 'DINE_IN' as const,
+      source: 'QR' as const,
+      status: currentStatus,
+      version: 2,
+      isUpdated: false,
+      requiresApproval: currentRequiresApproval,
+      geoDistanceMeters: 380,
+      geoWarning: 'Outside 200m dining radius (380m away)',
+      tableId: 'tbl-4',
+      tableSessionId: null,
+      table: { tableNumber: 4 },
+      guestName: 'Alex Ray',
+      subtotalMinor: 999,
+      discountMinor: 0,
+      discountLabel: null,
+      serviceChargeBp: 0,
+      serviceMinor: 0,
+      netMinor: 999,
+      vatMinor: 167,
+      totalMinor: 999,
+      isPaid: false,
+      receivedAt: new Date('2026-12-21T12:00:00.000Z'),
+      preparingAt: null,
+      readyAt: null,
+      servedAt: null,
+      completedAt: null,
+      cancelledAt: currentStatus === 'CANCELLED' ? new Date('2026-12-21T12:01:00.000Z') : null,
+      lines: [
+        {
+          id: 'l1',
+          menuItemId: 'm1',
+          itemNameSnapshot: 'Pad Thai',
+          unitPriceMinor: 999,
+          qty: 1,
+          isAskPrice: false,
+          selectedModifiers: [],
+          allergensSnapshot: [],
+          kitchenNote: null,
+          prepStation: 'WOK' as const,
+          status: 'RECEIVED' as const,
+          isUpdatedLine: false,
+        },
+      ],
+      statusEvents: [],
+    });
+
+    const txMock = {
+      tableSession: {
+        findFirst: vi.fn().mockResolvedValue(null),
+        create: vi.fn().mockResolvedValue({ id: 'sess-4' }),
+      },
+      diningTable: { update: vi.fn().mockResolvedValue({}) },
+      order: {
+        update: vi.fn(async (args: { data: Record<string, unknown> }) => {
+          orderUpdate(args);
+          if (args.data.requiresApproval === false) currentRequiresApproval = false;
+          if (args.data.status === 'CANCELLED') currentStatus = 'CANCELLED';
+          return {};
+        }),
+        findUniqueOrThrow: vi.fn(async () => makeOrderRecord()),
+      },
+      orderLine: { update: vi.fn().mockResolvedValue({}) },
+      orderStatusEvent: { create: vi.fn().mockResolvedValue({}) },
+      auditLog: { create: vi.fn().mockResolvedValue({}) },
+    };
+
+    const ctx = {
+      tenant: {
+        id: 't1',
+        name: 'Shabankyo',
+        slug: 'shabankyo',
+        domain: null,
+        plan: 'PRO',
+        status: 'ACTIVE',
+        databaseUrlEncrypted: 'unused',
+      },
+      db: {
+        settings: {
+          findUnique: vi.fn().mockResolvedValue({ printConfig: { autoPrintKotOnOrder: true } }),
+        },
+        order: { findUnique: vi.fn(async () => makeOrderRecord()) },
+        printJob: {
+          count: vi.fn().mockResolvedValue(0),
+          create: printCreate,
+        },
+        kotSequence: {
+          upsert: vi.fn().mockResolvedValue({ id: 'KOT:2026-12-21', lastNumber: 1 }),
+        },
+        $transaction: vi.fn(async (cb: (tx: typeof txMock) => Promise<unknown>) => cb(txMock)),
+      } as unknown as RequestContext['db'],
+      user: {
+        id: 'u1',
+        name: 'Cashier',
+        email: 'cashier@shabankyo.local',
+        role: 'CASHIER',
+        tenantId: 't1',
+        tenantSlug: 'shabankyo',
+        tenantName: 'Shabankyo',
+      },
+      requestId: 'req-approve',
+      ip: '127.0.0.1',
+    } satisfies RequestContext;
+
+    const approved = await approvePendingOrder(ctx, 'ord-pend-1');
+    expect(approved.requiresApproval).toBe(false);
+    expect(txMock.tableSession.create).toHaveBeenCalledTimes(1);
+    expect(printCreate).toHaveBeenCalledTimes(1);
+
+    currentRequiresApproval = true;
+    currentStatus = 'RECEIVED';
+    const rejected = await rejectPendingOrder(ctx, 'ord-pend-1', 'Prank table scan');
+    expect(rejected.status).toBe('CANCELLED');
+    expect(rejected.requiresApproval).toBe(false);
   });
 });

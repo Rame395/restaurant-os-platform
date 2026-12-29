@@ -51,6 +51,9 @@ export function serializeOrder(o: {
   status: StaffOrderView['status'];
   version: number;
   isUpdated: boolean;
+  requiresApproval?: boolean;
+  geoDistanceMeters?: number | null;
+  geoWarning?: string | null;
   table: { tableNumber: number } | null;
   guestName: string | null;
   subtotalMinor: number;
@@ -111,6 +114,9 @@ export function serializeOrder(o: {
     status: o.status,
     version: o.version,
     isUpdated: o.isUpdated,
+    requiresApproval: o.requiresApproval ?? false,
+    geoDistanceMeters: o.geoDistanceMeters ?? null,
+    geoWarning: o.geoWarning ?? null,
     tableNumber: o.table?.tableNumber ?? null,
     guestInitial: formatGuestInitial(o.guestName),
     subtotalMinor: o.subtotalMinor,
@@ -750,4 +756,227 @@ export async function deleteHeldTicket(ctx: RequestContext, id: string): Promise
   await ctx.db.heldTicket.delete({ where: { id } }).catch(() => {
     throw new NotFoundError('Held ticket not found');
   });
+}
+
+export async function approvePendingOrder(
+  ctx: RequestContext,
+  orderId: string,
+): Promise<StaffOrderView> {
+  const [existing, settings] = await Promise.all([
+    ctx.db.order.findUnique({
+      where: { id: orderId },
+      include: STAFF_ORDER_INCLUDE,
+    }),
+    ctx.db.settings.findUnique({ where: { id: 'default' } }),
+  ]);
+
+  if (!existing) throw new NotFoundError('Order not found');
+  if (!existing.requiresApproval) {
+    throw new ConflictError('Order is already approved');
+  }
+  if (existing.status !== 'RECEIVED') {
+    throw new ConflictError(`Cannot approve order in status ${existing.status}`);
+  }
+
+  const printConfig = parsePrintConfig(
+    (settings as { printConfig?: unknown } | null)?.printConfig,
+  );
+  const shouldPrintKot =
+    printConfig.autoPrintKotOnOrder || printConfig.autoPrintOnlineOrders;
+  const now = new Date();
+  let openedNewSession = false;
+
+  const updated = await ctx.db.$transaction(async (tx) => {
+    let tableSessionId = existing.tableSessionId;
+    if (existing.tableId && !tableSessionId) {
+      let openSession = await tx.tableSession.findFirst({
+        where: { tableId: existing.tableId, status: 'OPEN' },
+      });
+      if (!openSession) {
+        openSession = await tx.tableSession.create({
+          data: { tableId: existing.tableId, status: 'OPEN' },
+        });
+        await tx.diningTable.update({
+          where: { id: existing.tableId },
+          data: { status: 'OCCUPIED' },
+        });
+        openedNewSession = true;
+      }
+      tableSessionId = openSession.id;
+    }
+
+    await tx.order.update({
+      where: { id: orderId },
+      data: {
+        requiresApproval: false,
+        approvedAt: now,
+        approvedById: ctx.user?.id ?? null,
+        tableSessionId,
+        version: { increment: 1 },
+      },
+    });
+
+    if (shouldPrintKot) {
+      for (const line of existing.lines) {
+        await tx.orderLine.update({
+          where: { id: line.id },
+          data: { printedQty: line.qty },
+        });
+      }
+    }
+
+    await tx.orderStatusEvent.create({
+      data: {
+        orderId,
+        fromStatus: 'RECEIVED',
+        toStatus: 'RECEIVED',
+        staffId: ctx.user?.id ?? null,
+        reason: 'Approved at counter',
+      },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        actorId: ctx.user?.id ?? null,
+        actorEmail: ctx.user?.email ?? null,
+        action: 'ORDER_APPROVED',
+        entityType: 'Order',
+        entityId: orderId,
+        ip: ctx.ip,
+        details: {
+          orderNumber: existing.orderNumber,
+          source: existing.source,
+          geoWarning: existing.geoWarning ?? null,
+        },
+      },
+    });
+
+    return tx.order.findUniqueOrThrow({
+      where: { id: orderId },
+      include: STAFF_ORDER_INCLUDE,
+    });
+  });
+
+  const serialized = serializeOrder(updated);
+
+  realtimeBus.publish(ctx.tenant.id, 'kitchen', 'ORDER_CREATED', serialized);
+  realtimeBus.publish(ctx.tenant.id, 'display', 'ORDER_CREATED', {
+    orderId: serialized.id,
+    orderNumber: serialized.orderNumber,
+  });
+  realtimeBus.publish(ctx.tenant.id, 'pos', 'ORDER_UPDATED', serialized);
+  if (openedNewSession && existing.tableId) {
+    realtimeBus.publish(ctx.tenant.id, 'floor', 'TABLE_SEATED', {
+      tableId: existing.tableId,
+      orderId: serialized.id,
+    });
+    realtimeBus.publish(ctx.tenant.id, 'public-floor', 'FLOOR_UPDATED', {});
+  }
+
+  if (shouldPrintKot) {
+    const snapshots: PrintJobLineSnapshot[] = updated.lines.map((l) =>
+      PrintJobLineSnapshotSchema.parse({
+        menuItemId: l.menuItemId,
+        qty: l.qty,
+        name: l.itemNameSnapshot,
+        modifiers: Array.isArray(l.selectedModifiers) ? (l.selectedModifiers as string[]) : [],
+        allergens: l.allergensSnapshot,
+        kitchenNote: l.kitchenNote,
+        prepStation: l.prepStation,
+        unitPriceMinor: l.unitPriceMinor,
+        deltaType: 'ADD',
+      }),
+    );
+    await enqueueKotJobsForOrder(
+      ctx,
+      {
+        orderId: serialized.id,
+        orderNumber: serialized.orderNumber,
+        tableNumber: serialized.tableNumber,
+        orderType: serialized.type,
+        orderSource: serialized.source,
+        waiterName:
+          serialized.source === 'QR'
+            ? `Table QR (Approved by ${ctx.user?.name ?? 'Counter'})`
+            : `Online (Approved by ${ctx.user?.name ?? 'Counter'})`,
+        guestName: serialized.guestInitial,
+      },
+      snapshots,
+      'NEW',
+      printConfig,
+    );
+  }
+
+  return serialized;
+}
+
+export async function rejectPendingOrder(
+  ctx: RequestContext,
+  orderId: string,
+  reason: string,
+): Promise<StaffOrderView> {
+  const existing = await ctx.db.order.findUnique({
+    where: { id: orderId },
+    include: STAFF_ORDER_INCLUDE,
+  });
+
+  if (!existing) throw new NotFoundError('Order not found');
+  if (!existing.requiresApproval) {
+    throw new ConflictError('Only unapproved pending orders can be rejected directly');
+  }
+  if (existing.status !== 'RECEIVED') {
+    throw new ConflictError(`Cannot reject order in status ${existing.status}`);
+  }
+
+  const now = new Date();
+  const cleanReason = reason.trim() || 'Rejected at counter';
+
+  const updated = await ctx.db.$transaction(async (tx) => {
+    await tx.order.update({
+      where: { id: orderId },
+      data: {
+        status: 'CANCELLED',
+        requiresApproval: false,
+        cancelledAt: now,
+        cancelReason: cleanReason,
+        version: { increment: 1 },
+      },
+    });
+
+    await tx.orderStatusEvent.create({
+      data: {
+        orderId,
+        fromStatus: 'RECEIVED',
+        toStatus: 'CANCELLED',
+        staffId: ctx.user?.id ?? null,
+        reason: cleanReason,
+      },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        actorId: ctx.user?.id ?? null,
+        actorEmail: ctx.user?.email ?? null,
+        action: 'ORDER_REJECTED',
+        entityType: 'Order',
+        entityId: orderId,
+        ip: ctx.ip,
+        details: {
+          orderNumber: existing.orderNumber,
+          source: existing.source,
+          reason: cleanReason,
+          geoWarning: existing.geoWarning ?? null,
+        },
+      },
+    });
+
+    return tx.order.findUniqueOrThrow({
+      where: { id: orderId },
+      include: STAFF_ORDER_INCLUDE,
+    });
+  });
+
+  const serialized = serializeOrder(updated);
+  realtimeBus.publish(ctx.tenant.id, 'pos', 'ORDER_CANCELLED', serialized);
+  return serialized;
 }

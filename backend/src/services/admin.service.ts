@@ -21,6 +21,7 @@ import {
   GuestHubConfigSchema,
   PanoramaSpotSchema,
   PrintConfigSchema,
+  QrOrderGuardConfigSchema,
   resolveEffectivePermissions,
   SiteConfigSchema,
   SocialLinksSchema,
@@ -2161,6 +2162,9 @@ export async function getAdminSettings(ctx: RequestContext): Promise<AdminSettin
     siteConfig: SiteConfigSchema.parse(
       (settings as { siteConfig?: unknown }).siteConfig ?? {},
     ),
+    qrOrderGuardConfig: QrOrderGuardConfigSchema.parse(
+      (settings as { qrOrderGuardConfig?: unknown }).qrOrderGuardConfig ?? {},
+    ),
     socialLinks: SocialLinksSchema.parse({
       instagram: typeof rawSocial.instagram === 'string' ? rawSocial.instagram : null,
       facebook: typeof rawSocial.facebook === 'string' ? rawSocial.facebook : null,
@@ -2190,6 +2194,7 @@ export async function updateAdminSettings(
       guestHubConfig,
       printConfig,
       siteConfig,
+      qrOrderGuardConfig,
       socialLinks,
       ...rest
     } = input;
@@ -2261,6 +2266,7 @@ export async function updateAdminSettings(
         ...(cleanGuestHubConfig ? { guestHubConfig: cleanGuestHubConfig as object } : {}),
         ...(cleanPrintConfig ? { printConfig: cleanPrintConfig as object } : {}),
         ...(cleanSiteConfig ? { siteConfig: cleanSiteConfig as object } : {}),
+        ...(qrOrderGuardConfig ? { qrOrderGuardConfig: qrOrderGuardConfig as object } : {}),
         ...(cleanSocialLinks ? { socialLinks: cleanSocialLinks as object } : {}),
       },
     });

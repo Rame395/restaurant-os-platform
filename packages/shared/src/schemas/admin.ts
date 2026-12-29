@@ -14,6 +14,7 @@ import {
   GuestHubConfigSchema,
   OpeningHoursItemSchema,
   PrintConfigSchema,
+  QrOrderGuardConfigSchema,
   SiteConfigSchema,
   SocialLinksSchema,
   ThemeTokensSchema,
@@ -501,6 +502,7 @@ export const AdminSettingsResponseSchema = z.object({
   guestHubConfig: GuestHubConfigSchema.default({}),
   printConfig: PrintConfigSchema.default({}),
   siteConfig: SiteConfigSchema.default({}),
+  qrOrderGuardConfig: QrOrderGuardConfigSchema.default({}),
   socialLinks: SocialLinksSchema.default({}),
 });
 export type AdminSettingsResponse = z.infer<typeof AdminSettingsResponseSchema>;
@@ -530,6 +532,7 @@ export const UpdateAdminSettingsRequestSchema = z.object({
   guestHubConfig: GuestHubConfigSchema.optional(),
   printConfig: PrintConfigSchema.optional(),
   siteConfig: SiteConfigSchema.optional(),
+  qrOrderGuardConfig: QrOrderGuardConfigSchema.optional(),
   socialLinks: SocialLinksSchema.optional(),
 });
 export type UpdateAdminSettingsRequest = z.infer<typeof UpdateAdminSettingsRequestSchema>;

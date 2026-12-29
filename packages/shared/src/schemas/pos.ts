@@ -82,6 +82,9 @@ export const StaffOrderViewSchema = z.object({
   status: OrderStatusSchema,
   version: z.number().int(),
   isUpdated: z.boolean(),
+  requiresApproval: z.boolean().default(false),
+  geoDistanceMeters: z.number().int().nullable().default(null),
+  geoWarning: z.string().nullable().default(null),
   tableNumber: z.number().int().nullable(),
   guestInitial: z.string().nullable(),
   subtotalMinor: z.number().int(),
@@ -154,3 +157,8 @@ export const CreateHeldTicketRequestSchema = z.object({
   payload: z.record(z.string(), z.unknown()),
 });
 export type CreateHeldTicketRequest = z.infer<typeof CreateHeldTicketRequestSchema>;
+
+export const RejectPendingOrderRequestSchema = z.object({
+  reason: z.string().trim().min(2).max(200).default('Rejected at counter'),
+});
+export type RejectPendingOrderRequest = z.infer<typeof RejectPendingOrderRequestSchema>;

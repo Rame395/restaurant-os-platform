@@ -38,8 +38,33 @@ export function BasketDrawer() {
   const [deliveryAddress, setDeliveryAddress] = useState('');
   const [marketingConsent, setMarketingConsent] = useState(false);
   const [promoInput, setPromoInput] = useState(basket.promoCode);
+  const [tableCode, setTableCode] = useState('');
+  const [guestCoords, setGuestCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [geoMsg, setGeoMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const requestCoords = (): Promise<{ lat: number; lng: number } | null> => {
+    if (typeof window === 'undefined' || !('geolocation' in navigator)) {
+      return Promise.resolve(null);
+    }
+    return new Promise((resolve) => {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+          setGuestCoords(coords);
+          setGeoMsg('Location verified');
+          resolve(coords);
+        },
+        () => {
+          setGeoMsg('Location permission declined');
+          resolve(null);
+        },
+        { enableHighAccuracy: true, timeout: 5000, maximumAge: 60_000 },
+      );
+    });
+  };
 
   const totals = calculateTotalsMinor(
     basket.lines.map((l) => ({ unitPriceMinor: l.unitPriceMinor, qty: l.qty })),
@@ -90,6 +115,15 @@ export function BasketDrawer() {
 
     setSubmitting(true);
     try {
+      const geo = settings.qrGuardPublic;
+      const needsGeo =
+        Boolean(geo && geo.geoMode !== 'OFF' && geo.hasVenueLocation) &&
+        (basket.type === 'DINE_IN' || basket.type === 'DELIVERY');
+      let resolvedCoords = guestCoords;
+      if (needsGeo && !resolvedCoords) {
+        resolvedCoords = await requestCoords();
+      }
+
       const res = await apiFetch('/api/v1/orders/online', {
         method: 'POST',
         body: {
@@ -99,6 +133,11 @@ export function BasketDrawer() {
             basket.type === 'DINE_IN' && basket.tableNumber && basket.qrSig
               ? basket.qrSig
               : undefined,
+          tableCode:
+            basket.type === 'DINE_IN' && tableCode.trim() ? tableCode.trim() : undefined,
+          ...(resolvedCoords
+            ? { guestLat: resolvedCoords.lat, guestLng: resolvedCoords.lng }
+            : {}),
           guestName: guestName.trim(),
           guestPhone: basket.type !== 'DINE_IN' ? guestPhone.trim() : undefined,
           deliveryAddress: basket.type === 'DELIVERY' ? deliveryAddress.trim() : undefined,
@@ -119,6 +158,7 @@ export function BasketDrawer() {
       setGuestPhone('');
       setDeliveryAddress('');
       setPromoInput('');
+      setTableCode('');
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : t('need_details'));
     } finally {
@@ -156,6 +196,12 @@ export function BasketDrawer() {
                 {t('order_no')}
               </p>
               <p className="big num">#{lastOrder.orderNumber}</p>
+              {lastOrder.requiresApproval && (
+                <div className="p-2.5 rounded-[4px] border border-res bg-canvas text-[12.5px] font-semibold text-ink mb-3">
+                  Waiting for Counter Confirmation — the desk will send this to the kitchen
+                  momentarily.
+                </div>
+              )}
               <p style={{ color: 'var(--stone)', marginBottom: 20 }}>{t('pay_note')}</p>
               <Link
                 href={`/order/${lastOrder.publicToken}`}
@@ -252,6 +298,45 @@ export function BasketDrawer() {
                     </select>
                   </label>
                 )}
+
+                {basket.type === 'DINE_IN' && settings.qrGuardPublic?.requireDailyTableCode && (
+                  <label className="field">
+                    <span>Table Ordering Code (ask server)</span>
+                    <input
+                      value={tableCode}
+                      onChange={(e) => setTableCode(e.target.value)}
+                      placeholder="4-digit code on table card"
+                      autoComplete="off"
+                    />
+                  </label>
+                )}
+
+                {settings.qrGuardPublic?.geoMode !== 'OFF' &&
+                  settings.qrGuardPublic?.hasVenueLocation &&
+                  (basket.type === 'DINE_IN' || basket.type === 'DELIVERY') && (
+                    <div className="p-2.5 rounded-[4px] border border-line bg-canvas flex items-center justify-between gap-2">
+                      <span className="text-[12px] text-stone font-semibold">
+                        {guestCoords
+                          ? 'Location verified'
+                          : geoMsg ||
+                            (settings.qrGuardPublic.geoMode === 'STRICT'
+                              ? 'Restaurant radius verification required'
+                              : 'Share location for instant table confirm')}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn ghost sm shrink-0"
+                        disabled={locating}
+                        onClick={async () => {
+                          setLocating(true);
+                          await requestCoords();
+                          setLocating(false);
+                        }}
+                      >
+                        {locating ? 'Checking…' : guestCoords ? 'Verified' : 'Verify Location'}
+                      </button>
+                    </div>
+                  )}
 
                 <label className="field">
                   <span>{t('name')}</span>

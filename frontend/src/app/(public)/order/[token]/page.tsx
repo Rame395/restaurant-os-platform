@@ -82,12 +82,23 @@ export default function OrderTrackingPage() {
                     {order.tableNumber ? ` · ${t('table')} ${order.tableNumber}` : ''}
                     {order.guestInitial ? ` · ${order.guestInitial}` : ''}
                   </span>
-                  <h2 className="h3 mt-1">{t(`status_${STEPS[activeIdx]}`)}</h2>
+                  <h2 className="h3 mt-1">
+                    {order.requiresApproval
+                      ? 'Waiting for Counter Confirmation'
+                      : t(`status_${STEPS[activeIdx]}`)}
+                  </h2>
                 </div>
                 <button type="button" className="btn ghost sm" onClick={() => void loadOrder()}>
                   {t('track_refresh')}
                 </button>
               </div>
+
+              {order.requiresApproval && (
+                <div className="p-3.5 rounded-[4px] border border-res bg-canvas text-ink text-[13.5px] font-medium">
+                  The restaurant counter desk has received your order and will send it to the
+                  kitchen after quick confirmation.
+                </div>
+              )}
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {STEPS.map((step, idx) => {

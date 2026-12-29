@@ -417,6 +417,34 @@ export const PLATFORM_PLAN_PRESETS: Record<
   },
 };
 
+export const QrGeoModeSchema = z.enum(['OFF', 'WARN', 'STRICT']);
+export type QrGeoMode = z.infer<typeof QrGeoModeSchema>;
+
+export const QrOrderGuardConfigSchema = z.object({
+  latitude: z.number().min(-90).max(90).nullable().default(null),
+  longitude: z.number().min(-180).max(180).nullable().default(null),
+  qrRadiusMeters: z.number().int().min(30).max(5000).default(200),
+  deliveryRadiusKm: z.number().min(0.5).max(100).default(8),
+  geoMode: QrGeoModeSchema.default('OFF'),
+  requireSeatedTableForQr: z.boolean().default(false),
+  requireDailyTableCode: z.boolean().default(false),
+  dailyTableCode: z.string().trim().max(12).default(''),
+  maxPendingQrOrdersPerTable: z.number().int().min(1).max(20).default(3),
+  maxUnapprovedOrderMinor: z.number().int().min(0).max(500_000).default(0),
+  trustedWifiIps: z.array(z.string().trim().min(3).max(64)).max(10).default([]),
+});
+export type QrOrderGuardConfig = z.infer<typeof QrOrderGuardConfigSchema>;
+
+export const QrGuardPublicSchema = z.object({
+  geoMode: QrGeoModeSchema.default('OFF'),
+  qrRadiusMeters: z.number().int().default(200),
+  deliveryRadiusKm: z.number().default(8),
+  hasVenueLocation: z.boolean().default(false),
+  requireSeatedTableForQr: z.boolean().default(false),
+  requireDailyTableCode: z.boolean().default(false),
+});
+export type QrGuardPublic = z.infer<typeof QrGuardPublicSchema>;
+
 export const PublicSettingsResponseSchema = z.object({
   tenantSlug: z.string(),
   name: z.string(),
@@ -439,6 +467,7 @@ export const PublicSettingsResponseSchema = z.object({
   themeTokens: ThemeTokensSchema,
   featureFlags: FeatureFlagsSchema,
   siteConfig: SiteConfigSchema.default({}),
+  qrGuardPublic: QrGuardPublicSchema.default({}),
   openingHours: z.array(OpeningHoursItemSchema),
   qrPayEnabled: z.boolean().optional(),
   qrPayLabel: z.string().nullable().optional(),
