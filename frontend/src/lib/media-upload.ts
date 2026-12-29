@@ -18,10 +18,16 @@ export async function uploadAdminMedia(
   const form = new FormData();
   form.append('file', file, file.name);
 
+  const tenantHeaders =
+    typeof window !== 'undefined' && window.location.host
+      ? { 'X-Tenant-Host': window.location.host }
+      : undefined;
+
   const response = await fetch(
     `${getPublicApiUrl()}/api/v1/admin/media/upload?folder=${encodeURIComponent(folder)}`,
     {
       method: 'POST',
+      headers: tenantHeaders,
       body: form,
       credentials: 'include',
     },

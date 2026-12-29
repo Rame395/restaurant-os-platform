@@ -1,5 +1,11 @@
 import { getPublicApiUrl } from './env';
 
+function appendTenantHost(url: string): string {
+  if (typeof window === 'undefined' || !window.location.host) return url;
+  const sep = url.includes('?') ? '&' : '?';
+  return `${url}${sep}tenantHost=${encodeURIComponent(window.location.host)}`;
+}
+
 export interface RealtimeMessage {
   id: string;
   tenantId: string;
@@ -46,7 +52,9 @@ export function connectRealtimeStream(
     if (closed) return;
     handlers.onStatus?.(attempt === 0 ? 'connecting' : 'reconnecting');
 
-    const url = `${getPublicApiUrl()}/api/v1/realtime/stream?channels=${encodeURIComponent(channels.join(','))}`;
+    const url = appendTenantHost(
+      `${getPublicApiUrl()}/api/v1/realtime/stream?channels=${encodeURIComponent(channels.join(','))}`,
+    );
     source = new EventSource(url, { withCredentials: true });
 
     source.addEventListener('connected', () => {
@@ -98,7 +106,7 @@ export function connectPublicFloorStream(handlers: {
     if (closed) return;
     handlers.onStatus?.(attempt === 0 ? 'connecting' : 'reconnecting');
 
-    const url = `${getPublicApiUrl()}/api/v1/realtime/public/floor`;
+    const url = appendTenantHost(`${getPublicApiUrl()}/api/v1/realtime/public/floor`);
     source = new EventSource(url);
 
     source.addEventListener('connected', () => {
@@ -184,7 +192,9 @@ export function connectDisplayStream(
 
     handlers.onStatus?.(attempt === 0 ? 'connecting' : 'reconnecting');
 
-    const url = `${getPublicApiUrl()}/api/v1/realtime/display?token=${encodeURIComponent(token)}`;
+    const url = appendTenantHost(
+      `${getPublicApiUrl()}/api/v1/realtime/display?token=${encodeURIComponent(token)}`,
+    );
     source = new EventSource(url);
 
     source.addEventListener('connected', () => {

@@ -35,8 +35,14 @@ export async function apiFetch<T>(
     ...options.headers,
   };
 
-  if (options.tenantHost) {
-    headers['X-Tenant-Host'] = options.tenantHost;
+  const effectiveTenantHost =
+    options.tenantHost ??
+    (!isServer && typeof window !== 'undefined' && window.location.host
+      ? window.location.host
+      : undefined);
+
+  if (effectiveTenantHost) {
+    headers['X-Tenant-Host'] = effectiveTenantHost;
   }
   if (options.tenantSlug) {
     headers['X-Tenant-Slug'] = options.tenantSlug;

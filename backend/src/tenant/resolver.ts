@@ -11,6 +11,15 @@ function normalizeHost(raw: string | undefined): string | null {
   return first.replace(/:\d+$/, '');
 }
 
+function extractUrlHostname(raw: string | undefined): string | null {
+  if (!raw) return null;
+  try {
+    return new URL(raw).hostname.toLowerCase() || null;
+  } catch {
+    return null;
+  }
+}
+
 function extractSubdomainSlug(hostname: string): string | null {
   if (hostname === 'localhost' || /^\d+\.\d+\.\d+\.\d+$/.test(hostname)) {
     return null;
@@ -26,7 +35,8 @@ function extractSubdomainSlug(hostname: string): string | null {
 /**
  * Resolves the active tenant for an incoming HTTP request.
  * Supports X-Tenant-Slug (when enabled), custom domains via TenantDomain/Tenant.domain,
- * subdomain matching, and DEFAULT_TENANT_SLUG fallback.
+ * subdomain matching across X-Tenant-Host / ?tenantHost / Host / Origin / Referer,
+ * and DEFAULT_TENANT_SLUG fallback.
  */
 export async function resolveTenantForRequest(request: FastifyRequest): Promise<ResolvedTenant> {
   const env = loadEnv();
@@ -50,24 +60,53 @@ export async function resolveTenantForRequest(request: FastifyRequest): Promise<
       typeof request.headers['x-tenant-host'] === 'string'
         ? request.headers['x-tenant-host']
         : undefined;
+    const queryHost =
+      request.query &&
+      typeof request.query === 'object' &&
+      'tenantHost' in request.query &&
+      typeof (request.query as Record<string, unknown>).tenantHost === 'string'
+        ? ((request.query as Record<string, unknown>).tenantHost as string)
+        : undefined;
     const hostHeader = typeof request.headers.host === 'string' ? request.headers.host : undefined;
-    const hostname = normalizeHost(forwardedHost) ?? normalizeHost(hostHeader);
+    const originHeader =
+      typeof request.headers.origin === 'string' ? request.headers.origin : undefined;
+    const refererHeader =
+      typeof request.headers.referer === 'string' ? request.headers.referer : undefined;
 
-    if (hostname) {
+    const candidates = Array.from(
+      new Set(
+        [
+          normalizeHost(forwardedHost),
+          normalizeHost(queryHost),
+          normalizeHost(hostHeader),
+          extractUrlHostname(originHeader),
+          extractUrlHostname(refererHeader),
+        ].filter((h): h is string => Boolean(h)),
+      ),
+    );
+
+    for (const hostname of candidates) {
       const domainMatch = await controlDb.tenantDomain.findUnique({
         where: { hostname },
         include: { tenant: true },
       });
       if (domainMatch) {
         tenant = domainMatch.tenant;
-      } else {
-        tenant = await controlDb.tenant.findUnique({ where: { domain: hostname } });
+        break;
       }
 
-      if (!tenant) {
-        const subSlug = extractSubdomainSlug(hostname);
-        if (subSlug) {
-          tenant = await controlDb.tenant.findUnique({ where: { slug: subSlug } });
+      const directMatch = await controlDb.tenant.findUnique({ where: { domain: hostname } });
+      if (directMatch) {
+        tenant = directMatch;
+        break;
+      }
+
+      const subSlug = extractSubdomainSlug(hostname);
+      if (subSlug) {
+        const subMatch = await controlDb.tenant.findUnique({ where: { slug: subSlug } });
+        if (subMatch) {
+          tenant = subMatch;
+          break;
         }
       }
     }

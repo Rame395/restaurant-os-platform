@@ -1,4 +1,4 @@
-const CACHE_NAME = 'shabankyo-shell-v2';
+const CACHE_NAME = 'shabankyo-shell-v3';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -54,6 +54,7 @@ self.addEventListener('fetch', (event) => {
   // Stale-while-revalidate for static assets & icons
   if (
     url.origin === self.location.origin &&
+    !url.pathname.startsWith('/_next/static/development/') &&
     (url.pathname === '/icon.svg' ||
       url.pathname === '/manifest.webmanifest' ||
       url.pathname.startsWith('/_next/static/'))
@@ -68,7 +69,7 @@ self.addEventListener('fetch', (event) => {
             }
             return res;
           })
-          .catch(() => cached);
+          .catch(() => cached || Response.error());
         return cached || fetched;
       }),
     );

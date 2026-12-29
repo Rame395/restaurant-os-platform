@@ -7,6 +7,7 @@ import {
   AuthResponseSchema,
   ForgotPasswordResponseSchema,
   getDefaultLandingRoute,
+  PublicSettingsResponseSchema,
   resolveEffectivePermissions,
   StaffListResponseSchema,
   type StaffMemberPublic,
@@ -25,10 +26,17 @@ export default function StaffLoginPage() {
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotMessage, setForgotMessage] = useState<string | null>(null);
   const [devResetUrl, setDevResetUrl] = useState<string | null>(null);
+  const [tenantName, setTenantName] = useState('Staff Portal');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
+    apiFetch('/api/v1/settings/public', { schema: PublicSettingsResponseSchema })
+      .then((s) => {
+        if (s.name) setTenantName(s.name);
+      })
+      .catch(() => null);
+
     apiFetch('/api/v1/auth/staff', { schema: StaffListResponseSchema })
       .then((res) => {
         setStaffList(res.staff);
@@ -138,7 +146,7 @@ export default function StaffLoginPage() {
       <header className="h-[56px] bg-ink text-white px-4 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <BrandLogo className="w-8 h-8" inverted />
-          <b className="tracking-[0.08em] text-[14px]">SHABANKYO STAFF</b>
+          <b className="tracking-[0.08em] text-[14px] uppercase">{tenantName} STAFF</b>
         </div>
         <Link
           href="/"
