@@ -7,12 +7,22 @@ import { ArtworkFrame } from './ArtworkFrame';
 import { useBasket } from './BasketProvider';
 import { Icon } from './Icon';
 
-export function MenuBrowser({ categories }: { categories: MenuCategoryPublic[] }) {
+export function MenuBrowser({
+  categories,
+  initialCategory,
+}: {
+  categories: MenuCategoryPublic[];
+  initialCategory?: string;
+}) {
   const t = useTranslations();
   const locale = useLocale();
-  const { openDish, quickAddDish, settings } = useBasket();
-  const [activeCat, setActiveCat] = useState<string>('all');
+  const { basket, openDish, quickAddDish, settings } = useBasket();
+  const validInitialCat =
+    initialCategory && categories.some((c) => c.key === initialCategory) ? initialCategory : 'all';
+  const [activeCat, setActiveCat] = useState<string>(validInitialCat);
   const [query, setQuery] = useState('');
+  const [specialsOnly, setSpecialsOnly] = useState(false);
+  const [sectionsOpen, setSectionsOpen] = useState(false);
   const tabBarRef = useRef<HTMLDivElement | null>(null);
   const [inkStyle, setInkStyle] = useState<{ left: number; width: number }>({
     left: 0,
@@ -20,11 +30,20 @@ export function MenuBrowser({ categories }: { categories: MenuCategoryPublic[] }
   });
 
   useEffect(() => {
+    setActiveCat(
+      initialCategory && categories.some((c) => c.key === initialCategory)
+        ? initialCategory
+        : 'all',
+    );
+  }, [initialCategory, categories]);
+
+  useEffect(() => {
     const bar = tabBarRef.current;
     if (!bar) return;
     const activeBtn = bar.querySelector<HTMLButtonElement>('button.active');
     if (activeBtn) {
       setInkStyle({ left: activeBtn.offsetLeft, width: activeBtn.offsetWidth });
+      activeBtn.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
     }
   }, [activeCat, locale]);
 
@@ -40,23 +59,57 @@ export function MenuBrowser({ categories }: { categories: MenuCategoryPublic[] }
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
+  const totalDishCount = useMemo(
+    () => categories.reduce((sum, c) => sum + c.items.length, 0),
+    [categories],
+  );
+
+  const hasAnySpecials = useMemo(
+    () => categories.some((c) => c.items.some((i) => i.isSpecial)),
+    [categories],
+  );
+
+  const qtyByItemId = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const line of basket.lines) {
+      map[line.menuItemId] = (map[line.menuItemId] ?? 0) + line.qty;
+    }
+    return map;
+  }, [basket.lines]);
+
   const filteredCategories = useMemo(() => {
     const q = query.trim().toLowerCase();
     return categories
       .filter((c) => activeCat === 'all' || c.key === activeCat)
       .map((c) => {
         const catTitle = c.translations[locale] || c.name;
-        const items = c.items.filter(
-          (item) =>
-            !q ||
+        const items = c.items.filter((item) => {
+          if (specialsOnly && !item.isSpecial) return false;
+          if (!q) return true;
+          return (
             item.name.toLowerCase().includes(q) ||
+            (item.description?.toLowerCase().includes(q) ?? false) ||
             c.name.toLowerCase().includes(q) ||
-            catTitle.toLowerCase().includes(q),
-        );
+            catTitle.toLowerCase().includes(q)
+          );
+        });
         return { ...c, items };
       })
       .filter((c) => c.items.length > 0);
-  }, [categories, activeCat, query, locale]);
+  }, [categories, activeCat, query, specialsOnly, locale]);
+
+  const visibleDishCount = useMemo(
+    () => filteredCategories.reduce((sum, c) => sum + c.items.length, 0),
+    [filteredCategories],
+  );
+
+  const isFiltered = Boolean(query.trim() || specialsOnly || activeCat !== 'all');
+
+  const resetFilters = () => {
+    setActiveCat('all');
+    setQuery('');
+    setSpecialsOnly(false);
+  };
 
   const hintFor = (item: MenuItemPublic): string => {
     if (!item.isAvailable) return t('unavailable');
@@ -70,53 +123,72 @@ export function MenuBrowser({ categories }: { categories: MenuCategoryPublic[] }
       : keys.has('spice')
         ? t('hint_spice')
         : '';
-    return [modHint, stockNote].filter(Boolean).join(' · ');
+    return [item.description?.trim() || '', modHint, stockNote].filter(Boolean).join(' · ');
   };
 
-  const renderDishCard = (item: MenuItemPublic) => (
-    <article
-      key={item.id}
-      className={`dish hov ${item.isAvailable ? '' : 'opacity-55 cursor-not-allowed'}`}
-      tabIndex={0}
-      role="button"
-      aria-label={item.name}
-      onClick={() => openDish(item)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          openDish(item);
-        }
-      }}
-    >
-      <ArtworkFrame
-        artKey={item.slug}
-        label={`${t('photo')} · ${item.name}`}
-        imageUrl={item.imageUrl}
-        isSpecial={item.isSpecial}
-      />
-      <h3>{item.name}</h3>
-      <p className="hint">{hintFor(item)}</p>
-      <div className="row">
-        {item.priceMinor == null ? (
-          <span className="askp">{t('ask')}</span>
-        ) : (
-          <span className="price">{formatMoney(item.priceMinor, settings.currencySymbol)}</span>
-        )}
-        <button
-          type="button"
-          className="addbtn"
-          disabled={!item.isAvailable}
-          aria-label={t('add_basket')}
-          onClick={(e) => {
-            e.stopPropagation();
-            quickAddDish(item, t('added'));
-          }}
-        >
-          <Icon name="plus" />
-        </button>
-      </div>
-    </article>
-  );
+  const renderDishCard = (item: MenuItemPublic) => {
+    const inBasketQty = qtyByItemId[item.id] ?? 0;
+    return (
+      <article
+        key={item.id}
+        className={`dish hov ${item.isAvailable ? '' : 'opacity-55 cursor-not-allowed'}`}
+        tabIndex={0}
+        role="button"
+        aria-label={item.name}
+        onClick={() => openDish(item)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            openDish(item);
+          }
+        }}
+      >
+        <div className="dish-media">
+          <ArtworkFrame
+            artKey={item.slug}
+            label={`${t('photo')} · ${item.name}`}
+            imageUrl={item.imageUrl}
+            isSpecial={item.isSpecial}
+          />
+        </div>
+        <div className="dish-body">
+          <div className="dish-title-row">
+            <h3>{item.name}</h3>
+            {(item.isSpecial || !item.isAvailable) && (
+              <div className="dish-badges">
+                {item.isSpecial && <span className="dish-badge special">Special</span>}
+                {!item.isAvailable && <span className="dish-badge sold">{t('unavailable')}</span>}
+              </div>
+            )}
+          </div>
+          <p className="hint">{hintFor(item)}</p>
+          <div className="row">
+            {item.priceMinor == null ? (
+              <span className="askp">{t('ask')}</span>
+            ) : (
+              <span className="price">
+                {formatMoney(item.priceMinor, settings.currencySymbol)}
+              </span>
+            )}
+            <button
+              type="button"
+              className={`addbtn ${inBasketQty > 0 ? 'in-basket' : ''}`}
+              disabled={!item.isAvailable}
+              aria-label={
+                inBasketQty > 0 ? `${t('add_basket')} (${inBasketQty})` : t('add_basket')
+              }
+              onClick={(e) => {
+                e.stopPropagation();
+                quickAddDish(item, t('added'));
+              }}
+            >
+              {inBasketQty > 0 ? <span className="num">{inBasketQty}</span> : <Icon name="plus" />}
+            </button>
+          </div>
+        </div>
+      </article>
+    );
+  };
 
   return (
     <>
@@ -128,23 +200,18 @@ export function MenuBrowser({ categories }: { categories: MenuCategoryPublic[] }
               className={activeCat === 'all' ? 'active' : ''}
               onClick={() => setActiveCat('all')}
             >
-              {t('cat_all')}
+              <span>{t('cat_all')}</span>
+              <em className="tab-cnt num">{totalDishCount}</em>
             </button>
             {categories.map((cat) => (
               <button
                 key={cat.key}
                 type="button"
                 className={activeCat === cat.key ? 'active' : ''}
-                onClick={(e) => {
-                  setActiveCat(cat.key);
-                  e.currentTarget.scrollIntoView({
-                    inline: 'center',
-                    block: 'nearest',
-                    behavior: 'smooth',
-                  });
-                }}
+                onClick={() => setActiveCat(cat.key)}
               >
-                {cat.translations[locale] || cat.name}
+                <span>{cat.translations[locale] || cat.name}</span>
+                <em className="tab-cnt num">{cat.items.length}</em>
               </button>
             ))}
             <span
@@ -156,22 +223,75 @@ export function MenuBrowser({ categories }: { categories: MenuCategoryPublic[] }
             />
           </div>
 
-          <label className="search">
-            <Icon name="search" />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={t('search_ph')}
-              aria-label={t('search_ph')}
-            />
-          </label>
+          <div className="mbar-tools">
+            <label className="search">
+              <Icon name="search" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={t('search_ph')}
+                aria-label={t('search_ph')}
+              />
+              {query && (
+                <button
+                  type="button"
+                  className="search-clear"
+                  aria-label="Clear search"
+                  onClick={() => setQuery('')}
+                >
+                  <Icon name="x" />
+                </button>
+              )}
+            </label>
+
+            {hasAnySpecials && (
+              <button
+                type="button"
+                className={`mfilter-pill ${specialsOnly ? 'active' : ''}`}
+                aria-pressed={specialsOnly}
+                onClick={() => setSpecialsOnly((v) => !v)}
+              >
+                Specials
+              </button>
+            )}
+
+            <button
+              type="button"
+              className="mcat-open-btn"
+              onClick={() => setSectionsOpen(true)}
+            >
+              <span>Sections</span>
+              <em className="num">{categories.length}</em>
+            </button>
+          </div>
         </div>
       </div>
 
-      <div className="wrap" style={{ paddingBottom: 96 }}>
+      <div className="wrap" style={{ paddingBottom: 112 }}>
+        {isFiltered && (
+          <div className="mfilter-summary">
+            <span>
+              Showing <b className="num">{visibleDishCount}</b>{' '}
+              {visibleDishCount === 1 ? 'dish' : 'dishes'}
+              {specialsOnly ? ' · Specials' : ''}
+              {query.trim() ? ` · “${query.trim()}”` : ''}
+            </span>
+            <button type="button" onClick={resetFilters}>
+              Reset
+            </button>
+          </div>
+        )}
+
         {filteredCategories.length === 0 ? (
-          <p className="empty">{t('no_results')}</p>
+          <div className="empty">
+            <p>{t('no_results')}</p>
+            {isFiltered && (
+              <button type="button" className="btn sm ghost mt-4" onClick={resetFilters}>
+                Show all dishes
+              </button>
+            )}
+          </div>
         ) : (
           filteredCategories.map((cat) => {
             const catTitle = cat.translations[locale] || cat.name;
@@ -183,9 +303,10 @@ export function MenuBrowser({ categories }: { categories: MenuCategoryPublic[] }
             return (
               <section key={cat.key} className="mgroup">
                 <div className="mgroup-head">
-                  <h2 className="h2" style={{ fontSize: 'clamp(26px,3vw,36px)' }}>
+                  <h2 className="h2" style={{ fontSize: 'clamp(24px,3vw,36px)' }}>
                     {catTitle}
                   </h2>
+                  <span className="mgroup-count num">{cat.items.length}</span>
                   {note && <p>{note}</p>}
                 </div>
 
@@ -207,6 +328,53 @@ export function MenuBrowser({ categories }: { categories: MenuCategoryPublic[] }
             );
           })
         )}
+      </div>
+
+      {/* All Sections Jump Bottom-Sheet */}
+      <div className={`ov ${sectionsOpen ? 'open' : ''}`} aria-hidden={!sectionsOpen}>
+        <div className="ov-bg" onClick={() => setSectionsOpen(false)} />
+        <div className="modal mcat-sheet" role="dialog" aria-modal="true" aria-label="Menu sections">
+          <div className="ov-head">
+            <h2>Browse Sections</h2>
+            <button
+              type="button"
+              className="xbtn"
+              onClick={() => setSectionsOpen(false)}
+              aria-label={t('close')}
+            >
+              <Icon name="x" />
+            </button>
+          </div>
+          <div className="ov-body">
+            <div className="mcat-grid">
+              <button
+                type="button"
+                className={`mcat-tile ${activeCat === 'all' ? 'active' : ''}`}
+                onClick={() => {
+                  setActiveCat('all');
+                  setSectionsOpen(false);
+                }}
+              >
+                <span>{t('cat_all')}</span>
+                <em className="num">{totalDishCount}</em>
+              </button>
+              {categories.map((cat) => (
+                <button
+                  key={cat.key}
+                  type="button"
+                  className={`mcat-tile ${activeCat === cat.key ? 'active' : ''}`}
+                  onClick={() => {
+                    setActiveCat(cat.key);
+                    setSectionsOpen(false);
+                  }}
+                >
+                  <span>{cat.translations[locale] || cat.name}</span>
+                  <em className="num">{cat.items.length}</em>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
       </div>
     </>
   );

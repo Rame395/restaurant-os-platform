@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { getTranslations } from 'next-intl/server';
+import { getLocale, getTranslations } from 'next-intl/server';
 import { ArtworkFrame } from '@/components/ArtworkFrame';
 import { HeroThreeEnhancement } from '@/components/HeroThreeEnhancement';
 import { HomeSpecials } from '@/components/HomeSpecials';
@@ -15,8 +15,9 @@ import {
 export const dynamic = 'force-dynamic';
 
 export default async function HomePage() {
-  const [t, settings, menu, offersData] = await Promise.all([
+  const [t, locale, settings, menu, offersData] = await Promise.all([
     getTranslations(),
+    getLocale(),
     fetchServerPublicSettings(),
     fetchServerPublicMenu(),
     fetchServerPublicOffers(),
@@ -101,6 +102,21 @@ export default async function HomePage() {
             </Link>
           </div>
           <HomeSpecials specials={specials} />
+
+          {menu.categories.length > 0 && (
+            <div className="home-cats" aria-label="Browse menu sections">
+              {menu.categories.map((cat) => (
+                <Link
+                  key={cat.id}
+                  href={`/menu?cat=${encodeURIComponent(cat.key)}`}
+                  className="home-cat-pill"
+                >
+                  <span>{cat.translations[locale] || cat.name}</span>
+                  <em className="num">{cat.items.length}</em>
+                </Link>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 

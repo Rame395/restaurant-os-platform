@@ -98,11 +98,26 @@ export function PublicNavbar() {
         </div>
       </header>
 
+      {mobileOpen && (
+        <div
+          className="mnav-bg"
+          onClick={() => setMobileOpen(false)}
+          aria-hidden="true"
+        />
+      )}
       <div className={`mnav ${mobileOpen ? 'open' : ''}`}>
+        <div className="mnav-cta">
+          <Link className="btn sm" href="/menu" onClick={() => setMobileOpen(false)}>
+            {t('cta_order')}
+          </Link>
+          <Link className="btn sm ghost" href="/reservations" onClick={() => setMobileOpen(false)}>
+            {t('cta_book')}
+          </Link>
+        </div>
         {navItems.map(([href, label]) => (
           <Link
             key={href}
-            className="m"
+            className={`m ${isActive(href) ? 'active' : ''}`}
             href={href}
             onClick={() => setMobileOpen(false)}
           >

@@ -1,6 +1,7 @@
 import { BasketDrawer } from '@/components/BasketDrawer';
 import { BasketProvider } from '@/components/BasketProvider';
 import { DishModal } from '@/components/DishModal';
+import { MobileBasketBar } from '@/components/MobileBasketBar';
 import { PublicFooter } from '@/components/PublicFooter';
 import { PublicNavbar } from '@/components/PublicNavbar';
 import { ScrollProgress } from '@/components/ScrollProgress';
@@ -57,6 +58,7 @@ export default async function PublicLayout({
       <main id="app">{children}</main>
       <PublicFooter settings={settings} />
       <DishModal />
+      <MobileBasketBar />
       <BasketDrawer />
     </BasketProvider>
   );

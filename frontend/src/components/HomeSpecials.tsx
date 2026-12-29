@@ -10,7 +10,7 @@ export function HomeSpecials({ specials }: { specials: MenuItemPublic[] }) {
   const { openDish, settings } = useBasket();
 
   return (
-    <div className="cards3">
+    <div className="cards3 home-specials-rail">
       {specials.map((m) => (
         <button
           key={m.id}
