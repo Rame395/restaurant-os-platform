@@ -287,6 +287,7 @@ export async function seedTenantDatabase(
       stripe: false,
       threeHero: false,
       floor360: true,
+      guestHub: true,
     },
   });
 

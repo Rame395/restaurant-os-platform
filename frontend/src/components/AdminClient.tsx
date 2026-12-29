@@ -12,6 +12,8 @@ import {
 import { useRouter } from 'next/navigation';
 import {
   AdminAuditLogResponseSchema,
+  AdminFeedbackItemSchema,
+  AdminFeedbackListResponseSchema,
   AdminHoursResponseSchema,
   AdminMenuCategoryViewSchema,
   AdminMenuResponseSchema,
@@ -30,6 +32,8 @@ import {
   MediaStorageStatusResponseSchema,
   TableQrLinkResponseSchema,
   type AdminAuditLogResponse,
+  type AdminFeedbackItem,
+  type AdminFeedbackListResponse,
   type AdminHoursResponse,
   type AdminMenuItemView,
   type AdminMenuResponse,
@@ -42,6 +46,8 @@ import {
   type Allergen,
   type AuthUser,
   type DeviceTokenView,
+  type FeedbackStatus,
+  type GuestHubWifiSecurity,
   type MediaStorageStatusResponse,
   type OfferType,
   type PrepStation,
@@ -50,6 +56,7 @@ import {
 } from '@shabankyo/shared';
 import { AdminFloorDesigner } from '@/components/AdminFloorDesigner';
 import { ArtworkFrame } from '@/components/ArtworkFrame';
+import { QrCodeSvg } from '@/components/QrCodeSvg';
 import { StaffBar } from '@/components/StaffBar';
 import { apiFetch, ApiClientError } from '@/lib/api-client';
 import { getPublicApiUrl } from '@/lib/env';
@@ -62,6 +69,7 @@ type AdminTab =
   | 'promos'
   | 'staff'
   | 'settings'
+  | 'feedback'
   | 'reports'
   | 'audit';
 
@@ -149,6 +157,11 @@ export function AdminClient() {
   const [newRawToken, setNewRawToken] = useState<string | null>(null);
   const [reportData, setReportData] = useState<AdminReportResponse | null>(null);
   const [auditData, setAuditData] = useState<AdminAuditLogResponse | null>(null);
+  const [feedbackData, setFeedbackData] = useState<AdminFeedbackListResponse | null>(null);
+  const [feedbackFilter, setFeedbackFilter] = useState<'ALL' | FeedbackStatus>('ALL');
+  const [hubHeroUploading, setHubHeroUploading] = useState(false);
+  const [tentTable, setTentTable] = useState<string>('general');
+  const [tentOrigin, setTentOrigin] = useState<string>('');
 
   // Filter / Form states
   const [menuQ, setMenuQ] = useState('');
@@ -255,12 +268,18 @@ export function AdminClient() {
           await apiFetch('/api/v1/admin/staff', { schema: AdminStaffListResponseSchema }),
         );
       } else if (target === 'settings') {
-        const [s, t] = await Promise.all([
+        const [s, t, tb] = await Promise.all([
           apiFetch('/api/v1/admin/settings', { schema: AdminSettingsResponseSchema }),
           apiFetch('/api/v1/display/tokens', { schema: DeviceTokenListResponseSchema }),
+          apiFetch('/api/v1/admin/tables', { schema: AdminTablesResponseSchema }).catch(() => null),
         ]);
         setSettingsData(s);
         setTokensData(t.tokens);
+        if (tb) setTablesData(tb);
+      } else if (target === 'feedback') {
+        setFeedbackData(
+          await apiFetch('/api/v1/admin/feedback', { schema: AdminFeedbackListResponseSchema }),
+        );
       } else if (target === 'reports') {
         const qs = new URLSearchParams({ period });
         if (date) qs.set('date', date);
@@ -283,11 +302,19 @@ export function AdminClient() {
   );
 
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      setTentOrigin(window.location.origin);
+    }
     apiFetch('/api/v1/auth/me', { schema: AuthResponseSchema })
       .then(async (auth) => {
         setUser(auth.user);
         if (auth.user.role === 'OWNER' || auth.user.role === 'MANAGER') {
-          await loadTab('menu');
+          await Promise.all([
+            loadTab('menu'),
+            apiFetch('/api/v1/admin/feedback', { schema: AdminFeedbackListResponseSchema })
+              .then((fb) => setFeedbackData(fb))
+              .catch(() => null),
+          ]);
         }
       })
       .catch(() => {
@@ -613,6 +640,12 @@ export function AdminClient() {
               ['promos', 'Promos & Offers'],
               ['staff', 'Staff'],
               ['settings', 'Settings & Displays'],
+              [
+                'feedback',
+                feedbackData && feedbackData.unreadCount > 0
+                  ? `Feedback (${feedbackData.unreadCount})`
+                  : 'Feedback',
+              ],
               ['reports', 'Reports'],
               ['audit', 'Audit Log'],
             ] as Array<[AdminTab, string]>
@@ -2149,6 +2182,7 @@ export function AdminClient() {
                     ['stripe', 'Stripe Payments'],
                     ['threeHero', '3D Hero'],
                     ['floor360', '360° Room View (/reservations)'],
+                    ['guestHub', 'Guest Hub (/hub)'],
                   ] as const
                 ).map(([flag, lbl]) => (
                   <label key={flag} className="flex items-center gap-2">
@@ -2191,6 +2225,7 @@ export function AdminClient() {
                         autoAcceptOnlineOrders: settingsData.autoAcceptOnlineOrders,
                         allowGuestTablePick: settingsData.allowGuestTablePick,
                         featureFlags: settingsData.featureFlags,
+                        guestHubConfig: settingsData.guestHubConfig,
                       },
                       schema: AdminSettingsResponseSchema,
                     });
@@ -2203,6 +2238,373 @@ export function AdminClient() {
               >
                 Save settings
               </button>
+            </div>
+
+            <div className="panel">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="h3">Guest Hub, Wi-Fi &amp; Loyalty (/hub)</h3>
+                  <p className="text-[13px] text-stone">
+                    Configure table-tent Wi-Fi quick join, digital stamp rewards, Sudoku, and Suggestion Box.
+                  </p>
+                </div>
+                <a href="/hub" target="_blank" rel="noreferrer" className="btn ghost sm">
+                  Preview /hub ↗
+                </a>
+              </div>
+
+              <div className="grid2 mt-4" style={{ gap: 14 }}>
+                <label className="field">
+                  <span>Guest Wi-Fi Network (SSID)</span>
+                  <input
+                    value={settingsData.guestHubConfig.wifiSsid}
+                    onChange={(e) =>
+                      setSettingsData({
+                        ...settingsData,
+                        guestHubConfig: {
+                          ...settingsData.guestHubConfig,
+                          wifiSsid: e.target.value,
+                        },
+                      })
+                    }
+                    placeholder="e.g. Shabankyo_Guest"
+                  />
+                </label>
+
+                <label className="field">
+                  <span>Wi-Fi Security</span>
+                  <select
+                    value={settingsData.guestHubConfig.wifiSecurity}
+                    onChange={(e) =>
+                      setSettingsData({
+                        ...settingsData,
+                        guestHubConfig: {
+                          ...settingsData.guestHubConfig,
+                          wifiSecurity: e.target.value as GuestHubWifiSecurity,
+                        },
+                      })
+                    }
+                  >
+                    <option value="WPA">WPA / WPA2 / WPA3</option>
+                    <option value="WEP">WEP</option>
+                    <option value="nopass">Open Network (No Password)</option>
+                  </select>
+                </label>
+
+                <label className="field">
+                  <span>Wi-Fi Password</span>
+                  <input
+                    value={settingsData.guestHubConfig.wifiPassword}
+                    disabled={settingsData.guestHubConfig.wifiSecurity === 'nopass'}
+                    onChange={(e) =>
+                      setSettingsData({
+                        ...settingsData,
+                        guestHubConfig: {
+                          ...settingsData.guestHubConfig,
+                          wifiPassword: e.target.value,
+                        },
+                      })
+                    }
+                    placeholder="Shown inside /hub & encoded into Wi-Fi QR / iOS profile"
+                  />
+                </label>
+
+                <label className="field">
+                  <span>Google Review Link (for happy guests)</span>
+                  <input
+                    type="url"
+                    value={settingsData.guestHubConfig.googleReviewUrl ?? ''}
+                    onChange={(e) =>
+                      setSettingsData({
+                        ...settingsData,
+                        guestHubConfig: {
+                          ...settingsData.guestHubConfig,
+                          googleReviewUrl: e.target.value || null,
+                        },
+                      })
+                    }
+                    placeholder="https://g.page/r/..."
+                  />
+                </label>
+
+                <label className="field">
+                  <span>Stamps Target (2–20)</span>
+                  <input
+                    type="number"
+                    min={2}
+                    max={20}
+                    value={settingsData.guestHubConfig.stampsTarget}
+                    onChange={(e) =>
+                      setSettingsData({
+                        ...settingsData,
+                        guestHubConfig: {
+                          ...settingsData.guestHubConfig,
+                          stampsTarget: Math.max(2, Math.min(20, Number(e.target.value) || 8)),
+                        },
+                      })
+                    }
+                  />
+                </label>
+
+                <label className="field">
+                  <span>Reward Title</span>
+                  <input
+                    value={settingsData.guestHubConfig.rewardTitle}
+                    onChange={(e) =>
+                      setSettingsData({
+                        ...settingsData,
+                        guestHubConfig: {
+                          ...settingsData.guestHubConfig,
+                          rewardTitle: e.target.value,
+                        },
+                      })
+                    }
+                    placeholder="Free Starter or Soft Drink"
+                  />
+                </label>
+
+                <label className="field">
+                  <span>POS Auto-Discount on Redeem ({settingsData.currencySymbol})</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.50"
+                    value={(settingsData.guestHubConfig.rewardDiscountMinor / 100).toFixed(2)}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value);
+                      setSettingsData({
+                        ...settingsData,
+                        guestHubConfig: {
+                          ...settingsData.guestHubConfig,
+                          rewardDiscountMinor:
+                            Number.isFinite(val) && val >= 0 ? Math.round(val * 100) : 0,
+                        },
+                      });
+                    }}
+                  />
+                </label>
+
+                <div className="field">
+                  <span>Guest Hub Hero Photo</span>
+                  <div className="flex gap-2 items-center">
+                    <input
+                      value={settingsData.guestHubConfig.heroImageUrl ?? ''}
+                      onChange={(e) =>
+                        setSettingsData({
+                          ...settingsData,
+                          guestHubConfig: {
+                            ...settingsData.guestHubConfig,
+                            heroImageUrl: e.target.value || null,
+                          },
+                        })
+                      }
+                      placeholder="https://… or upload photo"
+                    />
+                    <label className="btn ghost sm shrink-0 cursor-pointer">
+                      {hubHeroUploading ? 'Uploading…' : 'Upload'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="sr-only"
+                        disabled={hubHeroUploading}
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          setHubHeroUploading(true);
+                          try {
+                            const uploaded = await uploadAdminMedia(file, 'hub');
+                            const url = uploaded ? uploaded.url : await compressDishImageFile(file);
+                            setSettingsData((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    guestHubConfig: {
+                                      ...prev.guestHubConfig,
+                                      heroImageUrl: url,
+                                    },
+                                  }
+                                : prev,
+                            );
+                            flash(`Uploaded Guest Hub hero image`);
+                          } catch (err) {
+                            fail(err);
+                          } finally {
+                            setHubHeroUploading(false);
+                          }
+                        }}
+                      />
+                    </label>
+                    {settingsData.guestHubConfig.heroImageUrl && (
+                      <button
+                        type="button"
+                        className="mini shrink-0"
+                        onClick={() =>
+                          setSettingsData({
+                            ...settingsData,
+                            guestHubConfig: {
+                              ...settingsData.guestHubConfig,
+                              heroImageUrl: null,
+                            },
+                          })
+                        }
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-5 mt-4 text-[14px] font-semibold">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={settingsData.guestHubConfig.loyaltyEnabled}
+                    onChange={(e) =>
+                      setSettingsData({
+                        ...settingsData,
+                        guestHubConfig: {
+                          ...settingsData.guestHubConfig,
+                          loyaltyEnabled: e.target.checked,
+                        },
+                      })
+                    }
+                  />
+                  Enable Loyalty Stamp Card
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={settingsData.guestHubConfig.enableSudoku}
+                    onChange={(e) =>
+                      setSettingsData({
+                        ...settingsData,
+                        guestHubConfig: {
+                          ...settingsData.guestHubConfig,
+                          enableSudoku: e.target.checked,
+                        },
+                      })
+                    }
+                  />
+                  Enable Table Sudoku
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={settingsData.guestHubConfig.enableSuggestionBox}
+                    onChange={(e) =>
+                      setSettingsData({
+                        ...settingsData,
+                        guestHubConfig: {
+                          ...settingsData.guestHubConfig,
+                          enableSuggestionBox: e.target.checked,
+                        },
+                      })
+                    }
+                  />
+                  Enable Suggestion Box
+                </label>
+              </div>
+
+              <button
+                type="button"
+                className="btn mt-4"
+                onClick={async () => {
+                  try {
+                    const updated = await apiFetch('/api/v1/admin/settings', {
+                      method: 'PUT',
+                      body: {
+                        featureFlags: settingsData.featureFlags,
+                        guestHubConfig: settingsData.guestHubConfig,
+                      },
+                      schema: AdminSettingsResponseSchema,
+                    });
+                    setSettingsData(updated);
+                    flash('Saved Guest Hub & Loyalty configuration');
+                  } catch (err) {
+                    fail(err);
+                  }
+                }}
+              >
+                Save Guest Hub Settings
+              </button>
+            </div>
+
+            <div className="panel">
+              <div className="grid2" style={{ gap: 20, alignItems: 'center' }}>
+                <div className="grid gap-3">
+                  <div>
+                    <h3 className="h3">Printable Table-Tent QR Stand</h3>
+                    <p className="text-[13px] text-stone mt-1">
+                      Print QR cards for each table so guests can scan to join Wi-Fi, view the menu, collect stamps, and play Sudoku.
+                    </p>
+                  </div>
+                  <label className="field">
+                    <span>Target Table</span>
+                    <select value={tentTable} onChange={(e) => setTentTable(e.target.value)}>
+                      <option value="general">General Venue Hub (/hub)</option>
+                      {(tablesData?.tables ?? []).map((tb) => (
+                        <option key={tb.id} value={String(tb.tableNumber)}>
+                          Table {tb.tableNumber} (/hub?table={tb.tableNumber})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      onClick={async () => {
+                        const path =
+                          tentTable === 'general' ? '/hub' : `/hub?table=${tentTable}`;
+                        const url = `${tentOrigin || ''}${path}`;
+                        await navigator.clipboard.writeText(url);
+                        flash(`Copied ${url}`);
+                      }}
+                    >
+                      Copy Hub URL
+                    </button>
+                    <button
+                      type="button"
+                      className="btn sm"
+                      onClick={() => {
+                        window.print();
+                      }}
+                    >
+                      Print Page / Tent Card
+                    </button>
+                  </div>
+                </div>
+
+                <div className="bg-canvas border-2 border-ink rounded-[6px] p-5 max-w-[280px] mx-auto w-full text-center grid justify-items-center gap-2.5">
+                  <div className="font-serif text-[20px] font-bold text-crimson">
+                    {settingsData.name}
+                  </div>
+                  <div className="text-[12px] font-bold uppercase tracking-[0.12em] text-ink">
+                    {tentTable === 'general' ? 'Welcome Hub' : `Table ${tentTable}`} · Scan for
+                    Wi-Fi &amp; Rewards
+                  </div>
+                  <div className="p-2 bg-white border border-line rounded-[4px]">
+                    <QrCodeSvg
+                      value={`${tentOrigin || 'http://localhost:3000'}${
+                        tentTable === 'general' ? '/hub' : `/hub?table=${tentTable}`
+                      }`}
+                      size={164}
+                      fgColor="#9E1B1B"
+                    />
+                  </div>
+                  <div className="text-[11px] font-bold text-stone flex gap-3">
+                    <span>Menu</span>
+                    <span>·</span>
+                    <span>Rewards</span>
+                    <span>·</span>
+                    <span>Wi-Fi</span>
+                    <span>·</span>
+                    <span>Sudoku</span>
+                  </div>
+                </div>
+              </div>
             </div>
 
             <div className="grid2" style={{ gap: 20, alignItems: 'start' }}>
@@ -2334,7 +2736,148 @@ export function AdminClient() {
           </div>
         )}
 
-        {/* 7. Reports & CSV */}
+        {/* 7. Guest Feedback Inbox */}
+        {tab === 'feedback' && (
+          <div className="panel" data-testid="admin-feedback">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <div>
+                <h2 className="h3" style={{ marginBottom: 2 }}>
+                  Guest Suggestion Box {feedbackData ? `(${feedbackData.items.length})` : ''}
+                </h2>
+                <p className="text-[13px] text-stone">
+                  Submitted privately by guests from the table QR Guest Hub (/hub).
+                </p>
+              </div>
+              <div className="flex gap-1.5 flex-wrap">
+                {(['ALL', 'NEW', 'REVIEWED', 'RESOLVED'] as const).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    className={`mini ${feedbackFilter === st ? 'active' : ''}`}
+                    style={
+                      feedbackFilter === st
+                        ? { background: 'var(--ink)', color: '#fff', borderColor: 'var(--ink)' }
+                        : undefined
+                    }
+                    onClick={() => setFeedbackFilter(st)}
+                  >
+                    {st}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {feedbackData && (
+              <div className="grid gap-3">
+                {feedbackData.items.filter(
+                  (it) => feedbackFilter === 'ALL' || it.status === feedbackFilter,
+                ).length === 0 ? (
+                  <p className="tk-empty">No feedback entries in this view.</p>
+                ) : (
+                  feedbackData.items
+                    .filter((it) => feedbackFilter === 'ALL' || it.status === feedbackFilter)
+                    .map((item: AdminFeedbackItem) => (
+                      <div
+                        key={item.id}
+                        className="p-4 rounded-[4px] border border-line bg-canvas grid gap-2"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2 text-[12px] font-bold">
+                            <span className="px-2 py-0.5 rounded-[4px] bg-ink text-white">
+                              {item.category}
+                            </span>
+                            {item.rating != null && (
+                              <span className="text-crimson">{'★'.repeat(item.rating)}</span>
+                            )}
+                            {item.tableNumber != null && (
+                              <span className="px-2 py-0.5 rounded-[4px] bg-white border border-line text-ink">
+                                Table {item.tableNumber}
+                              </span>
+                            )}
+                            <span
+                              className={`pill ${
+                                item.status === 'RESOLVED'
+                                  ? 'paid'
+                                  : item.status === 'NEW'
+                                    ? 'unpaid'
+                                    : ''
+                              }`}
+                            >
+                              {item.status}
+                            </span>
+                          </div>
+                          <span className="text-[12px] text-stone">
+                            {new Date(item.createdAt).toLocaleString('en-GB', {
+                              timeZone: 'Europe/London',
+                              day: '2-digit',
+                              month: 'short',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                        </div>
+
+                        <p className="text-[14px] text-ink whitespace-pre-wrap">{item.message}</p>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-line text-[12.5px]">
+                          <span className="text-stone">
+                            {item.guestName || 'Anonymous guest'}
+                            {item.guestEmail ? ` · ${item.guestEmail}` : ''}
+                          </span>
+                          <div className="flex gap-2">
+                            {item.status !== 'REVIEWED' && (
+                              <button
+                                type="button"
+                                className="mini"
+                                onClick={async () => {
+                                  try {
+                                    await apiFetch(`/api/v1/admin/feedback/${item.id}`, {
+                                      method: 'PATCH',
+                                      body: { status: 'REVIEWED' },
+                                      schema: AdminFeedbackItemSchema,
+                                    });
+                                    await loadTab('feedback');
+                                    flash('Marked feedback as reviewed');
+                                  } catch (err) {
+                                    fail(err);
+                                  }
+                                }}
+                              >
+                                Mark Reviewed
+                              </button>
+                            )}
+                            {item.status !== 'RESOLVED' && (
+                              <button
+                                type="button"
+                                className="btn dark sm"
+                                onClick={async () => {
+                                  try {
+                                    await apiFetch(`/api/v1/admin/feedback/${item.id}`, {
+                                      method: 'PATCH',
+                                      body: { status: 'RESOLVED' },
+                                      schema: AdminFeedbackItemSchema,
+                                    });
+                                    await loadTab('feedback');
+                                    flash('Marked feedback as resolved');
+                                  } catch (err) {
+                                    fail(err);
+                                  }
+                                }}
+                              >
+                                Mark Resolved
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ))
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* 8. Reports & CSV */}
         {tab === 'reports' && (
           <div className="panel" data-testid="admin-reports">
             <div className="flex flex-wrap items-center justify-between gap-3 mb-5">

@@ -16,6 +16,7 @@ import { registerContactRoutes } from './routes/contact.routes.js';
 import { registerDisplayRoutes } from './routes/display.routes.js';
 import { registerFloorRoutes } from './routes/floor.routes.js';
 import { registerHealthRoutes } from './routes/health.routes.js';
+import { registerHubRoutes } from './routes/hub.routes.js';
 import { registerMediaRoutes } from './routes/media.routes.js';
 import { registerMenuRoutes } from './routes/menu.routes.js';
 import { registerMetricsRoutes } from './routes/metrics.routes.js';
@@ -143,6 +144,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   });
 
   await registerHealthRoutes(app);
+  await registerHubRoutes(app);
   await registerMediaRoutes(app);
   await registerSettingsRoutes(app);
   await registerAuthRoutes(app);

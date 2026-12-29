@@ -24,6 +24,24 @@ export const OpeningHoursItemSchema = z.object({
 });
 export type OpeningHoursItem = z.infer<typeof OpeningHoursItemSchema>;
 
+export const GuestHubWifiSecuritySchema = z.enum(['WPA', 'WEP', 'nopass']);
+export type GuestHubWifiSecurity = z.infer<typeof GuestHubWifiSecuritySchema>;
+
+export const GuestHubConfigSchema = z.object({
+  wifiSsid: z.string().trim().max(64).default(''),
+  wifiPassword: z.string().max(128).default(''),
+  wifiSecurity: GuestHubWifiSecuritySchema.default('WPA'),
+  loyaltyEnabled: z.boolean().default(true),
+  stampsTarget: z.number().int().min(2).max(20).default(8),
+  rewardTitle: z.string().trim().min(2).max(120).default('Free Starter or Soft Drink'),
+  rewardDiscountMinor: z.number().int().min(0).max(50000).default(500),
+  heroImageUrl: z.string().max(350000).nullable().default(null),
+  googleReviewUrl: z.string().trim().max(500).nullable().default(null),
+  enableSudoku: z.boolean().default(true),
+  enableSuggestionBox: z.boolean().default(true),
+});
+export type GuestHubConfig = z.infer<typeof GuestHubConfigSchema>;
+
 export const FeatureFlagsSchema = z.object({
   kds: z.boolean(),
   hallScreen: z.boolean(),
@@ -32,6 +50,7 @@ export const FeatureFlagsSchema = z.object({
   stripe: z.boolean(),
   threeHero: z.boolean(),
   floor360: z.boolean().default(true),
+  guestHub: z.boolean().default(true),
 });
 export type FeatureFlags = z.infer<typeof FeatureFlagsSchema>;
 

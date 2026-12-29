@@ -9,6 +9,9 @@ import {
   formatMoney,
   HeldTicketsListResponseSchema,
   KitchenOrdersResponseSchema,
+  PosLoyaltyLookupResponseSchema,
+  PosLoyaltyMemberSchema,
+  PosLoyaltyRedeemResponseSchema,
   PublicMenuResponseSchema,
   PublicSettingsResponseSchema,
   ReceiptResponseSchema,
@@ -22,6 +25,7 @@ import {
   type MenuCategoryPublic,
   type MenuItemPublic,
   type PaymentMethod,
+  type PosLoyaltyMember,
   type PosOrderType,
   type PublicSettingsResponse,
   type PublicTable,
@@ -128,6 +132,12 @@ export function PosClient() {
   const [ordersSearch, setOrdersSearch] = useState('');
   const [tablePickerOpen, setTablePickerOpen] = useState(false);
   const [adjustmentsOpen, setAdjustmentsOpen] = useState(false);
+  const [loyaltyOpen, setLoyaltyOpen] = useState(false);
+  const [loyaltyQuery, setLoyaltyQuery] = useState('');
+  const [loyaltySearching, setLoyaltySearching] = useState(false);
+  const [loyaltyResults, setLoyaltyResults] = useState<PosLoyaltyMember[]>([]);
+  const [attachedMember, setAttachedMember] = useState<PosLoyaltyMember | null>(null);
+  const [loyaltyBusy, setLoyaltyBusy] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [shiftOpen, setShiftOpen] = useState(false);
   const [shiftStatus, setShiftStatus] = useState<CashShiftStatusResponse | null>(null);
@@ -1105,6 +1115,7 @@ export function PosClient() {
                 setConfirmClear(false);
                 setTicket(emptyTicket());
                 setPromoInput('');
+                setAttachedMember(null);
               }}
             >
               {confirmClear ? 'Confirm clear?' : 'Clear'}
@@ -1392,6 +1403,236 @@ export function PosClient() {
                       ))}
                     </div>
                   </div>
+                </div>
+              )}
+            </div>
+
+            <div>
+              <button
+                type="button"
+                className="tk-fold-btn"
+                onClick={() => setLoyaltyOpen((v) => !v)}
+              >
+                <span>Loyalty / Stamps {loyaltyOpen ? '▴' : '▾'}</span>
+                <span className="tk-fold-badges">
+                  {attachedMember ? (
+                    <span className="tk-fold-badge">
+                      {attachedMember.memberCode} · {attachedMember.stamps}/{attachedMember.stampsTarget}
+                    </span>
+                  ) : (
+                    <small style={{ color: 'var(--stone)', fontWeight: 600 }}>Lookup</small>
+                  )}
+                </span>
+              </button>
+
+              {loyaltyOpen && (
+                <div className="grid gap-2.5 mt-2 p-2.5 border border-line rounded-[4px] bg-canvas">
+                  <div className="inline">
+                    <input
+                      className="inp"
+                      placeholder="Code (SHA-…), email or name"
+                      value={loyaltyQuery}
+                      onChange={(e) => setLoyaltyQuery(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void (async () => {
+                            if (!loyaltyQuery.trim()) return;
+                            setLoyaltySearching(true);
+                            try {
+                              const res = await apiFetch(
+                                `/api/v1/pos/loyalty/lookup?q=${encodeURIComponent(loyaltyQuery.trim())}`,
+                                { schema: PosLoyaltyLookupResponseSchema },
+                              );
+                              setLoyaltyResults(res.members);
+                              if (res.members.length === 1) {
+                                setAttachedMember(res.members[0]!);
+                              }
+                            } catch (err) {
+                              toast(
+                                err instanceof ApiClientError
+                                  ? err.message
+                                  : 'Loyalty lookup failed',
+                              );
+                            } finally {
+                              setLoyaltySearching(false);
+                            }
+                          })();
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="btn dark sm"
+                      style={{ height: 40 }}
+                      disabled={loyaltySearching}
+                      onClick={async () => {
+                        if (!loyaltyQuery.trim()) return;
+                        setLoyaltySearching(true);
+                        try {
+                          const res = await apiFetch(
+                            `/api/v1/pos/loyalty/lookup?q=${encodeURIComponent(loyaltyQuery.trim())}`,
+                            { schema: PosLoyaltyLookupResponseSchema },
+                          );
+                          setLoyaltyResults(res.members);
+                          if (res.members.length === 1) {
+                            setAttachedMember(res.members[0]!);
+                          } else if (res.members.length === 0) {
+                            toast('No matching loyalty member found');
+                          }
+                        } catch (err) {
+                          toast(
+                            err instanceof ApiClientError ? err.message : 'Loyalty lookup failed',
+                          );
+                        } finally {
+                          setLoyaltySearching(false);
+                        }
+                      }}
+                    >
+                      {loyaltySearching ? '…' : 'Find'}
+                    </button>
+                  </div>
+
+                  {loyaltyResults.length > 1 && !attachedMember && (
+                    <div className="grid gap-1">
+                      {loyaltyResults.map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setAttachedMember(m)}
+                          className="p-2 rounded-[4px] border border-line bg-white text-left flex items-center justify-between text-[12.5px] hover:bg-linen"
+                        >
+                          <span>
+                            <b>{m.name}</b> · <span className="font-mono">{m.memberCode}</span>
+                          </span>
+                          <span className="text-stone">
+                            {m.stamps}/{m.stampsTarget}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {attachedMember && (
+                    <div className="p-2.5 rounded-[4px] border border-line bg-white grid gap-2 text-[13px]">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <b>{attachedMember.name}</b>{' '}
+                          <span className="font-mono text-[12px] text-stone">
+                            {attachedMember.memberCode}
+                          </span>
+                          <div className="text-[12px] text-stone">{attachedMember.emailMasked}</div>
+                        </div>
+                        <button
+                          type="button"
+                          className="mini"
+                          onClick={() => setAttachedMember(null)}
+                        >
+                          Change
+                        </button>
+                      </div>
+
+                      <div className="flex items-center justify-between">
+                        <span>
+                          Stamps:{' '}
+                          <b className="text-ink">
+                            {attachedMember.stamps} / {attachedMember.stampsTarget}
+                          </b>
+                        </span>
+                        {attachedMember.rewardReady && (
+                          <span className="pill paid">Reward Ready</span>
+                        )}
+                      </div>
+
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          className="btn dark sm flex-1"
+                          disabled={loyaltyBusy}
+                          onClick={async () => {
+                            setLoyaltyBusy(true);
+                            try {
+                              const updated = await apiFetch('/api/v1/pos/loyalty/stamp', {
+                                method: 'POST',
+                                body: {
+                                  customerId: attachedMember.id,
+                                  count: 1,
+                                  ...(ticket.orderId ? { orderId: ticket.orderId } : {}),
+                                },
+                                schema: PosLoyaltyMemberSchema,
+                              });
+                              setAttachedMember(updated);
+                              setLoyaltyResults((prev) =>
+                                prev.map((x) => (x.id === updated.id ? updated : x)),
+                              );
+                              toast(
+                                `+1 stamp for ${updated.name} (${updated.stamps}/${updated.stampsTarget})`,
+                              );
+                            } catch (err) {
+                              toast(
+                                err instanceof ApiClientError
+                                  ? err.message
+                                  : 'Could not award stamp',
+                              );
+                            } finally {
+                              setLoyaltyBusy(false);
+                            }
+                          }}
+                        >
+                          +1 Stamp
+                        </button>
+                        <button
+                          type="button"
+                          className="btn sm flex-1"
+                          disabled={loyaltyBusy || !attachedMember.rewardReady}
+                          onClick={async () => {
+                            setLoyaltyBusy(true);
+                            try {
+                              const res = await apiFetch('/api/v1/pos/loyalty/redeem', {
+                                method: 'POST',
+                                body: {
+                                  customerId: attachedMember.id,
+                                  ...(ticket.orderId ? { orderId: ticket.orderId } : {}),
+                                },
+                                schema: PosLoyaltyRedeemResponseSchema,
+                              });
+                              setAttachedMember(res.member);
+                              setLoyaltyResults((prev) =>
+                                prev.map((x) => (x.id === res.member.id ? res.member : x)),
+                              );
+                              if (res.rewardDiscountMinor > 0) {
+                                setTicket((p) => {
+                                  const existingFixed = parseFloat(p.amtPounds) || 0;
+                                  return {
+                                    ...p,
+                                    amtPounds: (
+                                      existingFixed +
+                                      res.rewardDiscountMinor / 100
+                                    ).toFixed(2),
+                                  };
+                                });
+                              }
+                              toast(
+                                `Redeemed "${res.rewardTitle}" for ${res.member.name}!`,
+                              );
+                            } catch (err) {
+                              toast(
+                                err instanceof ApiClientError
+                                  ? err.message
+                                  : 'Could not redeem reward',
+                              );
+                            } finally {
+                              setLoyaltyBusy(false);
+                            }
+                          }}
+                        >
+                          {attachedMember.rewardDiscountMinor > 0
+                            ? `Redeem (−${formatMoney(attachedMember.rewardDiscountMinor, sym)})`
+                            : 'Redeem Reward'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

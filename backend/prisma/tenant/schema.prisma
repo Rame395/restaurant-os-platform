@@ -142,6 +142,27 @@ enum WaitlistStatus {
   CANCELLED
 }
 
+enum LoyaltyEventType {
+  ENROLL
+  EARN_STAMP
+  REDEEM_REWARD
+  ADJUST
+}
+
+enum FeedbackCategory {
+  FOOD
+  SERVICE
+  AMBIENCE
+  IDEA
+  OTHER
+}
+
+enum FeedbackStatus {
+  NEW
+  REVIEWED
+  RESOLVED
+}
+
 model Settings {
   id                     String   @id @default("default")
   name                   String
@@ -172,6 +193,7 @@ model Settings {
   supportedLocales       String[] @default(["en", "ja", "zh", "th"])
   themeTokens            Json
   socialLinks            Json
+  guestHubConfig         Json     @default("{}")
   createdAt              DateTime @default(now())
   updatedAt              DateTime @updatedAt
 }
@@ -185,6 +207,7 @@ model FeatureFlags {
   stripe         Boolean  @default(false)
   threeHero      Boolean  @default(false)
   floor360       Boolean  @default(true)
+  guestHub       Boolean  @default(true)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 }
@@ -370,35 +393,44 @@ model DiningTable {
 }
 
 model Customer {
-  id               String        @id @default(cuid())
+  id               String         @id @default(cuid())
   name             String
-  email            String        @unique
+  email            String         @unique
   phone            String?
-  marketingConsent Boolean       @default(false)
+  marketingConsent Boolean        @default(false)
   consentAt        DateTime?
-  createdAt        DateTime      @default(now())
-  updatedAt        DateTime      @updatedAt
+  birthdayMonth    Int?
+  birthdayDay      Int?
+  memberCode       String?        @unique
+  stamps           Int            @default(0)
+  lifetimeStamps   Int            @default(0)
+  rewardsEarned    Int            @default(0)
+  rewardsRedeemed  Int            @default(0)
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
   reservations     Reservation[]
   orders           Order[]
   visitRecords     VisitRecord[]
+  loyaltyEvents    LoyaltyEvent[]
 }
 
 model StaffUser {
-  id           String             @id @default(cuid())
-  name         String
-  email        String             @unique
-  role         StaffRole
-  passwordHash String
-  pinHash      String
-  active       Boolean            @default(true)
-  tokenVersion Int                @default(1)
-  lastLoginAt  DateTime?
-  createdAt    DateTime           @default(now())
-  updatedAt    DateTime           @updatedAt
-  orders       Order[]
-  payments     Payment[]
-  statusEvents OrderStatusEvent[]
-  auditLogs    AuditLog[]
+  id            String             @id @default(cuid())
+  name          String
+  email         String             @unique
+  role          StaffRole
+  passwordHash  String
+  pinHash       String
+  active        Boolean            @default(true)
+  tokenVersion  Int                @default(1)
+  lastLoginAt   DateTime?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  orders        Order[]
+  payments      Payment[]
+  statusEvents  OrderStatusEvent[]
+  auditLogs     AuditLog[]
+  loyaltyEvents LoyaltyEvent[]
 }
 
 model DeviceToken {
@@ -765,4 +797,35 @@ model IdempotencyRecord {
   expiresAt    DateTime
 
   @@index([expiresAt])
+}
+
+model LoyaltyEvent {
+  id          String           @id @default(cuid())
+  customerId  String
+  type        LoyaltyEventType
+  stampsDelta Int              @default(0)
+  orderId     String?
+  staffId     String?
+  note        String?
+  createdAt   DateTime         @default(now())
+
+  customer Customer   @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  staff    StaffUser? @relation(fields: [staffId], references: [id], onDelete: SetNull)
+
+  @@index([customerId, createdAt])
+}
+
+model GuestFeedback {
+  id          String           @id @default(cuid())
+  rating      Int?
+  category    FeedbackCategory @default(IDEA)
+  message     String
+  guestName   String?
+  guestEmail  String?
+  tableNumber Int?
+  status      FeedbackStatus   @default(NEW)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@index([status, createdAt])
 }

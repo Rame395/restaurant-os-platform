@@ -27,6 +27,7 @@ export async function getPublicSettings(ctx: RequestContext): Promise<PublicSett
     stripe: flags.stripe,
     threeHero: flags.threeHero,
     floor360: flags.floor360 ?? true,
+    guestHub: flags.guestHub ?? true,
   });
 
   const socialLinksRaw = (settings.socialLinks ?? {}) as Record<string, unknown>;

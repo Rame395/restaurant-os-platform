@@ -30,6 +30,7 @@ export const PLAN_FEATURE_PRESETS: Record<
     stripe: boolean;
     threeHero: boolean;
     floor360: boolean;
+    guestHub: boolean;
   }
 > = {
   STARTER: {
@@ -40,6 +41,7 @@ export const PLAN_FEATURE_PRESETS: Record<
     stripe: false,
     threeHero: false,
     floor360: false,
+    guestHub: false,
   },
   PRO: {
     kds: true,
@@ -49,6 +51,7 @@ export const PLAN_FEATURE_PRESETS: Record<
     stripe: false,
     threeHero: true,
     floor360: true,
+    guestHub: true,
   },
   ENTERPRISE: {
     kds: true,
@@ -58,6 +61,7 @@ export const PLAN_FEATURE_PRESETS: Record<
     stripe: true,
     threeHero: true,
     floor360: true,
+    guestHub: true,
   },
 };
 

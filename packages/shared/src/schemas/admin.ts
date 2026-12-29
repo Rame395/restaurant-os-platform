@@ -10,6 +10,7 @@ import {
 import { FloorFixtureSchema, PanoramaSpotSchema } from './reservations.js';
 import {
   FeatureFlagsSchema,
+  GuestHubConfigSchema,
   OpeningHoursItemSchema,
   ThemeTokensSchema,
 } from './settings.js';
@@ -486,6 +487,7 @@ export const AdminSettingsResponseSchema = z.object({
   timezone: z.string(),
   themeTokens: ThemeTokensSchema,
   featureFlags: FeatureFlagsSchema,
+  guestHubConfig: GuestHubConfigSchema.default({}),
 });
 export type AdminSettingsResponse = z.infer<typeof AdminSettingsResponseSchema>;
 
@@ -511,6 +513,7 @@ export const UpdateAdminSettingsRequestSchema = z.object({
   retentionDays: z.number().int().min(30).max(3650).optional(),
   themeTokens: ThemeTokensSchema.optional(),
   featureFlags: FeatureFlagsSchema.optional(),
+  guestHubConfig: GuestHubConfigSchema.optional(),
 });
 export type UpdateAdminSettingsRequest = z.infer<typeof UpdateAdminSettingsRequestSchema>;
 
@@ -578,7 +581,7 @@ export type AdminAuditLogResponse = z.infer<typeof AdminAuditLogResponseSchema>;
 
 /* ---------- Media Storage Uploads (S3-compatible) ---------- */
 
-export const MediaFolderSchema = z.enum(['dishes', 'floors', 'panoramas']);
+export const MediaFolderSchema = z.enum(['dishes', 'floors', 'panoramas', 'hub']);
 export type MediaFolder = z.infer<typeof MediaFolderSchema>;
 
 export const MediaUploadResponseSchema = z.object({

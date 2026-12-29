@@ -18,6 +18,7 @@ import {
   AdminZoneViewSchema,
   FeatureFlagsSchema,
   FloorFixtureSchema,
+  GuestHubConfigSchema,
   PanoramaSpotSchema,
   TableQrLinkResponseSchema,
   ThemeTokensSchema,
@@ -2068,8 +2069,20 @@ export async function getAdminSettings(ctx: RequestContext): Promise<AdminSettin
       stripe: flags.stripe,
       threeHero: flags.threeHero,
       floor360: flags.floor360 ?? true,
+      guestHub: flags.guestHub ?? true,
     }),
+    guestHubConfig: GuestHubConfigSchema.parse(settings.guestHubConfig ?? {}),
   });
+}
+
+function sanitizeOptionalHttpUrl(raw: string | null | undefined, label: string): string | null {
+  if (raw == null) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\/\S+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  throw new ValidationError(`${label} must start with https:// or http://`);
 }
 
 export async function updateAdminSettings(
@@ -2077,12 +2090,27 @@ export async function updateAdminSettings(
   input: UpdateAdminSettingsRequest,
 ): Promise<AdminSettingsResponse> {
   await ctx.db.$transaction(async (tx) => {
-    const { featureFlags, themeTokens, ...rest } = input;
+    const { featureFlags, themeTokens, guestHubConfig, ...rest } = input;
+    const cleanGuestHubConfig = guestHubConfig
+      ? {
+          ...guestHubConfig,
+          heroImageUrl: sanitizeMediaImageUrl(
+            guestHubConfig.heroImageUrl,
+            350_000,
+            'Guest Hub hero image',
+          ),
+          googleReviewUrl: sanitizeOptionalHttpUrl(
+            guestHubConfig.googleReviewUrl,
+            'Google Review URL',
+          ),
+        }
+      : undefined;
     await tx.settings.update({
       where: { id: 'default' },
       data: {
         ...rest,
         ...(themeTokens ? { themeTokens: themeTokens as object } : {}),
+        ...(cleanGuestHubConfig ? { guestHubConfig: cleanGuestHubConfig as object } : {}),
       },
     });
     if (featureFlags) {
@@ -2117,6 +2145,7 @@ export async function exportCustomerDataByEmail(
       reservations: { orderBy: { createdAt: 'desc' } },
       orders: { orderBy: { createdAt: 'desc' } },
       visitRecords: { orderBy: { visitedAt: 'desc' } },
+      loyaltyEvents: { orderBy: { createdAt: 'desc' } },
     },
   });
   if (!customer) throw new NotFoundError('No customer record found for that email');
@@ -2132,7 +2161,20 @@ export async function exportCustomerDataByEmail(
       phone: customer.phone,
       marketingConsent: customer.marketingConsent,
       consentAt: customer.consentAt?.toISOString() ?? null,
+      birthdayMonth: customer.birthdayMonth,
+      birthdayDay: customer.birthdayDay,
+      memberCode: customer.memberCode,
+      stamps: customer.stamps,
+      lifetimeStamps: customer.lifetimeStamps,
+      rewardsEarned: customer.rewardsEarned,
+      rewardsRedeemed: customer.rewardsRedeemed,
     },
+    loyaltyEvents: customer.loyaltyEvents.map((ev) => ({
+      type: ev.type,
+      stampsDelta: ev.stampsDelta,
+      note: ev.note,
+      createdAt: ev.createdAt.toISOString(),
+    })),
     reservations: customer.reservations.map((r) => ({
       ref: r.ref,
       date: r.date,
@@ -2188,6 +2230,13 @@ export async function deleteCustomerDataByEmail(
       data: {
         customerId: null,
         guestName: null,
+      },
+    });
+    await tx.guestFeedback.updateMany({
+      where: { guestEmail: email },
+      data: {
+        guestName: 'Deleted Guest',
+        guestEmail: null,
       },
     });
     await tx.customer.delete({ where: { id: customer.id } });

@@ -16,6 +16,7 @@ export default function robots(): MetadataRoute.Robots {
           '/admin',
           '/platform',
           '/display',
+          '/hub',
           '/staff',
           '/order/',
           '/reservations/manage/',
