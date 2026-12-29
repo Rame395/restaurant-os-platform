@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  AuthResponseSchema,
+  AuthSessionResponseSchema,
   CashShiftStatusResponseSchema,
   DailySalesSummaryResponseSchema,
   formatMoney,
+  getDefaultLandingRoute,
   PublicSettingsResponseSchema,
   ReceiptResponseSchema,
+  resolveEffectivePermissions,
   type AuthUser,
   type CashShiftStatusResponse,
   type DailySalesSummaryResponse,
@@ -135,13 +137,23 @@ export function SalesClient() {
   );
 
   useEffect(() => {
+    let active = true;
     Promise.all([
-      apiFetch('/api/v1/auth/me', { schema: AuthResponseSchema }),
+      apiFetch('/api/v1/auth/session', { schema: AuthSessionResponseSchema }),
       apiFetch('/api/v1/settings/public', { schema: PublicSettingsResponseSchema }),
     ])
       .then(async ([authRes, setRes]) => {
-        if (authRes.user.role === 'KITCHEN') {
-          router.replace('/kitchen');
+        if (!active) return;
+        if (!authRes.user) {
+          router.replace('/staff/login');
+          return;
+        }
+        const perms =
+          authRes.user.permissions && authRes.user.permissions.length > 0
+            ? authRes.user.permissions
+            : resolveEffectivePermissions(authRes.user.role);
+        if (authRes.user.role !== 'OWNER' && !perms.includes('SALES_XREAD')) {
+          router.replace(getDefaultLandingRoute(perms));
           return;
         }
         setUser(authRes.user);
@@ -149,8 +161,11 @@ export function SalesClient() {
         await loadSales();
       })
       .catch(() => {
-        router.replace('/staff/login');
+        if (active) router.replace('/staff/login');
       });
+    return () => {
+      active = false;
+    };
   }, [router, loadSales]);
 
   // Live SSE updates when viewing today's business date

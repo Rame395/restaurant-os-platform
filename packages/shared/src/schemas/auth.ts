@@ -37,6 +37,12 @@ export const AuthResponseSchema = z.object({
 });
 export type AuthResponse = z.infer<typeof AuthResponseSchema>;
 
+export const AuthSessionResponseSchema = z.object({
+  authenticated: z.boolean(),
+  user: AuthUserSchema.nullable(),
+});
+export type AuthSessionResponse = z.infer<typeof AuthSessionResponseSchema>;
+
 export const StaffListResponseSchema = z.object({
   staff: z.array(StaffMemberPublicSchema),
 });

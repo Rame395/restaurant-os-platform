@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  AuthResponseSchema,
+  AuthSessionResponseSchema,
   KitchenOrdersResponseSchema,
   type Allergen,
   type AuthUser,
@@ -228,14 +228,23 @@ export function KitchenClient() {
   }, []);
 
   useEffect(() => {
-    apiFetch('/api/v1/auth/me', { schema: AuthResponseSchema })
+    let active = true;
+    apiFetch('/api/v1/auth/session', { schema: AuthSessionResponseSchema })
       .then(async (res) => {
+        if (!active) return;
+        if (!res.user) {
+          router.replace('/staff/login');
+          return;
+        }
         setUser(res.user);
         await loadOrders();
       })
       .catch(() => {
-        router.replace('/staff/login');
+        if (active) router.replace('/staff/login');
       });
+    return () => {
+      active = false;
+    };
   }, [router, loadOrders]);
 
   useEffect(() => {

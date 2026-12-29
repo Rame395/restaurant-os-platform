@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  AuthResponseSchema,
+  AuthSessionResponseSchema,
   calculateTotalsMinor,
   CashShiftStatusResponseSchema,
   formatMoney,
@@ -178,12 +178,18 @@ export function PosClient() {
   }, []);
 
   useEffect(() => {
+    let active = true;
     Promise.all([
-      apiFetch('/api/v1/auth/me', { schema: AuthResponseSchema }),
+      apiFetch('/api/v1/auth/session', { schema: AuthSessionResponseSchema }),
       apiFetch('/api/v1/settings/public', { schema: PublicSettingsResponseSchema }),
       apiFetch('/api/v1/menu', { schema: PublicMenuResponseSchema }),
     ])
       .then(async ([authRes, setRes, menuRes]) => {
+        if (!active) return;
+        if (!authRes.user) {
+          router.replace('/staff/login');
+          return;
+        }
         setUser(authRes.user);
         setSettings(setRes);
         setCategories(menuRes.categories);
@@ -191,8 +197,11 @@ export function PosClient() {
         await refreshLive();
       })
       .catch(() => {
-        router.replace('/staff/login');
+        if (active) router.replace('/staff/login');
       });
+    return () => {
+      active = false;
+    };
   }, [router, refreshLive]);
 
   const loadShiftStatus = useCallback(async () => {

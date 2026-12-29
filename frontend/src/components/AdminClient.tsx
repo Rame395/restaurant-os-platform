@@ -26,7 +26,7 @@ import {
   AdminTablesResponseSchema,
   ALL_STAFF_PERMISSIONS,
   AllergenSchema,
-  AuthResponseSchema,
+  AuthSessionResponseSchema,
   CreateDeviceTokenResponseSchema,
   DeviceTokenListResponseSchema,
   formatMoney,
@@ -428,8 +428,14 @@ export function AdminClient() {
     if (typeof window !== 'undefined') {
       setTentOrigin(window.location.origin);
     }
-    apiFetch('/api/v1/auth/me', { schema: AuthResponseSchema })
+    let active = true;
+    apiFetch('/api/v1/auth/session', { schema: AuthSessionResponseSchema })
       .then(async (auth) => {
+        if (!active) return;
+        if (!auth.user) {
+          router.replace('/staff/login');
+          return;
+        }
         setUser(auth.user);
         const perms =
           auth.user.permissions && auth.user.permissions.length > 0
@@ -464,8 +470,11 @@ export function AdminClient() {
         }
       })
       .catch(() => {
-        router.replace('/staff/login');
+        if (active) router.replace('/staff/login');
       });
+    return () => {
+      active = false;
+    };
   }, [router, loadTab]);
 
   const switchTab = (next: AdminTab) => {

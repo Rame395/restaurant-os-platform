@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  AuthResponseSchema,
+  AuthSessionResponseSchema,
   calculateTotalsMinor,
   formatMoney,
   KitchenOrdersResponseSchema,
@@ -92,18 +92,25 @@ export function WaiterClient() {
   }, []);
 
   useEffect(() => {
+    let active = true;
     let cleanupSse: (() => void) | undefined;
     Promise.all([
-      apiFetch('/api/v1/auth/me', { schema: AuthResponseSchema }),
+      apiFetch('/api/v1/auth/session', { schema: AuthSessionResponseSchema }),
       apiFetch('/api/v1/settings/public', { schema: PublicSettingsResponseSchema }),
       apiFetch('/api/v1/menu', { schema: PublicMenuResponseSchema }),
     ])
       .then(async ([authRes, setRes, menuRes]) => {
+        if (!active) return;
+        if (!authRes.user) {
+          router.replace('/staff/login');
+          return;
+        }
         setUser(authRes.user);
         setSettings(setRes);
         setCategories(menuRes.categories);
         await refreshLive();
 
+        if (!active) return;
         cleanupSse = connectRealtimeStream(['kitchen', 'floor', 'pos'], {
           onEvent: () => {
             void refreshLive().catch(() => null);
@@ -111,10 +118,13 @@ export function WaiterClient() {
         });
       })
       .catch(() => {
-        router.replace('/staff/login');
+        if (active) router.replace('/staff/login');
       });
 
-    return () => cleanupSse?.();
+    return () => {
+      active = false;
+      cleanupSse?.();
+    };
   }, [refreshLive, router]);
 
   const allItems = useMemo(() => categories.flatMap((c) => c.items), [categories]);

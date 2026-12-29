@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  AuthResponseSchema,
+  AuthSessionResponseSchema,
   PrintJobViewSchema,
   PrintQueueResponseSchema,
   PrintRawBtResponseSchema,
@@ -142,13 +142,20 @@ export function PrintStationClient() {
   );
 
   useEffect(() => {
+    let active = true;
     let cleanupSse: (() => void) | undefined;
     let pollTimer: number | undefined;
 
-    apiFetch('/api/v1/auth/me', { schema: AuthResponseSchema })
+    apiFetch('/api/v1/auth/session', { schema: AuthSessionResponseSchema })
       .then(async (auth) => {
+        if (!active) return;
+        if (!auth.user) {
+          router.replace('/staff/login');
+          return;
+        }
         setUser(auth.user);
         await fetchQueue();
+        if (!active) return;
 
         cleanupSse = connectRealtimeStream(['print'], {
           onStatus: (status) => setConnected(status === 'live'),
@@ -183,10 +190,11 @@ export function PrintStationClient() {
         }, 12_000);
       })
       .catch(() => {
-        router.replace('/staff/login');
+        if (active) router.replace('/staff/login');
       });
 
     return () => {
+      active = false;
       cleanupSse?.();
       if (pollTimer) window.clearInterval(pollTimer);
     };

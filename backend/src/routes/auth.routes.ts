@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import {
   AuthResponseSchema,
+  AuthSessionResponseSchema,
   EmailLoginRequestSchema,
   PinLoginRequestSchema,
   StaffListResponseSchema,
@@ -81,6 +82,17 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
         ...(env.COOKIE_DOMAIN ? { domain: env.COOKIE_DOMAIN } : {}),
       });
       return { ok: true };
+    },
+  );
+
+  app.get(
+    '/api/v1/auth/session',
+    { preHandler: [authenticateOptional] },
+    async (request) => {
+      return AuthSessionResponseSchema.parse({
+        authenticated: Boolean(request.ctx.user),
+        user: request.ctx.user ?? null,
+      });
     },
   );
 

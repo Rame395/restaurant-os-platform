@@ -28,9 +28,6 @@ export default function StaffLoginPage() {
     apiFetch('/api/v1/auth/staff', { schema: StaffListResponseSchema })
       .then((res) => {
         setStaffList(res.staff);
-        if (res.staff[0]) {
-          setSelectedStaffId(res.staff[0].id);
-        }
       })
       .catch(() => {
         // Staff list is optional; PIN still works without selecting a user
@@ -55,7 +52,7 @@ export default function StaffLoginPage() {
         schema: AuthResponseSchema,
       });
       const perms =
-        res.user.permissions.length > 0
+        res.user.permissions && res.user.permissions.length > 0
           ? res.user.permissions
           : resolveEffectivePermissions(res.user.role);
       router.push(getDefaultLandingRoute(perms));
@@ -82,7 +79,7 @@ export default function StaffLoginPage() {
         schema: AuthResponseSchema,
       });
       const perms =
-        res.user.permissions.length > 0
+        res.user.permissions && res.user.permissions.length > 0
           ? res.user.permissions
           : resolveEffectivePermissions(res.user.role);
       router.push(getDefaultLandingRoute(perms));

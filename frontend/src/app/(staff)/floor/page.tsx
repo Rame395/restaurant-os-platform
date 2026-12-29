@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  AuthResponseSchema,
+  AuthSessionResponseSchema,
   StaffFloorResponseSchema,
   type AuthUser,
   type StaffFloorResponse,
@@ -33,14 +33,23 @@ export default function StaffFloorPage() {
   }, []);
 
   useEffect(() => {
-    apiFetch('/api/v1/auth/me', { schema: AuthResponseSchema })
+    let active = true;
+    apiFetch('/api/v1/auth/session', { schema: AuthSessionResponseSchema })
       .then(async (res) => {
+        if (!active) return;
+        if (!res.user) {
+          router.replace('/staff/login');
+          return;
+        }
         setUser(res.user);
         await loadFloor();
       })
       .catch(() => {
-        router.replace('/staff/login');
+        if (active) router.replace('/staff/login');
       });
+    return () => {
+      active = false;
+    };
   }, [router, loadFloor]);
 
   useEffect(() => {
