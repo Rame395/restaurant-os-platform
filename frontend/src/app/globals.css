@@ -1242,6 +1242,26 @@ img {
   #passModal .pass-copy { display: none !important; }
   #passModal .modal { position: static; transform: none; opacity: 1; width: 100%; max-width: 140mm; max-height: none; border: 0; margin: 0 auto; }
   #passModal .ov-body { padding: 0; overflow: visible; }
+
+  body:has(.kot-print-active) .staffbar,
+  body:has(.kot-print-active) main,
+  body:has(.kot-print-active) .ov,
+  body:has(.kot-print-active) .toast { display: none !important; }
+  .kot-print-sheet { display: none; }
+  .kot-print-active {
+    display: block !important;
+    width: var(--kot-width, 72mm);
+    margin: 0 auto;
+    padding: 0;
+    background: #fff;
+    color: #000;
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: 12px;
+    line-height: 1.4;
+  }
+}
+@media screen {
+  .kot-print-sheet { display: none; }
 }
 
 /* Kitchen display */

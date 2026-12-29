@@ -163,6 +163,26 @@ enum FeedbackStatus {
   RESOLVED
 }
 
+enum PrintJobType {
+  KOT
+  BOT
+  RECEIPT
+}
+
+enum PrintTicketKind {
+  NEW
+  ADDON
+  VOID
+  REPRINT
+}
+
+enum PrintJobStatus {
+  PENDING
+  PRINTED
+  FAILED
+  CANCELLED
+}
+
 model Settings {
   id                     String   @id @default("default")
   name                   String
@@ -194,6 +214,7 @@ model Settings {
   themeTokens            Json
   socialLinks            Json
   guestHubConfig         Json     @default("{}")
+  printConfig            Json     @default("{}")
   createdAt              DateTime @default(now())
   updatedAt              DateTime @updatedAt
 }
@@ -431,6 +452,7 @@ model StaffUser {
   statusEvents  OrderStatusEvent[]
   auditLogs     AuditLog[]
   loyaltyEvents LoyaltyEvent[]
+  printJobs     PrintJob[]
 }
 
 model DeviceToken {
@@ -571,6 +593,7 @@ model Order {
   lines        OrderLine[]
   statusEvents OrderStatusEvent[]
   payments     Payment[]
+  printJobs    PrintJob[]
 
   @@index([status, receivedAt])
   @@index([tableSessionId])
@@ -591,6 +614,7 @@ model OrderLine {
   prepStation       PrepStation     @default(WOK)
   status            OrderLineStatus @default(RECEIVED)
   isUpdatedLine     Boolean         @default(false)
+  printedQty        Int             @default(0)
   createdAt         DateTime        @default(now())
   updatedAt         DateTime        @updatedAt
 
@@ -828,4 +852,40 @@ model GuestFeedback {
   updatedAt   DateTime         @updatedAt
 
   @@index([status, createdAt])
+}
+
+model KotSequence {
+  id         String   @id
+  lastNumber Int      @default(0)
+  updatedAt  DateTime @updatedAt
+}
+
+model PrintJob {
+  id            String          @id @default(cuid())
+  jobType       PrintJobType    @default(KOT)
+  ticketKind    PrintTicketKind @default(NEW)
+  ticketNumber  String
+  orderId       String?
+  orderNumber   Int
+  tableNumber   Int?
+  orderType     OrderType
+  orderSource   OrderSource
+  waiterName    String?
+  guestName     String?
+  status        PrintJobStatus  @default(PENDING)
+  copies        Int             @default(1)
+  paperWidthMm  Int             @default(80)
+  linesSnapshot Json            @default("[]")
+  headerNote    String?
+  errorMessage  String?
+  printedAt     DateTime?
+  printedById   String?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  order     Order?     @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  printedBy StaffUser? @relation(fields: [printedById], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([orderId])
 }

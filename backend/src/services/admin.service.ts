@@ -20,6 +20,7 @@ import {
   FloorFixtureSchema,
   GuestHubConfigSchema,
   PanoramaSpotSchema,
+  PrintConfigSchema,
   TableQrLinkResponseSchema,
   ThemeTokensSchema,
   type AdminCombinableGroupInput,
@@ -2072,6 +2073,7 @@ export async function getAdminSettings(ctx: RequestContext): Promise<AdminSettin
       guestHub: flags.guestHub ?? true,
     }),
     guestHubConfig: GuestHubConfigSchema.parse(settings.guestHubConfig ?? {}),
+    printConfig: PrintConfigSchema.parse(settings.printConfig ?? {}),
   });
 }
 
@@ -2090,7 +2092,7 @@ export async function updateAdminSettings(
   input: UpdateAdminSettingsRequest,
 ): Promise<AdminSettingsResponse> {
   await ctx.db.$transaction(async (tx) => {
-    const { featureFlags, themeTokens, guestHubConfig, ...rest } = input;
+    const { featureFlags, themeTokens, guestHubConfig, printConfig, ...rest } = input;
     const cleanGuestHubConfig = guestHubConfig
       ? {
           ...guestHubConfig,
@@ -2111,6 +2113,7 @@ export async function updateAdminSettings(
         ...rest,
         ...(themeTokens ? { themeTokens: themeTokens as object } : {}),
         ...(cleanGuestHubConfig ? { guestHubConfig: cleanGuestHubConfig as object } : {}),
+        ...(printConfig ? { printConfig: printConfig as object } : {}),
       },
     });
     if (featureFlags) {

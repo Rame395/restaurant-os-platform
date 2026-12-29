@@ -13,3 +13,4 @@ export * from './schemas/payment.js';
 export * from './schemas/display.js';
 export * from './schemas/admin.js';
 export * from './schemas/hub.js';
+export * from './schemas/print.js';

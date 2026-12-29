@@ -25,6 +25,7 @@ import { registerOrderRoutes } from './routes/order.routes.js';
 import { registerPaymentRoutes } from './routes/payment.routes.js';
 import { registerPlatformRoutes } from './routes/platform.routes.js';
 import { registerPosRoutes } from './routes/pos.routes.js';
+import { registerPrintRoutes } from './routes/print.routes.js';
 import { registerRealtimeRoutes } from './routes/realtime.routes.js';
 import { registerReservationRoutes } from './routes/reservation.routes.js';
 import { registerSettingsRoutes } from './routes/settings.routes.js';
@@ -155,6 +156,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await registerReservationRoutes(app);
   await registerFloorRoutes(app);
   await registerPosRoutes(app);
+  await registerPrintRoutes(app);
   await registerPaymentRoutes(app);
   await registerStripeWebhookRoutes(app);
   await registerDisplayRoutes(app);

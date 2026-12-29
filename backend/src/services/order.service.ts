@@ -3,9 +3,11 @@ import {
   calculateTotalsMinor,
   CreateOnlineOrderResponseSchema,
   OrderTrackResponseSchema,
+  PrintJobLineSnapshotSchema,
   type CreateOnlineOrderRequest,
   type CreateOnlineOrderResponse,
   type OrderTrackResponse,
+  type PrintJobLineSnapshot,
 } from '@shabankyo/shared';
 import { ForbiddenError, NotFoundError, ValidationError } from '../lib/errors.js';
 import { verifyTableQrToken } from '../lib/qr-token.js';
@@ -13,6 +15,7 @@ import { decrementStockForOrder } from '../lib/stock.js';
 import { realtimeBus } from '../realtime/hub.js';
 import type { RequestContext } from '../tenant/context.js';
 import { validatePromo } from './offers.service.js';
+import { enqueueKotJobsForOrder, parsePrintConfig } from './print.service.js';
 
 function formatGuestInitial(name: string | null): string | null {
   if (!name) return null;
@@ -208,6 +211,7 @@ export async function createOnlineOrder(
   const publicToken = randomBytes(24).toString('hex');
   const now = new Date();
   let openedNewSession = false;
+  const printConfig = parsePrintConfig((settings as { printConfig?: unknown }).printConfig);
 
   const createdOrder = await ctx.db.$transaction(async (tx) => {
     const auto86Slugs = await decrementStockForOrder(tx, ctx, input.lines, itemMap);
@@ -271,6 +275,7 @@ export async function createOnlineOrder(
             kitchenNote: l.kitchenNote,
             prepStation: l.prepStation,
             status: 'RECEIVED',
+            printedQty: printConfig.autoPrintOnlineOrders ? l.qty : 0,
           })),
         },
         statusEvents: {
@@ -306,6 +311,37 @@ export async function createOnlineOrder(
       orderId: createdOrder.order.id,
     });
     realtimeBus.publish(ctx.tenant.id, 'public-floor', 'FLOOR_UPDATED', {});
+  }
+
+  if (printConfig.autoPrintOnlineOrders) {
+    const snapshots: PrintJobLineSnapshot[] = preparedLines.map((l) =>
+      PrintJobLineSnapshotSchema.parse({
+        menuItemId: l.menuItemId,
+        qty: l.qty,
+        name: l.itemNameSnapshot,
+        modifiers: l.selectedModifiers,
+        allergens: l.allergensSnapshot,
+        kitchenNote: l.kitchenNote,
+        prepStation: l.prepStation,
+        unitPriceMinor: l.unitPriceMinor,
+        deltaType: 'ADD',
+      }),
+    );
+    await enqueueKotJobsForOrder(
+      ctx,
+      {
+        orderId: createdOrder.order.id,
+        orderNumber: createdOrder.order.orderNumber,
+        tableNumber: input.type === 'DINE_IN' ? (input.tableNumber ?? null) : null,
+        orderType: createdOrder.order.type,
+        orderSource: createdOrder.order.source,
+        waiterName: orderSource === 'QR' ? 'Table QR' : 'Online',
+        guestName: formatGuestInitial(input.guestName),
+      },
+      snapshots,
+      'NEW',
+      printConfig,
+    );
   }
 
   return CreateOnlineOrderResponseSchema.parse({

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PrepStationSchema } from '../enums.js';
 
 export const ThemeTokensSchema = z.object({
   canvas: z.string(),
@@ -41,6 +42,21 @@ export const GuestHubConfigSchema = z.object({
   enableSuggestionBox: z.boolean().default(true),
 });
 export type GuestHubConfig = z.infer<typeof GuestHubConfigSchema>;
+
+export const PrintPaperWidthSchema = z.enum(['58', '80']);
+export type PrintPaperWidth = z.infer<typeof PrintPaperWidthSchema>;
+
+export const PrintConfigSchema = z.object({
+  autoPrintKotOnOrder: z.boolean().default(true),
+  autoPrintOnlineOrders: z.boolean().default(true),
+  splitKotAndBot: z.boolean().default(true),
+  barStations: z.array(PrepStationSchema).default(['COLD']),
+  paperWidthMm: PrintPaperWidthSchema.default('80'),
+  kotCopies: z.number().int().min(1).max(3).default(1),
+  showPricesOnKot: z.boolean().default(false),
+  kitchenHeaderNote: z.string().trim().max(120).default(''),
+});
+export type PrintConfig = z.infer<typeof PrintConfigSchema>;
 
 export const FeatureFlagsSchema = z.object({
   kds: z.boolean(),

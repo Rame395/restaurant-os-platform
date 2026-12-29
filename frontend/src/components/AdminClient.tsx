@@ -51,6 +51,7 @@ import {
   type MediaStorageStatusResponse,
   type OfferType,
   type PrepStation,
+  type PrintPaperWidth,
   type ReportPeriod,
   type StaffRole,
 } from '@shabankyo/shared';
@@ -2226,6 +2227,7 @@ export function AdminClient() {
                         allowGuestTablePick: settingsData.allowGuestTablePick,
                         featureFlags: settingsData.featureFlags,
                         guestHubConfig: settingsData.guestHubConfig,
+                        printConfig: settingsData.printConfig,
                       },
                       schema: AdminSettingsResponseSchema,
                     });
@@ -2605,6 +2607,202 @@ export function AdminClient() {
                   </div>
                 </div>
               </div>
+            </div>
+
+            <div className="panel">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="h3">Kitchen Printer &amp; KOT / BOT Settings</h3>
+                  <p className="text-[13px] text-stone">
+                    Configure automatic kitchen &amp; bar ticket printing for counter printers (58mm/80mm) and Bluetooth RawBT.
+                  </p>
+                </div>
+                <a href="/print-station" className="btn ghost sm">
+                  Open Print Station ↗
+                </a>
+              </div>
+
+              <div className="grid2 mt-4" style={{ gap: 14 }}>
+                <label className="field">
+                  <span>Thermal Paper Width</span>
+                  <select
+                    value={settingsData.printConfig.paperWidthMm}
+                    onChange={(e) =>
+                      setSettingsData({
+                        ...settingsData,
+                        printConfig: {
+                          ...settingsData.printConfig,
+                          paperWidthMm: e.target.value as PrintPaperWidth,
+                        },
+                      })
+                    }
+                  >
+                    <option value="80">80mm (Standard Counter USB / LAN Printer)</option>
+                    <option value="58">58mm (Compact / Pocket Bluetooth Printer)</option>
+                  </select>
+                </label>
+
+                <label className="field">
+                  <span>Copies per KOT / BOT</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={3}
+                    value={settingsData.printConfig.kotCopies}
+                    onChange={(e) =>
+                      setSettingsData({
+                        ...settingsData,
+                        printConfig: {
+                          ...settingsData.printConfig,
+                          kotCopies: Math.max(1, Math.min(3, Number(e.target.value) || 1)),
+                        },
+                      })
+                    }
+                  />
+                </label>
+
+                <label className="field" style={{ gridColumn: '1 / -1' }}>
+                  <span>Kitchen Slip Footer / Note (optional)</span>
+                  <input
+                    maxLength={120}
+                    value={settingsData.printConfig.kitchenHeaderNote}
+                    onChange={(e) =>
+                      setSettingsData({
+                        ...settingsData,
+                        printConfig: {
+                          ...settingsData.printConfig,
+                          kitchenHeaderNote: e.target.value,
+                        },
+                      })
+                    }
+                    placeholder="e.g. Please check allergy callouts before plating"
+                  />
+                </label>
+              </div>
+
+              <div className="flex flex-wrap gap-5 mt-4 text-[14px] font-semibold">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={settingsData.printConfig.autoPrintKotOnOrder}
+                    onChange={(e) =>
+                      setSettingsData({
+                        ...settingsData,
+                        printConfig: {
+                          ...settingsData.printConfig,
+                          autoPrintKotOnOrder: e.target.checked,
+                        },
+                      })
+                    }
+                  />
+                  Auto-queue KOT on POS / Waiter order send &amp; edits
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={settingsData.printConfig.autoPrintOnlineOrders}
+                    onChange={(e) =>
+                      setSettingsData({
+                        ...settingsData,
+                        printConfig: {
+                          ...settingsData.printConfig,
+                          autoPrintOnlineOrders: e.target.checked,
+                        },
+                      })
+                    }
+                  />
+                  Auto-queue KOT on Online / Table QR orders
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={settingsData.printConfig.splitKotAndBot}
+                    onChange={(e) =>
+                      setSettingsData({
+                        ...settingsData,
+                        printConfig: {
+                          ...settingsData.printConfig,
+                          splitKotAndBot: e.target.checked,
+                        },
+                      })
+                    }
+                  />
+                  Split Kitchen (KOT) &amp; Bar / Drinks (BOT) slips
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={settingsData.printConfig.showPricesOnKot}
+                    onChange={(e) =>
+                      setSettingsData({
+                        ...settingsData,
+                        printConfig: {
+                          ...settingsData.printConfig,
+                          showPricesOnKot: e.target.checked,
+                        },
+                      })
+                    }
+                  />
+                  Show item prices on KOT
+                </label>
+              </div>
+
+              {settingsData.printConfig.splitKotAndBot && (
+                <div className="mt-4 pt-3 border-t border-line">
+                  <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-stone block mb-2">
+                    Prep Stations Routed to Bar Slip (BOT)
+                  </span>
+                  <div className="flex flex-wrap gap-3 text-[13px] font-semibold">
+                    {STATIONS.map((st) => {
+                      const active = settingsData.printConfig.barStations.includes(st);
+                      return (
+                        <label key={st} className="flex items-center gap-1.5">
+                          <input
+                            type="checkbox"
+                            checked={active}
+                            onChange={(e) => {
+                              const prev = settingsData.printConfig.barStations;
+                              const next = e.target.checked
+                                ? Array.from(new Set([...prev, st]))
+                                : prev.filter((x) => x !== st);
+                              setSettingsData({
+                                ...settingsData,
+                                printConfig: {
+                                  ...settingsData.printConfig,
+                                  barStations: next,
+                                },
+                              });
+                            }}
+                          />
+                          {st}
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <button
+                type="button"
+                className="btn mt-4"
+                onClick={async () => {
+                  try {
+                    const updated = await apiFetch('/api/v1/admin/settings', {
+                      method: 'PUT',
+                      body: {
+                        printConfig: settingsData.printConfig,
+                      },
+                      schema: AdminSettingsResponseSchema,
+                    });
+                    setSettingsData(updated);
+                    flash('Saved Kitchen Printer & KOT/BOT settings');
+                  } catch (err) {
+                    fail(err);
+                  }
+                }}
+              >
+                Save Printer Settings
+              </button>
             </div>
 
             <div className="grid2" style={{ gap: 20, alignItems: 'start' }}>

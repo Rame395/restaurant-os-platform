@@ -1,9 +1,16 @@
-import type { OrderLineStatus, OrderStatus } from '@shabankyo/shared';
-import type { CancelOrderRequest, TransitionOrderRequest } from '@shabankyo/shared';
+import {
+  PrintJobLineSnapshotSchema,
+  type CancelOrderRequest,
+  type OrderLineStatus,
+  type OrderStatus,
+  type PrintJobLineSnapshot,
+  type TransitionOrderRequest,
+} from '@shabankyo/shared';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../lib/errors.js';
 import { realtimeBus } from '../realtime/hub.js';
 import type { RequestContext } from '../tenant/context.js';
 import { verifySecret } from './auth.service.js';
+import { enqueueKotJobsForOrder, parsePrintConfig } from './print.service.js';
 
 export const ALLOWED_FORWARD: Record<OrderStatus, readonly OrderStatus[]> = {
   RECEIVED: ['PREPARING'],
@@ -164,7 +171,13 @@ export async function cancelOrVoidOrder(
   orderId: string,
   input: CancelOrderRequest,
 ): Promise<{ id: string; status: OrderStatus; version: number }> {
-  const order = await ctx.db.order.findUnique({ where: { id: orderId } });
+  const order = await ctx.db.order.findUnique({
+    where: { id: orderId },
+    include: {
+      table: { select: { tableNumber: true } },
+      lines: true,
+    },
+  });
   if (!order) throw new NotFoundError('Order not found');
 
   if (input.expectedVersion !== undefined && order.version !== input.expectedVersion) {
@@ -241,6 +254,42 @@ export async function cancelOrVoidOrder(
   const payload = { orderId, orderNumber: order.orderNumber, toStatus: input.targetStatus };
   realtimeBus.publish(ctx.tenant.id, 'kitchen', 'ORDER_CANCELLED', payload);
   realtimeBus.publish(ctx.tenant.id, 'display', 'ORDER_CANCELLED', payload);
+
+  const activeLines = (order.lines ?? []).filter((l) => l.status !== 'CANCELLED');
+  if (activeLines.length > 0 && ctx.db.settings) {
+    const settings = await ctx.db.settings.findUnique({ where: { id: 'default' } });
+    const printConfig = parsePrintConfig(settings?.printConfig);
+    if (printConfig.autoPrintKotOnOrder) {
+      const voidSnapshots: PrintJobLineSnapshot[] = activeLines.map((l) =>
+        PrintJobLineSnapshotSchema.parse({
+          menuItemId: l.menuItemId,
+          qty: l.qty,
+          name: l.itemNameSnapshot,
+          modifiers: Array.isArray(l.selectedModifiers) ? (l.selectedModifiers as string[]) : [],
+          allergens: l.allergensSnapshot,
+          kitchenNote: l.kitchenNote,
+          prepStation: l.prepStation,
+          unitPriceMinor: l.unitPriceMinor,
+          deltaType: 'VOID',
+        }),
+      );
+      await enqueueKotJobsForOrder(
+        ctx,
+        {
+          orderId: order.id,
+          orderNumber: order.orderNumber,
+          tableNumber: order.table?.tableNumber ?? null,
+          orderType: order.type,
+          orderSource: order.source,
+          waiterName: ctx.user?.name ?? authorizedManager.email,
+          guestName: order.guestName,
+        },
+        voidSnapshots,
+        'VOID',
+        printConfig,
+      );
+    }
+  }
 
   return { id: orderId, status: input.targetStatus, version: nextVersion };
 }

@@ -24,6 +24,7 @@ export function StaffBar({ user, rightSlot }: StaffBarProps) {
   const links: Array<[string, string]> = [
     ['/pos', 'Till'],
     ['/kitchen', 'Kitchen'],
+    ['/print-station', 'Print'],
     ['/floor', 'Floor'],
     ...(canViewSales ? ([['/sales', 'Sales']] as Array<[string, string]>) : []),
     ...(user.role === 'OWNER' || user.role === 'MANAGER' ? ([['/admin', 'Admin']] as Array<[string, string]>) : []),

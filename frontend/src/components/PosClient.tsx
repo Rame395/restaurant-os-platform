@@ -1845,6 +1845,30 @@ export function PosClient() {
             >
               Print bill
             </button>
+            {ticket.orderId && (
+              <button
+                type="button"
+                className="btn ghost"
+                disabled={sending || paying}
+                onClick={async () => {
+                  if (!ticket.orderId) return;
+                  try {
+                    const res = await apiFetch<{ jobs: Array<{ ticketNumber: string }> }>(
+                      `/api/v1/print/orders/${ticket.orderId}/reprint`,
+                      { method: 'POST' },
+                    );
+                    const nums = res.jobs.map((j) => j.ticketNumber).join(', ');
+                    toast(nums ? `Sent ${nums} to Print Station` : 'Queued KOT reprint');
+                  } catch (err) {
+                    toast(
+                      err instanceof ApiClientError ? err.message : 'Failed to queue KOT print',
+                    );
+                  }
+                }}
+              >
+                Print KOT
+              </button>
+            )}
             <button
               type="button"
               className="btn pay"

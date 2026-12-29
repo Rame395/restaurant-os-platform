@@ -14,7 +14,7 @@ const DisplayStreamQuerySchema = z.object({
   lastEventId: z.string().optional(),
 });
 
-const ALLOWED_CHANNELS = new Set(['kitchen', 'floor', 'display', 'pos']);
+const ALLOWED_CHANNELS = new Set(['kitchen', 'floor', 'display', 'pos', 'print']);
 
 function openSseStream(
   request: FastifyRequest,

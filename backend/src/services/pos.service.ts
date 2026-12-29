@@ -4,12 +4,14 @@ import {
   HeldTicketSchema,
   HeldTicketsListResponseSchema,
   KitchenOrdersResponseSchema,
+  PrintJobLineSnapshotSchema,
   StaffOrderViewSchema,
   type CreateHeldTicketRequest,
   type HeldTicket,
   type HeldTicketsListResponse,
   type KitchenOrdersResponse,
   type PosOrderLineInput,
+  type PrintJobLineSnapshot,
   type StaffOrderView,
   type UpsertPosOrderRequest,
 } from '@shabankyo/shared';
@@ -19,6 +21,11 @@ import { getNowInTimezone, zonedDateTimeToUtc } from '../lib/timezone.js';
 import { realtimeBus } from '../realtime/hub.js';
 import type { RequestContext } from '../tenant/context.js';
 import { validatePromo } from './offers.service.js';
+import {
+  computeKotLineDelta,
+  enqueueKotJobsForOrder,
+  parsePrintConfig,
+} from './print.service.js';
 
 function formatGuestInitial(name: string | null): string | null {
   if (!name) return null;
@@ -345,6 +352,7 @@ export async function createPosOrder(
   const publicToken = randomBytes(24).toString('hex');
   const now = new Date();
   let openedNewSession = false;
+  const printConfig = parsePrintConfig((settings as { printConfig?: unknown }).printConfig);
 
   const txResult = await ctx.db.$transaction(async (tx) => {
     const auto86Slugs = await decrementStockForOrder(tx, ctx, input.lines, itemMap);
@@ -427,6 +435,7 @@ export async function createPosOrder(
           create: preparedLines.map((l) => ({
             ...l,
             status: 'RECEIVED',
+            printedQty: printConfig.autoPrintKotOnOrder ? l.qty : 0,
           })),
         },
         statusEvents: {
@@ -459,6 +468,37 @@ export async function createPosOrder(
       orderId: serialized.id,
     });
     realtimeBus.publish(ctx.tenant.id, 'public-floor', 'FLOOR_UPDATED', {});
+  }
+
+  if (printConfig.autoPrintKotOnOrder) {
+    const snapshots: PrintJobLineSnapshot[] = preparedLines.map((l) =>
+      PrintJobLineSnapshotSchema.parse({
+        menuItemId: l.menuItemId,
+        qty: l.qty,
+        name: l.itemNameSnapshot,
+        modifiers: l.selectedModifiers,
+        allergens: l.allergensSnapshot,
+        kitchenNote: l.kitchenNote,
+        prepStation: l.prepStation,
+        unitPriceMinor: l.unitPriceMinor,
+        deltaType: 'ADD',
+      }),
+    );
+    await enqueueKotJobsForOrder(
+      ctx,
+      {
+        orderId: serialized.id,
+        orderNumber: serialized.orderNumber,
+        tableNumber: serialized.tableNumber,
+        orderType: serialized.type,
+        orderSource: serialized.source,
+        waiterName: ctx.user?.name ?? null,
+        guestName: serialized.guestInitial,
+      },
+      snapshots,
+      'NEW',
+      printConfig,
+    );
   }
 
   return serialized;
@@ -513,6 +553,37 @@ export async function updatePosOrder(
     input,
     settings,
   );
+  const printConfig = parsePrintConfig((settings as { printConfig?: unknown }).printConfig);
+
+  const prevSnapshots: PrintJobLineSnapshot[] = existing.lines
+    .filter((l) => l.status !== 'CANCELLED')
+    .map((l) =>
+      PrintJobLineSnapshotSchema.parse({
+        menuItemId: l.menuItemId ?? null,
+        qty: l.qty,
+        name: l.itemNameSnapshot ?? l.menuItemId ?? 'Item',
+        modifiers: Array.isArray(l.selectedModifiers) ? (l.selectedModifiers as string[]) : [],
+        allergens: Array.isArray(l.allergensSnapshot) ? l.allergensSnapshot : [],
+        kitchenNote: l.kitchenNote ?? null,
+        prepStation: l.prepStation ?? 'WOK',
+        unitPriceMinor: l.unitPriceMinor ?? 0,
+        deltaType: 'ADD',
+      }),
+    );
+  const nextSnapshots: PrintJobLineSnapshot[] = preparedLines.map((l) =>
+    PrintJobLineSnapshotSchema.parse({
+      menuItemId: l.menuItemId,
+      qty: l.qty,
+      name: l.itemNameSnapshot,
+      modifiers: l.selectedModifiers,
+      allergens: l.allergensSnapshot ?? [],
+      kitchenNote: l.kitchenNote,
+      prepStation: l.prepStation ?? 'WOK',
+      unitPriceMinor: l.unitPriceMinor,
+      deltaType: 'ADD',
+    }),
+  );
+  const kotDelta = computeKotLineDelta(prevSnapshots, nextSnapshots);
 
   const prevSig = lineSignature(
     existing.lines.map((l) => ({
@@ -592,6 +663,7 @@ export async function updatePosOrder(
         ...l,
         status: 'RECEIVED',
         isUpdatedLine: shouldRequeue,
+        printedQty: printConfig.autoPrintKotOnOrder ? l.qty : 0,
       })),
     });
 
@@ -619,6 +691,24 @@ export async function updatePosOrder(
     orderId: serialized.id,
     orderNumber: serialized.orderNumber,
   });
+
+  if (printConfig.autoPrintKotOnOrder) {
+    const orderMeta = {
+      orderId: serialized.id,
+      orderNumber: serialized.orderNumber,
+      tableNumber: serialized.tableNumber,
+      orderType: serialized.type,
+      orderSource: serialized.source,
+      waiterName: ctx.user?.name ?? null,
+      guestName: serialized.guestInitial,
+    };
+    if (kotDelta.added.length > 0) {
+      await enqueueKotJobsForOrder(ctx, orderMeta, kotDelta.added, 'ADDON', printConfig);
+    }
+    if (kotDelta.voided.length > 0) {
+      await enqueueKotJobsForOrder(ctx, orderMeta, kotDelta.voided, 'VOID', printConfig);
+    }
+  }
 
   return serialized;
 }

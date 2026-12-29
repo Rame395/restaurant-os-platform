@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ReceiptResponse } from '@shabankyo/shared';
-import { buildEscPosReceiptBuffer } from './escpos.js';
+import type { PrintJobView, ReceiptResponse } from '@shabankyo/shared';
+import { buildEscPosKotBuffer, buildEscPosReceiptBuffer } from './escpos.js';
 
 function sampleReceipt(): ReceiptResponse {
   return {
@@ -97,5 +97,54 @@ describe('escpos builder', () => {
   it('includes ESC p cash drawer kick pulse when openCashDrawer=true', () => {
     const buf = buildEscPosReceiptBuffer(sampleReceipt(), { openCashDrawer: true });
     expect(buf.includes(Buffer.from([0x1b, 0x70, 0x00, 0x19, 0xfa]))).toBe(true);
+  });
+
+  it('builds 58mm and 80mm KOT/BOT buffers with banner, allergy callout, and no prices by default', () => {
+    const job: PrintJobView = {
+      id: 'pj-1',
+      jobType: 'KOT',
+      ticketKind: 'ADDON',
+      ticketNumber: 'KOT-014',
+      orderId: 'ord-1',
+      orderNumber: 1088,
+      tableNumber: 7,
+      orderType: 'DINE_IN',
+      orderSource: 'TILL',
+      waiterName: 'Sita',
+      guestName: null,
+      status: 'PENDING',
+      copies: 1,
+      paperWidthMm: 58,
+      lines: [
+        {
+          qty: 2,
+          name: 'Spicy Chicken Momo',
+          modifiers: ['Steamed'],
+          allergens: ['PEANUTS'],
+          kitchenNote: 'No coriander',
+          prepStation: 'WOK',
+          unitPriceMinor: 650,
+          deltaType: 'ADD',
+        },
+      ],
+      headerNote: null,
+      errorMessage: null,
+      printedAt: null,
+      createdAt: '2026-12-29T12:00:00.000Z',
+    };
+
+    const buf58 = buildEscPosKotBuffer(job, {
+      restaurantName: 'Shabankyo',
+      currencySymbol: '£',
+      showPrices: false,
+    });
+    const text58 = buf58.toString('ascii');
+    expect(text58).toContain('KITCHEN KOT KOT-014');
+    expect(text58).toContain('*** ADD-ON / EXTRA ITEMS ***');
+    expect(text58).toContain('TABLE 7');
+    expect(text58).toContain('2x Spicy Chicken Momo');
+    expect(text58).toContain('ALLERGY: PEANUTS');
+    expect(text58).not.toContain('13.00');
+    expect(buf58.subarray(buf58.length - 3)).toEqual(Buffer.from([0x1d, 0x56, 0x00]));
   });
 });

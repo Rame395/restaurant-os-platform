@@ -12,6 +12,7 @@ import {
   FeatureFlagsSchema,
   GuestHubConfigSchema,
   OpeningHoursItemSchema,
+  PrintConfigSchema,
   ThemeTokensSchema,
 } from './settings.js';
 
@@ -488,6 +489,7 @@ export const AdminSettingsResponseSchema = z.object({
   themeTokens: ThemeTokensSchema,
   featureFlags: FeatureFlagsSchema,
   guestHubConfig: GuestHubConfigSchema.default({}),
+  printConfig: PrintConfigSchema.default({}),
 });
 export type AdminSettingsResponse = z.infer<typeof AdminSettingsResponseSchema>;
 
@@ -514,6 +516,7 @@ export const UpdateAdminSettingsRequestSchema = z.object({
   themeTokens: ThemeTokensSchema.optional(),
   featureFlags: FeatureFlagsSchema.optional(),
   guestHubConfig: GuestHubConfigSchema.optional(),
+  printConfig: PrintConfigSchema.optional(),
 });
 export type UpdateAdminSettingsRequest = z.infer<typeof UpdateAdminSettingsRequestSchema>;
 
