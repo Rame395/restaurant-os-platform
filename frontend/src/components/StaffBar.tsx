@@ -2,7 +2,11 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import type { AuthUser } from '@shabankyo/shared';
+import {
+  hasAnyAdminPermission,
+  resolveEffectivePermissions,
+  type AuthUser,
+} from '@shabankyo/shared';
 import { apiFetch } from '@/lib/api-client';
 import { BrandLogo } from './BrandLogo';
 
@@ -20,15 +24,21 @@ export function StaffBar({ user, rightSlot }: StaffBarProps) {
     router.replace('/staff/login');
   };
 
-  const canViewSales = user.role !== 'KITCHEN';
+  const perms =
+    user.permissions && user.permissions.length > 0
+      ? user.permissions
+      : resolveEffectivePermissions(user.role);
+
   const links: Array<[string, string]> = [
-    ['/pos', 'Till'],
-    ['/waiter', 'Waiter'],
-    ['/kitchen', 'Kitchen'],
-    ['/print-station', 'Print'],
-    ['/floor', 'Floor'],
-    ...(canViewSales ? ([['/sales', 'Sales']] as Array<[string, string]>) : []),
-    ...(user.role === 'OWNER' || user.role === 'MANAGER' ? ([['/admin', 'Admin']] as Array<[string, string]>) : []),
+    ...(perms.includes('POS_TILL') ? ([['/pos', 'Till']] as Array<[string, string]>) : []),
+    ...(perms.includes('WAITER_PAD') ? ([['/waiter', 'Waiter']] as Array<[string, string]>) : []),
+    ...(perms.includes('KITCHEN_KDS') ? ([['/kitchen', 'Kitchen']] as Array<[string, string]>) : []),
+    ...(perms.includes('PRINT_STATION') ? ([['/print-station', 'Print']] as Array<[string, string]>) : []),
+    ...(perms.includes('FLOOR_BOOKINGS') ? ([['/floor', 'Floor']] as Array<[string, string]>) : []),
+    ...(perms.includes('SALES_XREAD') ? ([['/sales', 'Sales']] as Array<[string, string]>) : []),
+    ...(user.role === 'OWNER' || hasAnyAdminPermission(perms)
+      ? ([['/admin', 'Admin']] as Array<[string, string]>)
+      : []),
   ];
 
   return (

@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { CreateDeviceTokenRequestSchema } from '@shabankyo/shared';
-import { requireRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
 import {
   createDeviceToken,
   getHallDisplayBoard,
@@ -16,7 +16,7 @@ const BoardQuerySchema = z.object({
 const IdParamSchema = z.object({ id: z.string().min(1) });
 
 export async function registerDisplayRoutes(app: FastifyInstance): Promise<void> {
-  const adminGuard = requireRole('OWNER', 'MANAGER');
+  const adminGuard = requirePermission('ADMIN_SETTINGS');
 
   app.get('/api/v1/display/board', async (request) => {
     const query = BoardQuerySchema.parse(request.query);

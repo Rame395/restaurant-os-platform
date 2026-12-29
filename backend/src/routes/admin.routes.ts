@@ -22,7 +22,7 @@ import {
   UpdateOpeningHoursRequestSchema,
   UpdateStaffRequestSchema,
 } from '@shabankyo/shared';
-import { requireRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
 import { ValidationError } from '../lib/errors.js';
 import {
   getMediaStorageStatus,
@@ -96,44 +96,50 @@ const MediaUploadQuerySchema = z.object({
 });
 
 export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
-  const adminGuard = requireRole('OWNER', 'MANAGER');
+  const menuGuard = requirePermission('ADMIN_MENU');
+  const tablesHoursGuard = requirePermission('ADMIN_TABLES_HOURS');
+  const tablesReadGuard = requirePermission('ADMIN_TABLES_HOURS', 'ADMIN_SETTINGS');
+  const promosGuard = requirePermission('ADMIN_PROMOS_OFFERS');
+  const staffGuard = requirePermission('ADMIN_STAFF');
+  const settingsGuard = requirePermission('ADMIN_SETTINGS');
+  const reportsGuard = requirePermission('ADMIN_REPORTS_FEEDBACK');
 
   /* Menu */
-  app.get('/api/v1/admin/menu', { preHandler: [adminGuard] }, async (request) => {
+  app.get('/api/v1/admin/menu', { preHandler: [menuGuard] }, async (request) => {
     return listAdminMenu(request.ctx);
   });
-  app.post('/api/v1/admin/menu/items', { preHandler: [adminGuard] }, async (request, reply) => {
+  app.post('/api/v1/admin/menu/items', { preHandler: [menuGuard] }, async (request, reply) => {
     const body = AdminMenuItemInputSchema.parse(request.body);
     const created = await createMenuItem(request.ctx, body);
     return reply.status(201).send(created);
   });
-  app.put('/api/v1/admin/menu/items/:id', { preHandler: [adminGuard] }, async (request) => {
+  app.put('/api/v1/admin/menu/items/:id', { preHandler: [menuGuard] }, async (request) => {
     const { id } = IdParamSchema.parse(request.params);
     const body = AdminMenuItemInputSchema.parse(request.body);
     return updateMenuItem(request.ctx, id, body);
   });
   app.patch(
     '/api/v1/admin/menu/items/:id/availability',
-    { preHandler: [adminGuard] },
+    { preHandler: [menuGuard] },
     async (request) => {
       const { id } = IdParamSchema.parse(request.params);
       const { isAvailable } = ToggleMenuAvailabilityRequestSchema.parse(request.body);
       return toggleMenuItemAvailability(request.ctx, id, isAvailable);
     },
   );
-  app.delete('/api/v1/admin/menu/items/:id', { preHandler: [adminGuard] }, async (request) => {
+  app.delete('/api/v1/admin/menu/items/:id', { preHandler: [menuGuard] }, async (request) => {
     const { id } = IdParamSchema.parse(request.params);
     await deleteMenuItem(request.ctx, id);
     return { ok: true };
   });
-  app.post('/api/v1/admin/menu/categories', { preHandler: [adminGuard] }, async (request, reply) => {
+  app.post('/api/v1/admin/menu/categories', { preHandler: [menuGuard] }, async (request, reply) => {
     const body = AdminMenuCategoryInputSchema.parse(request.body);
     const created = await createMenuCategory(request.ctx, body);
     return reply.status(201).send(created);
   });
   app.delete(
     '/api/v1/admin/menu/categories/:id',
-    { preHandler: [adminGuard] },
+    { preHandler: [menuGuard] },
     async (request) => {
       const { id } = IdParamSchema.parse(request.params);
       await deleteMenuCategory(request.ctx, id);
@@ -142,7 +148,7 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
   );
   app.post(
     '/api/v1/admin/menu/modifier-groups',
-    { preHandler: [adminGuard] },
+    { preHandler: [menuGuard] },
     async (request, reply) => {
       const body = AdminModifierGroupInputSchema.parse(request.body);
       const created = await createModifierGroup(request.ctx, body);
@@ -151,7 +157,7 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
   );
   app.delete(
     '/api/v1/admin/menu/modifier-groups/:id',
-    { preHandler: [adminGuard] },
+    { preHandler: [menuGuard] },
     async (request) => {
       const { id } = IdParamSchema.parse(request.params);
       await deleteModifierGroup(request.ctx, id);
@@ -160,12 +166,12 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
   );
 
   /* Floors, Tables & Zones */
-  app.get('/api/v1/admin/tables', { preHandler: [adminGuard] }, async (request) => {
+  app.get('/api/v1/admin/tables', { preHandler: [tablesReadGuard] }, async (request) => {
     return listAdminTables(request.ctx);
   });
   app.post(
     '/api/v1/admin/floors',
-    { preHandler: [adminGuard], bodyLimit: 3 * 1024 * 1024 },
+    { preHandler: [tablesHoursGuard], bodyLimit: 3 * 1024 * 1024 },
     async (request, reply) => {
       const body = AdminFloorInputSchema.parse(request.body);
       const created = await createFloor(request.ctx, body);
@@ -174,21 +180,21 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
   );
   app.put(
     '/api/v1/admin/floors/:id',
-    { preHandler: [adminGuard], bodyLimit: 3 * 1024 * 1024 },
+    { preHandler: [tablesHoursGuard], bodyLimit: 3 * 1024 * 1024 },
     async (request) => {
       const { id } = IdParamSchema.parse(request.params);
       const body = AdminFloorUpdateSchema.parse(request.body);
       return updateFloor(request.ctx, id, body);
     },
   );
-  app.delete('/api/v1/admin/floors/:id', { preHandler: [adminGuard] }, async (request) => {
+  app.delete('/api/v1/admin/floors/:id', { preHandler: [tablesHoursGuard] }, async (request) => {
     const { id } = IdParamSchema.parse(request.params);
     await deleteFloor(request.ctx, id);
     return { ok: true };
   });
   app.put(
     '/api/v1/admin/floors/:id/layout',
-    { preHandler: [adminGuard], bodyLimit: 3 * 1024 * 1024 },
+    { preHandler: [tablesHoursGuard], bodyLimit: 3 * 1024 * 1024 },
     async (request) => {
       const { id } = IdParamSchema.parse(request.params);
       const body = AdminFloorLayoutSaveSchema.parse(request.body);
@@ -197,40 +203,40 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
   );
   app.put(
     '/api/v1/admin/floors/:id/360',
-    { preHandler: [adminGuard], bodyLimit: 3 * 1024 * 1024 },
+    { preHandler: [tablesHoursGuard], bodyLimit: 3 * 1024 * 1024 },
     async (request) => {
       const { id } = IdParamSchema.parse(request.params);
       const body = SaveFloor360CalibrationSchema.parse(request.body);
       return saveFloor360Calibration(request.ctx, id, body);
     },
   );
-  app.post('/api/v1/admin/zones', { preHandler: [adminGuard] }, async (request, reply) => {
+  app.post('/api/v1/admin/zones', { preHandler: [tablesHoursGuard] }, async (request, reply) => {
     const body = AdminZoneInputSchema.parse(request.body);
     const created = await createFloorZone(request.ctx, body);
     return reply.status(201).send(created);
   });
-  app.post('/api/v1/admin/tables', { preHandler: [adminGuard] }, async (request, reply) => {
+  app.post('/api/v1/admin/tables', { preHandler: [tablesHoursGuard] }, async (request, reply) => {
     const body = AdminTableInputSchema.parse(request.body);
     const created = await createDiningTable(request.ctx, body);
     return reply.status(201).send(created);
   });
-  app.put('/api/v1/admin/tables/:id', { preHandler: [adminGuard] }, async (request) => {
+  app.put('/api/v1/admin/tables/:id', { preHandler: [tablesHoursGuard] }, async (request) => {
     const { id } = IdParamSchema.parse(request.params);
     const body = AdminTableInputSchema.parse(request.body);
     return updateDiningTable(request.ctx, id, body);
   });
-  app.delete('/api/v1/admin/tables/:id', { preHandler: [adminGuard] }, async (request) => {
+  app.delete('/api/v1/admin/tables/:id', { preHandler: [tablesHoursGuard] }, async (request) => {
     const { id } = IdParamSchema.parse(request.params);
     await deleteDiningTable(request.ctx, id);
     return { ok: true };
   });
-  app.get('/api/v1/admin/tables/:id/qr-link', { preHandler: [adminGuard] }, async (request) => {
+  app.get('/api/v1/admin/tables/:id/qr-link', { preHandler: [tablesHoursGuard] }, async (request) => {
     const { id } = IdParamSchema.parse(request.params);
     return getTableQrLink(request.ctx, id);
   });
   app.post(
     '/api/v1/admin/tables/combinations',
-    { preHandler: [adminGuard] },
+    { preHandler: [tablesHoursGuard] },
     async (request, reply) => {
       const body = AdminCombinableGroupInputSchema.parse(request.body);
       const created = await createCombinableGroup(request.ctx, body);
@@ -239,7 +245,7 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
   );
   app.delete(
     '/api/v1/admin/tables/combinations/:id',
-    { preHandler: [adminGuard] },
+    { preHandler: [tablesHoursGuard] },
     async (request) => {
       const { id } = IdParamSchema.parse(request.params);
       await deleteCombinableGroup(request.ctx, id);
@@ -248,80 +254,80 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
   );
 
   /* Opening Hours & Special Days */
-  app.get('/api/v1/admin/hours', { preHandler: [adminGuard] }, async (request) => {
+  app.get('/api/v1/admin/hours', { preHandler: [tablesHoursGuard] }, async (request) => {
     return getAdminHours(request.ctx);
   });
-  app.put('/api/v1/admin/hours', { preHandler: [adminGuard] }, async (request) => {
+  app.put('/api/v1/admin/hours', { preHandler: [tablesHoursGuard] }, async (request) => {
     const body = UpdateOpeningHoursRequestSchema.parse(request.body);
     return updateOpeningHours(request.ctx, body);
   });
-  app.post('/api/v1/admin/special-days', { preHandler: [adminGuard] }, async (request, reply) => {
+  app.post('/api/v1/admin/special-days', { preHandler: [tablesHoursGuard] }, async (request, reply) => {
     const body = CreateSpecialDayRequestSchema.parse(request.body);
     await createSpecialDay(request.ctx, body);
     return reply.status(201).send({ ok: true });
   });
-  app.delete('/api/v1/admin/special-days/:id', { preHandler: [adminGuard] }, async (request) => {
+  app.delete('/api/v1/admin/special-days/:id', { preHandler: [tablesHoursGuard] }, async (request) => {
     const { id } = IdParamSchema.parse(request.params);
     await deleteSpecialDay(request.ctx, id);
     return { ok: true };
   });
 
   /* Promos & Offers */
-  app.get('/api/v1/admin/promos', { preHandler: [adminGuard] }, async (request) => {
+  app.get('/api/v1/admin/promos', { preHandler: [promosGuard] }, async (request) => {
     return listAdminPromos(request.ctx);
   });
-  app.post('/api/v1/admin/promos', { preHandler: [adminGuard] }, async (request, reply) => {
+  app.post('/api/v1/admin/promos', { preHandler: [promosGuard] }, async (request, reply) => {
     const body = AdminPromoInputSchema.parse(request.body);
     const created = await createPromo(request.ctx, body);
     return reply.status(201).send(created);
   });
-  app.put('/api/v1/admin/promos/:id', { preHandler: [adminGuard] }, async (request) => {
+  app.put('/api/v1/admin/promos/:id', { preHandler: [promosGuard] }, async (request) => {
     const { id } = IdParamSchema.parse(request.params);
     const body = AdminPromoInputSchema.parse(request.body);
     return updatePromo(request.ctx, id, body);
   });
-  app.delete('/api/v1/admin/promos/:id', { preHandler: [adminGuard] }, async (request) => {
+  app.delete('/api/v1/admin/promos/:id', { preHandler: [promosGuard] }, async (request) => {
     const { id } = IdParamSchema.parse(request.params);
     await deletePromo(request.ctx, id);
     return { ok: true };
   });
 
-  app.get('/api/v1/admin/offers', { preHandler: [adminGuard] }, async (request) => {
+  app.get('/api/v1/admin/offers', { preHandler: [promosGuard] }, async (request) => {
     return listAdminOffers(request.ctx);
   });
-  app.post('/api/v1/admin/offers', { preHandler: [adminGuard] }, async (request, reply) => {
+  app.post('/api/v1/admin/offers', { preHandler: [promosGuard] }, async (request, reply) => {
     const body = AdminOfferInputSchema.parse(request.body);
     const created = await createOffer(request.ctx, body);
     return reply.status(201).send(created);
   });
-  app.put('/api/v1/admin/offers/:id', { preHandler: [adminGuard] }, async (request) => {
+  app.put('/api/v1/admin/offers/:id', { preHandler: [promosGuard] }, async (request) => {
     const { id } = IdParamSchema.parse(request.params);
     const body = AdminOfferInputSchema.parse(request.body);
     return updateOffer(request.ctx, id, body);
   });
-  app.delete('/api/v1/admin/offers/:id', { preHandler: [adminGuard] }, async (request) => {
+  app.delete('/api/v1/admin/offers/:id', { preHandler: [promosGuard] }, async (request) => {
     const { id } = IdParamSchema.parse(request.params);
     await deleteOffer(request.ctx, id);
     return { ok: true };
   });
 
   /* Staff */
-  app.get('/api/v1/admin/staff', { preHandler: [adminGuard] }, async (request) => {
+  app.get('/api/v1/admin/staff', { preHandler: [staffGuard] }, async (request) => {
     return listAdminStaff(request.ctx);
   });
-  app.post('/api/v1/admin/staff', { preHandler: [adminGuard] }, async (request, reply) => {
+  app.post('/api/v1/admin/staff', { preHandler: [staffGuard] }, async (request, reply) => {
     const body = CreateStaffRequestSchema.parse(request.body);
     const created = await createStaffMember(request.ctx, body);
     return reply.status(201).send(created);
   });
-  app.put('/api/v1/admin/staff/:id', { preHandler: [adminGuard] }, async (request) => {
+  app.put('/api/v1/admin/staff/:id', { preHandler: [staffGuard] }, async (request) => {
     const { id } = IdParamSchema.parse(request.params);
     const body = UpdateStaffRequestSchema.parse(request.body);
     return updateStaffMember(request.ctx, id, body);
   });
   app.post(
     '/api/v1/admin/staff/:id/revoke-sessions',
-    { preHandler: [adminGuard] },
+    { preHandler: [staffGuard] },
     async (request) => {
       const { id } = IdParamSchema.parse(request.params);
       await revokeStaffSessions(request.ctx, id);
@@ -330,20 +336,20 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
   );
 
   /* Settings */
-  app.get('/api/v1/admin/settings', { preHandler: [adminGuard] }, async (request) => {
+  app.get('/api/v1/admin/settings', { preHandler: [settingsGuard] }, async (request) => {
     return getAdminSettings(request.ctx);
   });
-  app.put('/api/v1/admin/settings', { preHandler: [adminGuard] }, async (request) => {
+  app.put('/api/v1/admin/settings', { preHandler: [settingsGuard] }, async (request) => {
     const body = UpdateAdminSettingsRequestSchema.parse(request.body);
     return updateAdminSettings(request.ctx, body);
   });
 
   /* Reports & Audit Log */
-  app.get('/api/v1/admin/reports', { preHandler: [adminGuard] }, async (request) => {
+  app.get('/api/v1/admin/reports', { preHandler: [reportsGuard] }, async (request) => {
     const query = ReportQuerySchema.parse(request.query);
     return getAdminReport(request.ctx, query);
   });
-  app.get('/api/v1/admin/reports/csv', { preHandler: [adminGuard] }, async (request, reply) => {
+  app.get('/api/v1/admin/reports/csv', { preHandler: [reportsGuard] }, async (request, reply) => {
     const query = ReportQuerySchema.parse(request.query);
     const { filename, csv } = await exportReportCsv(request.ctx, query);
     return reply
@@ -351,19 +357,23 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
       .header('Content-Disposition', `attachment; filename="${filename}"`)
       .send(csv);
   });
-  app.get('/api/v1/admin/audit-logs', { preHandler: [adminGuard] }, async (request) => {
+  app.get('/api/v1/admin/audit-logs', { preHandler: [reportsGuard] }, async (request) => {
     const query = AuditQuerySchema.parse(request.query);
     return listAuditLogs(request.ctx, query);
   });
 
   /* Media Uploads (S3-compatible Backblaze B2 / Cloudflare R2 / AWS S3) */
-  app.get('/api/v1/admin/media/status', { preHandler: [adminGuard] }, async () => {
-    return getMediaStorageStatus();
-  });
+  app.get(
+    '/api/v1/admin/media/status',
+    { preHandler: [requirePermission('ADMIN_MENU', 'ADMIN_SETTINGS', 'ADMIN_TABLES_HOURS')] },
+    async () => {
+      return getMediaStorageStatus();
+    },
+  );
   app.post(
     '/api/v1/admin/media/upload',
     {
-      preHandler: [adminGuard],
+      preHandler: [requirePermission('ADMIN_MENU', 'ADMIN_SETTINGS', 'ADMIN_TABLES_HOURS')],
       config: {
         rateLimit: {
           max: 30,
@@ -398,11 +408,11 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
   );
 
   /* UK GDPR */
-  app.get('/api/v1/admin/gdpr/export', { preHandler: [adminGuard] }, async (request) => {
+  app.get('/api/v1/admin/gdpr/export', { preHandler: [settingsGuard] }, async (request) => {
     const { email } = GdprEmailSchema.parse(request.query);
     return exportCustomerDataByEmail(request.ctx, email);
   });
-  app.post('/api/v1/admin/gdpr/delete', { preHandler: [adminGuard] }, async (request) => {
+  app.post('/api/v1/admin/gdpr/delete', { preHandler: [settingsGuard] }, async (request) => {
     const { email } = GdprEmailSchema.parse(request.body);
     await deleteCustomerDataByEmail(request.ctx, email);
     return { ok: true };

@@ -5,7 +5,7 @@ import {
   MoveTableRequestSchema,
   SeatWalkInRequestSchema,
 } from '@shabankyo/shared';
-import { requireRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
 import {
   clearTable,
   getStaffFloorState,
@@ -26,7 +26,7 @@ const IdParamSchema = z.object({
 });
 
 export async function registerFloorRoutes(app: FastifyInstance): Promise<void> {
-  const floorGuard = requireRole('OWNER', 'MANAGER', 'WAITER', 'CASHIER');
+  const floorGuard = requirePermission('FLOOR_BOOKINGS', 'POS_TILL', 'WAITER_PAD');
 
   app.get('/api/v1/floor', { preHandler: [floorGuard] }, async (request) => {
     const { date } = FloorQuerySchema.parse(request.query);

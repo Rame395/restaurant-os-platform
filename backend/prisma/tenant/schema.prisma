@@ -437,14 +437,16 @@ model Customer {
 }
 
 model StaffUser {
-  id            String             @id @default(cuid())
-  name          String
-  email         String             @unique
-  role          StaffRole
-  passwordHash  String
-  pinHash       String
-  active        Boolean            @default(true)
-  tokenVersion  Int                @default(1)
+  id                   String             @id @default(cuid())
+  name                 String
+  email                String             @unique
+  role                 StaffRole
+  permissions          String[]           @default([])
+  hasCustomPermissions Boolean            @default(false)
+  passwordHash         String
+  pinHash              String
+  active               Boolean            @default(true)
+  tokenVersion         Int                @default(1)
   lastLoginAt   DateTime?
   createdAt     DateTime           @default(now())
   updatedAt     DateTime           @updatedAt

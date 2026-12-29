@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { StaffRoleSchema } from '../enums.js';
+import { StaffPermissionSchema, StaffRoleSchema } from '../enums.js';
 
 export const EmailLoginRequestSchema = z.object({
   email: z.string().trim().email(),
@@ -25,6 +25,7 @@ export const AuthUserSchema = z.object({
   name: z.string(),
   email: z.string().email(),
   role: StaffRoleSchema,
+  permissions: z.array(StaffPermissionSchema).default([]),
   tenantId: z.string(),
   tenantSlug: z.string(),
   tenantName: z.string(),

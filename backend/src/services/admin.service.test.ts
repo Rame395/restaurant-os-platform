@@ -5,12 +5,14 @@ import {
   createFloor,
   createMenuItem,
   createPromo,
+  createStaffMember,
   saveFloor360Calibration,
   saveFloorLayout,
   toggleMenuItemAvailability,
   updateAdminSettings,
   updateStaffMember,
 } from './admin.service.js';
+import { hashSecret } from './auth.service.js';
 
 function makeCtx(db: unknown, role: 'OWNER' | 'MANAGER' = 'OWNER'): RequestContext {
   return {
@@ -450,6 +452,104 @@ describe('admin.service', () => {
     expect(auditCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ action: 'FLOOR_360_CALIBRATED' }),
+      }),
+    );
+  });
+
+  it('rejects duplicate active PINs and updates staff email, credentials, and custom permissions', async () => {
+    const existingPinHash = await hashSecret('3333');
+    const createMock = vi.fn().mockResolvedValue({
+      id: 'st-2',
+      name: 'Maya',
+      email: 'maya@shabankyo.local',
+      role: 'WAITER',
+      permissions: ['WAITER_PAD', 'PRINT_STATION'],
+      hasCustomPermissions: true,
+      active: true,
+      createdAt: new Date('2026-12-29T10:00:00.000Z'),
+    });
+    const updateMock = vi.fn().mockResolvedValue({
+      id: 'st-2',
+      name: 'Maya Gurung',
+      email: 'maya.g@shabankyo.local',
+      role: 'WAITER',
+      permissions: ['WAITER_PAD', 'SALES_XREAD'],
+      hasCustomPermissions: true,
+      active: true,
+      lastLoginAt: null,
+      createdAt: new Date('2026-12-29T10:00:00.000Z'),
+    });
+    const auditCreate = vi.fn().mockResolvedValue({});
+
+    const ctx = makeCtx({
+      staffUser: {
+        findUnique: vi
+          .fn()
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce({
+            id: 'st-2',
+            name: 'Maya',
+            email: 'maya@shabankyo.local',
+            role: 'WAITER',
+            permissions: ['WAITER_PAD'],
+            hasCustomPermissions: true,
+            active: true,
+          }),
+        findFirst: vi.fn().mockResolvedValue(null),
+        findMany: vi
+          .fn()
+          .mockResolvedValueOnce([{ id: 'st-other', pinHash: existingPinHash }])
+          .mockResolvedValueOnce([{ id: 'st-other', pinHash: existingPinHash }])
+          .mockResolvedValueOnce([{ id: 'st-other', pinHash: existingPinHash }]),
+      },
+      $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
+        fn({
+          staffUser: { create: createMock, update: updateMock },
+          auditLog: { create: auditCreate },
+        }),
+      ),
+    });
+
+    await expect(
+      createStaffMember(ctx, {
+        name: 'Maya',
+        email: 'maya@shabankyo.local',
+        role: 'WAITER',
+        password: 'password123',
+        pin: '3333',
+        active: true,
+      }),
+    ).rejects.toMatchObject({ statusCode: 409 });
+
+    const created = await createStaffMember(ctx, {
+      name: 'Maya',
+      email: 'maya@shabankyo.local',
+      role: 'WAITER',
+      password: 'password123',
+      pin: '7788',
+      permissions: ['WAITER_PAD', 'PRINT_STATION'],
+      hasCustomPermissions: true,
+      active: true,
+    });
+    expect(created.permissions).toEqual(['WAITER_PAD', 'PRINT_STATION']);
+    expect(created.hasCustomPermissions).toBe(true);
+
+    const updated = await updateStaffMember(ctx, 'st-2', {
+      name: 'Maya Gurung',
+      email: 'MAYA.G@shabankyo.local',
+      pin: '8899',
+      permissions: ['WAITER_PAD', 'SALES_XREAD'],
+      hasCustomPermissions: true,
+    });
+    expect(updated.email).toBe('maya.g@shabankyo.local');
+    expect(updated.permissions).toEqual(['WAITER_PAD', 'SALES_XREAD']);
+    expect(updateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          email: 'maya.g@shabankyo.local',
+          tokenVersion: { increment: 1 },
+        }),
       }),
     );
   });

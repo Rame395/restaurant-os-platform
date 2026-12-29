@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   AuthResponseSchema,
+  getDefaultLandingRoute,
+  resolveEffectivePermissions,
   StaffListResponseSchema,
   type StaffMemberPublic,
 } from '@shabankyo/shared';
@@ -44,7 +46,7 @@ export default function StaffLoginPage() {
     }
     setSubmitting(true);
     try {
-      await apiFetch('/api/v1/auth/pin', {
+      const res = await apiFetch('/api/v1/auth/pin', {
         method: 'POST',
         body: {
           ...(selectedStaffId ? { staffId: selectedStaffId } : {}),
@@ -52,7 +54,11 @@ export default function StaffLoginPage() {
         },
         schema: AuthResponseSchema,
       });
-      router.push('/pos');
+      const perms =
+        res.user.permissions.length > 0
+          ? res.user.permissions
+          : resolveEffectivePermissions(res.user.role);
+      router.push(getDefaultLandingRoute(perms));
       router.refresh();
     } catch (err) {
       setError(
@@ -70,12 +76,16 @@ export default function StaffLoginPage() {
     setError(null);
     setSubmitting(true);
     try {
-      await apiFetch('/api/v1/auth/login', {
+      const res = await apiFetch('/api/v1/auth/login', {
         method: 'POST',
         body: { email, password },
         schema: AuthResponseSchema,
       });
-      router.push('/pos');
+      const perms =
+        res.user.permissions.length > 0
+          ? res.user.permissions
+          : resolveEffectivePermissions(res.user.role);
+      router.push(getDefaultLandingRoute(perms));
       router.refresh();
     } catch (err) {
       setError(

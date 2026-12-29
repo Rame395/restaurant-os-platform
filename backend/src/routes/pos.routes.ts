@@ -8,7 +8,7 @@ import {
   UpsertPosOrderRequestSchema,
 } from '@shabankyo/shared';
 import { executeIdempotent } from '../lib/idempotency.js';
-import { requireAuth, requireRole } from '../middleware/auth.js';
+import { requireAuth, requirePermission } from '../middleware/auth.js';
 import {
   cancelOrVoidOrder,
   transitionOrderStatus,
@@ -27,8 +27,8 @@ const IdParamSchema = z.object({ id: z.string().min(1) });
 const LineParamSchema = z.object({ id: z.string().min(1), lineId: z.string().min(1) });
 
 export async function registerPosRoutes(app: FastifyInstance): Promise<void> {
-  const posGuard = requireRole('OWNER', 'MANAGER', 'WAITER', 'CASHIER');
-  const kdsOrPosGuard = requireRole('OWNER', 'MANAGER', 'WAITER', 'KITCHEN', 'CASHIER');
+  const posGuard = requirePermission('POS_TILL', 'WAITER_PAD');
+  const kdsOrPosGuard = requirePermission('KITCHEN_KDS', 'POS_TILL', 'WAITER_PAD');
 
   app.get('/api/v1/orders', { preHandler: [requireAuth] }, async (request) => {
     return listKitchenAndPosOrders(request.ctx);

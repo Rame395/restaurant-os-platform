@@ -21,6 +21,7 @@ import {
   GuestHubConfigSchema,
   PanoramaSpotSchema,
   PrintConfigSchema,
+  resolveEffectivePermissions,
   TableQrLinkResponseSchema,
   ThemeTokensSchema,
   type AdminCombinableGroupInput,
@@ -70,7 +71,7 @@ import {
 import type { Prisma } from '../generated/tenant-client/index.js';
 import { realtimeBus } from '../realtime/hub.js';
 import type { RequestContext } from '../tenant/context.js';
-import { hashSecret } from './auth.service.js';
+import { hashSecret, verifySecret } from './auth.service.js';
 import { signTableQrToken } from '../lib/qr-token.js';
 
 function slugify(value: string): string {
@@ -1861,6 +1862,28 @@ export async function deleteOffer(ctx: RequestContext, id: string): Promise<void
 
 /* ---------- Staff CRUD ---------- */
 
+async function assertUniqueActivePin(
+  db: RequestContext['db'],
+  pin: string,
+  excludeStaffId?: string,
+): Promise<void> {
+  if (!db.staffUser?.findMany) return;
+  const activeStaff = await db.staffUser.findMany({
+    where: {
+      active: true,
+      ...(excludeStaffId ? { id: { not: excludeStaffId } } : {}),
+    },
+    select: { id: true, pinHash: true },
+  });
+  for (const s of activeStaff) {
+    if (s.pinHash && (await verifySecret(s.pinHash, pin))) {
+      throw new ConflictError(
+        'Another active staff member already uses this PIN. Choose a unique PIN.',
+      );
+    }
+  }
+}
+
 export async function listAdminStaff(ctx: RequestContext): Promise<AdminStaffListResponse> {
   const staff = await ctx.db.staffUser.findMany({
     orderBy: [{ role: 'asc' }, { name: 'asc' }],
@@ -1872,6 +1895,8 @@ export async function listAdminStaff(ctx: RequestContext): Promise<AdminStaffLis
         name: s.name,
         email: s.email,
         role: s.role,
+        permissions: resolveEffectivePermissions(s.role, s.permissions, s.hasCustomPermissions),
+        hasCustomPermissions: s.hasCustomPermissions ?? false,
         active: s.active,
         lastLoginAt: s.lastLoginAt ? s.lastLoginAt.toISOString() : null,
         createdAt: s.createdAt.toISOString(),
@@ -1892,6 +1917,14 @@ export async function createStaffMember(
   const dup = await ctx.db.staffUser.findUnique({ where: { email } });
   if (dup) throw new ConflictError(`Staff email "${email}" already exists`);
 
+  await assertUniqueActivePin(ctx.db, input.pin);
+
+  const isOwner = input.role === 'OWNER';
+  const hasCustom = !isOwner && Boolean(input.hasCustomPermissions || input.permissions);
+  const storedPermissions = hasCustom
+    ? Array.from(new Set(input.permissions ?? []))
+    : [];
+
   const [passwordHash, pinHash] = await Promise.all([
     hashSecret(input.password),
     hashSecret(input.pin),
@@ -1900,9 +1933,11 @@ export async function createStaffMember(
   const created = await ctx.db.$transaction(async (tx) => {
     const member = await tx.staffUser.create({
       data: {
-        name: input.name,
+        name: input.name.trim(),
         email,
         role: input.role,
+        permissions: storedPermissions,
+        hasCustomPermissions: hasCustom,
         passwordHash,
         pinHash,
         active: input.active,
@@ -1914,7 +1949,16 @@ export async function createStaffMember(
       'STAFF_CREATED',
       'StaffUser',
       member.id,
-      { email: member.email, role: member.role },
+      {
+        email: member.email,
+        role: member.role,
+        hasCustomPermissions: member.hasCustomPermissions,
+        permissionsCount: resolveEffectivePermissions(
+          member.role,
+          member.permissions,
+          member.hasCustomPermissions,
+        ).length,
+      },
     );
     return member;
   });
@@ -1924,6 +1968,12 @@ export async function createStaffMember(
     name: created.name,
     email: created.email,
     role: created.role,
+    permissions: resolveEffectivePermissions(
+      created.role,
+      created.permissions,
+      created.hasCustomPermissions,
+    ),
+    hasCustomPermissions: created.hasCustomPermissions,
     active: created.active,
     lastLoginAt: null,
     createdAt: created.createdAt.toISOString(),
@@ -1942,7 +1992,8 @@ export async function updateStaffMember(
     throw new ForbiddenError('Only an Owner can modify Owner accounts or roles');
   }
 
-  const demotingOwner = existing.role === 'OWNER' && input.role && input.role !== 'OWNER';
+  const nextRole = input.role ?? existing.role;
+  const demotingOwner = existing.role === 'OWNER' && nextRole !== 'OWNER';
   const deactivatingOwner = existing.role === 'OWNER' && input.active === false;
   if (demotingOwner || deactivatingOwner) {
     const otherActiveOwners = await ctx.db.staffUser.count({
@@ -1953,19 +2004,56 @@ export async function updateStaffMember(
     }
   }
 
+  let nextEmail: string | undefined;
+  if (input.email) {
+    const normalized = input.email.trim().toLowerCase();
+    if (normalized !== existing.email) {
+      const dup = await ctx.db.staffUser.findFirst({
+        where: { email: normalized, id: { not: id } },
+      });
+      if (dup) throw new ConflictError(`Staff email "${normalized}" already exists`);
+      nextEmail = normalized;
+    }
+  }
+
+  if (input.pin) {
+    await assertUniqueActivePin(ctx.db, input.pin, id);
+  }
+
+  let permUpdate:
+    | { permissions?: string[]; hasCustomPermissions?: boolean }
+    | undefined;
+  if (nextRole === 'OWNER') {
+    permUpdate = { permissions: [], hasCustomPermissions: false };
+  } else if (input.hasCustomPermissions === false) {
+    permUpdate = { permissions: [], hasCustomPermissions: false };
+  } else if (input.permissions !== undefined || input.hasCustomPermissions === true) {
+    permUpdate = {
+      permissions: Array.from(new Set(input.permissions ?? [])),
+      hasCustomPermissions: true,
+    };
+  }
+
   const nextPasswordHash = input.password ? await hashSecret(input.password) : undefined;
   const nextPinHash = input.pin ? await hashSecret(input.pin) : undefined;
   const bumpVersion = Boolean(
-    input.password || input.pin || input.role !== undefined || input.active !== undefined,
+    nextEmail ||
+      input.password ||
+      input.pin ||
+      input.role !== undefined ||
+      input.active !== undefined ||
+      permUpdate !== undefined,
   );
 
   const updated = await ctx.db.$transaction(async (tx) => {
     const member = await tx.staffUser.update({
       where: { id },
       data: {
-        ...(input.name ? { name: input.name } : {}),
+        ...(input.name ? { name: input.name.trim() } : {}),
+        ...(nextEmail ? { email: nextEmail } : {}),
         ...(input.role ? { role: input.role } : {}),
         ...(input.active !== undefined ? { active: input.active } : {}),
+        ...(permUpdate ?? {}),
         ...(nextPasswordHash ? { passwordHash: nextPasswordHash } : {}),
         ...(nextPinHash ? { pinHash: nextPinHash } : {}),
         ...(bumpVersion ? { tokenVersion: { increment: 1 } } : {}),
@@ -1981,8 +2069,10 @@ export async function updateStaffMember(
         email: member.email,
         role: member.role,
         active: member.active,
+        emailChanged: Boolean(nextEmail),
         pinChanged: Boolean(input.pin),
         passwordChanged: Boolean(input.password),
+        permissionsUpdated: Boolean(permUpdate),
       },
     );
     return member;
@@ -1993,6 +2083,12 @@ export async function updateStaffMember(
     name: updated.name,
     email: updated.email,
     role: updated.role,
+    permissions: resolveEffectivePermissions(
+      updated.role,
+      updated.permissions,
+      updated.hasCustomPermissions,
+    ),
+    hasCustomPermissions: updated.hasCustomPermissions ?? false,
     active: updated.active,
     lastLoginAt: updated.lastLoginAt ? updated.lastLoginAt.toISOString() : null,
     createdAt: updated.createdAt.toISOString(),

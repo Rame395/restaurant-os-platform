@@ -3,6 +3,7 @@ import {
   AllergenSchema,
   OfferTypeSchema,
   PrepStationSchema,
+  StaffPermissionSchema,
   StaffRoleSchema,
   TableShapeSchema,
   TableStatusSchema,
@@ -428,6 +429,8 @@ export const AdminStaffViewSchema = z.object({
   name: z.string(),
   email: z.string(),
   role: StaffRoleSchema,
+  permissions: z.array(StaffPermissionSchema).default([]),
+  hasCustomPermissions: z.boolean().default(false),
   active: z.boolean(),
   lastLoginAt: z.string().nullable(),
   createdAt: z.string(),
@@ -440,16 +443,21 @@ export const CreateStaffRequestSchema = z.object({
   role: StaffRoleSchema,
   password: z.string().min(8).max(100),
   pin: z.string().trim().regex(/^\d{4,8}$/, 'PIN must be 4 to 8 digits'),
+  permissions: z.array(StaffPermissionSchema).optional(),
+  hasCustomPermissions: z.boolean().optional(),
   active: z.boolean().default(true),
 });
 export type CreateStaffRequest = z.infer<typeof CreateStaffRequestSchema>;
 
 export const UpdateStaffRequestSchema = z.object({
   name: z.string().trim().min(2).max(100).optional(),
+  email: z.string().trim().email().max(160).optional(),
   role: StaffRoleSchema.optional(),
   active: z.boolean().optional(),
   password: z.string().min(8).max(100).optional(),
   pin: z.string().trim().regex(/^\d{4,8}$/, 'PIN must be 4 to 8 digits').optional(),
+  permissions: z.array(StaffPermissionSchema).optional(),
+  hasCustomPermissions: z.boolean().optional(),
 });
 export type UpdateStaffRequest = z.infer<typeof UpdateStaffRequestSchema>;
 

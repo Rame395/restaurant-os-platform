@@ -24,12 +24,17 @@ import {
   AdminSettingsResponseSchema,
   AdminStaffListResponseSchema,
   AdminTablesResponseSchema,
+  ALL_STAFF_PERMISSIONS,
   AllergenSchema,
   AuthResponseSchema,
   CreateDeviceTokenResponseSchema,
   DeviceTokenListResponseSchema,
   formatMoney,
+  hasAnyAdminPermission,
   MediaStorageStatusResponseSchema,
+  resolveEffectivePermissions,
+  ROLE_DEFAULT_PERMISSIONS,
+  STAFF_PERMISSION_META,
   TableQrLinkResponseSchema,
   type AdminAuditLogResponse,
   type AdminFeedbackItem,
@@ -42,6 +47,7 @@ import {
   type AdminReportResponse,
   type AdminSettingsResponse,
   type AdminStaffListResponse,
+  type AdminStaffView,
   type AdminTablesResponse,
   type Allergen,
   type AuthUser,
@@ -53,6 +59,7 @@ import {
   type PrepStation,
   type PrintPaperWidth,
   type ReportPeriod,
+  type StaffPermission,
   type StaffRole,
 } from '@shabankyo/shared';
 import { AdminFloorDesigner } from '@/components/AdminFloorDesigner';
@@ -77,6 +84,105 @@ type AdminTab =
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const STATIONS: PrepStation[] = ['WOK', 'FRYER', 'COLD', 'GRILL', 'DESSERT', 'PASS'];
 const ALL_ALLERGENS: Allergen[] = [...AllergenSchema.options];
+
+function generateRandomPin(): string {
+  return String(Math.floor(1000 + Math.random() * 9000));
+}
+
+function PermissionPicker({
+  role,
+  permissions,
+  hasCustom,
+  onChange,
+}: {
+  role: StaffRole;
+  permissions: StaffPermission[];
+  hasCustom: boolean;
+  onChange: (nextPermissions: StaffPermission[], nextCustom: boolean) => void;
+}) {
+  const isOwner = role === 'OWNER';
+  const effective = isOwner ? [...ALL_STAFF_PERMISSIONS] : permissions;
+  const allSelected = ALL_STAFF_PERMISSIONS.every((p) => effective.includes(p));
+
+  const toggleAll = (checked: boolean) => {
+    if (isOwner) return;
+    onChange(checked ? [...ALL_STAFF_PERMISSIONS] : [], true);
+  };
+
+  const toggleOne = (key: StaffPermission) => {
+    if (isOwner) return;
+    const exists = effective.includes(key);
+    const next = exists ? effective.filter((p) => p !== key) : [...effective, key];
+    onChange(next, true);
+  };
+
+  return (
+    <div className="p-3.5 border border-line rounded-[6px] bg-canvas grid gap-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <span className="text-[12.5px] font-bold text-ink">
+            Allowed functions (modules &amp; screens)
+          </span>
+          <span className="block text-[11px] text-stone">
+            {isOwner
+              ? 'Owners always retain full access to every screen.'
+              : hasCustom
+                ? `Custom selection (${effective.length}/${ALL_STAFF_PERMISSIONS.length})`
+                : `Using ${role} role defaults (${effective.length}/${ALL_STAFF_PERMISSIONS.length})`}
+          </span>
+        </div>
+
+        {!isOwner && (
+          <div className="flex items-center gap-3">
+            {hasCustom && (
+              <button
+                type="button"
+                className="mini"
+                onClick={() => onChange([...ROLE_DEFAULT_PERMISSIONS[role]], false)}
+              >
+                Reset to {role}
+              </button>
+            )}
+            <label className="flex items-center gap-1.5 text-[12.5px] font-bold text-crimson cursor-pointer">
+              <input
+                type="checkbox"
+                checked={allSelected}
+                onChange={(e) => toggleAll(e.target.checked)}
+              />
+              Select All
+            </label>
+          </div>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+        {STAFF_PERMISSION_META.map((item) => {
+          const checked = effective.includes(item.key);
+          return (
+            <label
+              key={item.key}
+              className={`flex items-center gap-2 px-3 py-2 rounded-[6px] border text-[12.5px] font-semibold transition-colors ${
+                isOwner ? 'cursor-not-allowed opacity-85' : 'cursor-pointer'
+              } ${
+                checked
+                  ? 'bg-white border-ink text-ink'
+                  : 'bg-canvas border-line text-stone hover:border-ink'
+              }`}
+            >
+              <input
+                type="checkbox"
+                disabled={isOwner}
+                checked={checked}
+                onChange={() => toggleOne(item.key)}
+              />
+              <span className="leading-tight">{item.label}</span>
+            </label>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 function createEmptyDishForm(defaultCategoryId = '') {
   return {
@@ -220,7 +326,21 @@ export function AdminClient() {
     role: 'WAITER' as StaffRole,
     password: '',
     pin: '',
+    permissions: [...ROLE_DEFAULT_PERMISSIONS.WAITER] as StaffPermission[],
+    hasCustomPermissions: false,
   });
+  const [editingStaff, setEditingStaff] = useState<{
+    id: string;
+    name: string;
+    email: string;
+    role: StaffRole;
+    active: boolean;
+    password: string;
+    pin: string;
+    permissions: StaffPermission[];
+    hasCustomPermissions: boolean;
+  } | null>(null);
+  const [savingStaffEdit, setSavingStaffEdit] = useState(false);
   const [tokenName, setTokenName] = useState('');
   const [tokenPurpose, setTokenPurpose] = useState<'HALL_DISPLAY' | 'PRINT_BRIDGE'>('HALL_DISPLAY');
   const [qrPayUploading, setQrPayUploading] = useState(false);
@@ -311,12 +431,35 @@ export function AdminClient() {
     apiFetch('/api/v1/auth/me', { schema: AuthResponseSchema })
       .then(async (auth) => {
         setUser(auth.user);
-        if (auth.user.role === 'OWNER' || auth.user.role === 'MANAGER') {
+        const perms =
+          auth.user.permissions && auth.user.permissions.length > 0
+            ? auth.user.permissions
+            : resolveEffectivePermissions(auth.user.role);
+        const isAllowed = auth.user.role === 'OWNER' || hasAnyAdminPermission(perms);
+        if (isAllowed) {
+          const tabPermOrder: Array<[AdminTab, StaffPermission]> = [
+            ['menu', 'ADMIN_MENU'],
+            ['tables', 'ADMIN_TABLES_HOURS'],
+            ['hours', 'ADMIN_TABLES_HOURS'],
+            ['promos', 'ADMIN_PROMOS_OFFERS'],
+            ['staff', 'ADMIN_STAFF'],
+            ['settings', 'ADMIN_SETTINGS'],
+            ['feedback', 'ADMIN_REPORTS_FEEDBACK'],
+            ['reports', 'ADMIN_REPORTS_FEEDBACK'],
+            ['audit', 'ADMIN_REPORTS_FEEDBACK'],
+          ];
+          const firstTab =
+            auth.user.role === 'OWNER'
+              ? 'menu'
+              : (tabPermOrder.find(([, p]) => perms.includes(p))?.[0] ?? 'menu');
+          setTab(firstTab);
           await Promise.all([
-            loadTab('menu'),
-            apiFetch('/api/v1/admin/feedback', { schema: AdminFeedbackListResponseSchema })
-              .then((fb) => setFeedbackData(fb))
-              .catch(() => null),
+            loadTab(firstTab),
+            auth.user.role === 'OWNER' || perms.includes('ADMIN_REPORTS_FEEDBACK')
+              ? apiFetch('/api/v1/admin/feedback', { schema: AdminFeedbackListResponseSchema })
+                  .then((fb) => setFeedbackData(fb))
+                  .catch(() => null)
+              : Promise.resolve(),
           ]);
         }
       })
@@ -368,13 +511,19 @@ export function AdminClient() {
     );
   }
 
-  if (user.role !== 'OWNER' && user.role !== 'MANAGER') {
+  const effectiveUserPerms =
+    user.permissions && user.permissions.length > 0
+      ? user.permissions
+      : resolveEffectivePermissions(user.role);
+  const canAccessAdmin = user.role === 'OWNER' || hasAnyAdminPermission(effectiveUserPerms);
+
+  if (!canAccessAdmin) {
     return (
       <div className="min-h-screen bg-linen flex flex-col">
         <StaffBar user={user} />
         <main className="admin-wrap">
           <div className="panel" data-testid="admin-denied">
-            <h1 className="h3">Manager or Owner Access Required</h1>
+            <h1 className="h3">Admin Permission Required</h1>
             <p className="text-stone mt-2 text-[14px]">
               Your account ({user.role}) does not have permission to access Admin &amp; Reports.
             </p>
@@ -637,22 +786,25 @@ export function AdminClient() {
         <div className="admin-tabs" role="tablist">
           {(
             [
-              ['menu', 'Menu & 86'],
-              ['tables', 'Floors & Tables'],
-              ['hours', 'Hours'],
-              ['promos', 'Promos & Offers'],
-              ['staff', 'Staff'],
-              ['settings', 'Settings & Displays'],
+              ['menu', 'Menu & 86', 'ADMIN_MENU'],
+              ['tables', 'Floors & Tables', 'ADMIN_TABLES_HOURS'],
+              ['hours', 'Hours', 'ADMIN_TABLES_HOURS'],
+              ['promos', 'Promos & Offers', 'ADMIN_PROMOS_OFFERS'],
+              ['staff', 'Staff', 'ADMIN_STAFF'],
+              ['settings', 'Settings & Displays', 'ADMIN_SETTINGS'],
               [
                 'feedback',
                 feedbackData && feedbackData.unreadCount > 0
                   ? `Feedback (${feedbackData.unreadCount})`
                   : 'Feedback',
+                'ADMIN_REPORTS_FEEDBACK',
               ],
-              ['reports', 'Reports'],
-              ['audit', 'Audit Log'],
-            ] as Array<[AdminTab, string]>
-          ).map(([key, label]) => (
+              ['reports', 'Reports', 'ADMIN_REPORTS_FEEDBACK'],
+              ['audit', 'Audit Log', 'ADMIN_REPORTS_FEEDBACK'],
+            ] as Array<[AdminTab, string, StaffPermission]>
+          )
+            .filter(([, , reqPerm]) => user.role === 'OWNER' || effectiveUserPerms.includes(reqPerm))
+            .map(([key, label]) => (
             <button
               key={key}
               type="button"
@@ -1889,7 +2041,7 @@ export function AdminClient() {
 
         {/* 5. Staff */}
         {tab === 'staff' && staffData && (
-          <div className="admin-split">
+          <div className="admin-split admin-split-wide">
             <form
               className="panel form"
               onSubmit={async (e) => {
@@ -1897,10 +2049,27 @@ export function AdminClient() {
                 try {
                   await apiFetch('/api/v1/admin/staff', {
                     method: 'POST',
-                    body: { ...staffForm, active: true },
+                    body: {
+                      name: staffForm.name,
+                      email: staffForm.email,
+                      role: staffForm.role,
+                      password: staffForm.password,
+                      pin: staffForm.pin,
+                      permissions: staffForm.permissions,
+                      hasCustomPermissions: staffForm.hasCustomPermissions,
+                      active: true,
+                    },
                   });
                   flash(`Added staff "${staffForm.name}"`);
-                  setStaffForm({ name: '', email: '', role: 'WAITER', password: '', pin: '' });
+                  setStaffForm({
+                    name: '',
+                    email: '',
+                    role: 'WAITER',
+                    password: '',
+                    pin: '',
+                    permissions: [...ROLE_DEFAULT_PERMISSIONS.WAITER],
+                    hasCustomPermissions: false,
+                  });
                   await loadTab('staff');
                 } catch (err) {
                   fail(err);
@@ -1926,12 +2095,18 @@ export function AdminClient() {
                 />
               </label>
               <label className="field">
-                <span>Role</span>
+                <span>Role preset</span>
                 <select
                   value={staffForm.role}
-                  onChange={(e) =>
-                    setStaffForm((f) => ({ ...f, role: e.target.value as StaffRole }))
-                  }
+                  onChange={(e) => {
+                    const nextRole = e.target.value as StaffRole;
+                    setStaffForm((f) => ({
+                      ...f,
+                      role: nextRole,
+                      permissions: [...ROLE_DEFAULT_PERMISSIONS[nextRole]],
+                      hasCustomPermissions: false,
+                    }));
+                  }}
                 >
                   {(['WAITER', 'KITCHEN', 'CASHIER', 'MANAGER', 'OWNER'] as StaffRole[]).map((r) => (
                     <option key={r} value={r}>
@@ -1953,45 +2128,102 @@ export function AdminClient() {
                 </label>
                 <label className="field">
                   <span>PIN (4–8 digits)</span>
-                  <input
-                    required
-                    pattern="\d{4,8}"
-                    value={staffForm.pin}
-                    onChange={(e) => setStaffForm((f) => ({ ...f, pin: e.target.value }))}
-                  />
+                  <div className="flex gap-1.5">
+                    <input
+                      required
+                      pattern="\d{4,8}"
+                      value={staffForm.pin}
+                      onChange={(e) =>
+                        setStaffForm((f) => ({
+                          ...f,
+                          pin: e.target.value.replace(/\D/g, '').slice(0, 8),
+                        }))
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="mini shrink-0"
+                      onClick={() => setStaffForm((f) => ({ ...f, pin: generateRandomPin() }))}
+                    >
+                      Random
+                    </button>
+                  </div>
                 </label>
               </div>
+
+              <PermissionPicker
+                role={staffForm.role}
+                permissions={staffForm.permissions}
+                hasCustom={staffForm.hasCustomPermissions}
+                onChange={(nextPerms, nextCustom) =>
+                  setStaffForm((f) => ({
+                    ...f,
+                    permissions: nextPerms,
+                    hasCustomPermissions: nextCustom,
+                  }))
+                }
+              />
+
               <button type="submit" className="btn">
                 Create staff account
               </button>
             </form>
 
-            <div className="panel">
+            <div className="panel" style={{ overflowX: 'auto' }}>
               <h2 className="h3">Staff roster ({staffData.staff.length})</h2>
+              <p className="text-[12.5px] text-stone mb-3">
+                Click <b>Edit</b> on any member to change their email, reset PIN/password, or customise allowed modules.
+              </p>
               <table className="hist">
                 <thead>
                   <tr>
                     <th>Name</th>
                     <th>Email</th>
-                    <th>Role</th>
+                    <th>Role &amp; Access</th>
                     <th>Status</th>
                     <th />
                   </tr>
                 </thead>
                 <tbody>
-                  {staffData.staff.map((s) => (
+                  {staffData.staff.map((s: AdminStaffView) => (
                     <tr key={s.id}>
                       <td>
                         <b>{s.name}</b>
                       </td>
                       <td>{s.email}</td>
-                      <td>{s.role}</td>
+                      <td>
+                        <b>{s.role}</b>
+                        <small className="block text-[11px] text-stone">
+                          {s.permissions.length}/{ALL_STAFF_PERMISSIONS.length} modules
+                          {s.hasCustomPermissions ? ' · Custom' : ''}
+                        </small>
+                      </td>
                       <td>
                         <span className={`pill ${s.active ? 'paid' : 'unpaid'}`}>
                           {s.active ? 'ACTIVE' : 'DISABLED'}
                         </span>
                       </td>
                       <td className="r" style={{ whiteSpace: 'nowrap' }}>
+                        <button
+                          type="button"
+                          className="mini"
+                          onClick={() => {
+                            setError(null);
+                            setEditingStaff({
+                              id: s.id,
+                              name: s.name,
+                              email: s.email,
+                              role: s.role,
+                              active: s.active,
+                              password: '',
+                              pin: '',
+                              permissions: [...s.permissions],
+                              hasCustomPermissions: s.hasCustomPermissions,
+                            });
+                          }}
+                        >
+                          Edit
+                        </button>{' '}
                         <button
                           type="button"
                           className="mini"
@@ -2032,6 +2264,201 @@ export function AdminClient() {
                 </tbody>
               </table>
             </div>
+
+            {editingStaff && (
+              <div
+                className="fixed inset-0 z-50 bg-ink/80 flex items-center justify-center p-4"
+                role="dialog"
+                aria-modal="true"
+                aria-label={`Edit ${editingStaff.name}`}
+              >
+                <form
+                  className="panel form w-full max-w-[680px] max-h-[92vh] overflow-y-auto"
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setSavingStaffEdit(true);
+                    setError(null);
+                    try {
+                      await apiFetch(`/api/v1/admin/staff/${editingStaff.id}`, {
+                        method: 'PUT',
+                        body: {
+                          name: editingStaff.name.trim(),
+                          email: editingStaff.email.trim(),
+                          role: editingStaff.role,
+                          active: editingStaff.active,
+                          permissions: editingStaff.permissions,
+                          hasCustomPermissions: editingStaff.hasCustomPermissions,
+                          ...(editingStaff.password.trim()
+                            ? { password: editingStaff.password.trim() }
+                            : {}),
+                          ...(editingStaff.pin.trim() ? { pin: editingStaff.pin.trim() } : {}),
+                        },
+                      });
+                      flash(`Updated "${editingStaff.name}" (active sessions refreshed)`);
+                      setEditingStaff(null);
+                      await loadTab('staff');
+                    } catch (err) {
+                      fail(err);
+                    } finally {
+                      setSavingStaffEdit(false);
+                    }
+                  }}
+                >
+                  <div className="flex items-center justify-between border-b border-line pb-3">
+                    <div>
+                      <h3 className="h3" style={{ marginBottom: 2 }}>
+                        Edit Staff Member · {editingStaff.name}
+                      </h3>
+                      <p className="text-[12.5px] text-stone">
+                        Leave New Password or New PIN blank to keep existing credentials unchanged.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="mini"
+                      onClick={() => setEditingStaff(null)}
+                      aria-label="Close"
+                    >
+                      ×
+                    </button>
+                  </div>
+
+                  {error && <p className="err">{error}</p>}
+
+                  <div className="grid2">
+                    <label className="field">
+                      <span>Name *</span>
+                      <input
+                        required
+                        value={editingStaff.name}
+                        onChange={(e) =>
+                          setEditingStaff((s) => (s ? { ...s, name: e.target.value } : s))
+                        }
+                      />
+                    </label>
+                    <label className="field">
+                      <span>Email Address *</span>
+                      <input
+                        type="email"
+                        required
+                        value={editingStaff.email}
+                        onChange={(e) =>
+                          setEditingStaff((s) => (s ? { ...s, email: e.target.value } : s))
+                        }
+                      />
+                    </label>
+                    <label className="field">
+                      <span>Role Preset</span>
+                      <select
+                        value={editingStaff.role}
+                        onChange={(e) => {
+                          const nextRole = e.target.value as StaffRole;
+                          setEditingStaff((s) =>
+                            s
+                              ? {
+                                  ...s,
+                                  role: nextRole,
+                                  permissions: [...ROLE_DEFAULT_PERMISSIONS[nextRole]],
+                                  hasCustomPermissions: false,
+                                }
+                              : s,
+                          );
+                        }}
+                      >
+                        {(['WAITER', 'KITCHEN', 'CASHIER', 'MANAGER', 'OWNER'] as StaffRole[]).map(
+                          (r) => (
+                            <option key={r} value={r}>
+                              {r}
+                            </option>
+                          ),
+                        )}
+                      </select>
+                    </label>
+                    <label className="field">
+                      <span>Account Status</span>
+                      <select
+                        value={editingStaff.active ? 'active' : 'disabled'}
+                        onChange={(e) =>
+                          setEditingStaff((s) =>
+                            s ? { ...s, active: e.target.value === 'active' } : s,
+                          )
+                        }
+                      >
+                        <option value="active">ACTIVE</option>
+                        <option value="disabled">DISABLED</option>
+                      </select>
+                    </label>
+                    <label className="field">
+                      <span>New Password (optional, min 8)</span>
+                      <input
+                        type="password"
+                        minLength={8}
+                        placeholder="Leave blank to keep current"
+                        value={editingStaff.password}
+                        onChange={(e) =>
+                          setEditingStaff((s) => (s ? { ...s, password: e.target.value } : s))
+                        }
+                      />
+                    </label>
+                    <label className="field">
+                      <span>New PIN (optional, 4–8 digits)</span>
+                      <div className="flex gap-1.5">
+                        <input
+                          pattern="\d{4,8}"
+                          placeholder="Leave blank to keep current"
+                          value={editingStaff.pin}
+                          onChange={(e) =>
+                            setEditingStaff((s) =>
+                              s
+                                ? { ...s, pin: e.target.value.replace(/\D/g, '').slice(0, 8) }
+                                : s,
+                            )
+                          }
+                        />
+                        <button
+                          type="button"
+                          className="mini shrink-0"
+                          onClick={() =>
+                            setEditingStaff((s) =>
+                              s ? { ...s, pin: generateRandomPin() } : s,
+                            )
+                          }
+                        >
+                          Random
+                        </button>
+                      </div>
+                    </label>
+                  </div>
+
+                  <PermissionPicker
+                    role={editingStaff.role}
+                    permissions={editingStaff.permissions}
+                    hasCustom={editingStaff.hasCustomPermissions}
+                    onChange={(nextPerms, nextCustom) =>
+                      setEditingStaff((s) =>
+                        s
+                          ? { ...s, permissions: nextPerms, hasCustomPermissions: nextCustom }
+                          : s,
+                      )
+                    }
+                  />
+
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      className="btn ghost"
+                      disabled={savingStaffEdit}
+                      onClick={() => setEditingStaff(null)}
+                    >
+                      Cancel
+                    </button>
+                    <button type="submit" className="btn" disabled={savingStaffEdit}>
+                      {savingStaffEdit ? 'Saving…' : 'Save Staff Changes'}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
           </div>
         )}
 

@@ -8,7 +8,7 @@ import {
   PosLoyaltyStampRequestSchema,
   UpdateFeedbackStatusRequestSchema,
 } from '@shabankyo/shared';
-import { requireRole } from '../middleware/auth.js';
+import { requirePermission } from '../middleware/auth.js';
 import {
   awardLoyaltyStamp,
   buildWifiMobileConfigXml,
@@ -30,8 +30,8 @@ const AdminFeedbackQuerySchema = z.object({
 });
 
 export async function registerHubRoutes(app: FastifyInstance): Promise<void> {
-  const posGuard = requireRole('OWNER', 'MANAGER', 'CASHIER', 'WAITER');
-  const adminGuard = requireRole('OWNER', 'MANAGER');
+  const posGuard = requirePermission('POS_TILL', 'WAITER_PAD');
+  const adminGuard = requirePermission('ADMIN_REPORTS_FEEDBACK');
 
   /* ---------- Public Guest Hub Endpoints ---------- */
 

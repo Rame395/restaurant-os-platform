@@ -8,7 +8,7 @@ import {
 } from '@shabankyo/shared';
 import { buildEscPosReceiptBuffer } from '../lib/escpos.js';
 import { executeIdempotent } from '../lib/idempotency.js';
-import { requireAuth, requireRole } from '../middleware/auth.js';
+import { requireAuth, requirePermission } from '../middleware/auth.js';
 import {
   closeCashShift,
   exportDailySalesCsv,
@@ -33,8 +33,9 @@ const EscPosQuerySchema = z.object({
 });
 
 export async function registerPaymentRoutes(app: FastifyInstance): Promise<void> {
-  const cashierGuard = requireRole('OWNER', 'MANAGER', 'WAITER', 'CASHIER');
-  const managerGuard = requireRole('OWNER', 'MANAGER');
+  const cashierGuard = requirePermission('POS_TILL', 'SALES_XREAD');
+  const salesGuard = requirePermission('SALES_XREAD', 'POS_TILL');
+  const managerGuard = requirePermission('SALES_XREAD', 'ADMIN_STAFF', 'ADMIN_SETTINGS');
 
   app.post('/api/v1/orders/:id/pay', { preHandler: [cashierGuard] }, async (request, reply) => {
     const { id } = IdParamSchema.parse(request.params);
@@ -71,12 +72,12 @@ export async function registerPaymentRoutes(app: FastifyInstance): Promise<void>
     return buffer;
   });
 
-  app.get('/api/v1/sales/daily', { preHandler: [cashierGuard] }, async (request) => {
+  app.get('/api/v1/sales/daily', { preHandler: [salesGuard] }, async (request) => {
     const { date } = SalesQuerySchema.parse(request.query);
     return getDailySalesSummary(request.ctx, date);
   });
 
-  app.get('/api/v1/sales/daily/csv', { preHandler: [cashierGuard] }, async (request, reply) => {
+  app.get('/api/v1/sales/daily/csv', { preHandler: [salesGuard] }, async (request, reply) => {
     const { date } = SalesQuerySchema.parse(request.query);
     const { filename, csv } = await exportDailySalesCsv(request.ctx, date);
     reply.header('Content-Type', 'text/csv; charset=utf-8');

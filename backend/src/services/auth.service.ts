@@ -1,6 +1,10 @@
 import { hash, verify } from '@node-rs/argon2';
 import { SignJWT, jwtVerify } from 'jose';
-import type { AuthUser, StaffMemberPublic } from '@shabankyo/shared';
+import {
+  resolveEffectivePermissions,
+  type AuthUser,
+  type StaffMemberPublic,
+} from '@shabankyo/shared';
 import { loadEnv } from '../config/env.js';
 import { UnauthorizedError } from '../lib/errors.js';
 import {
@@ -55,7 +59,14 @@ async function signSessionToken(payload: SessionJwtPayload): Promise<string> {
 }
 
 function toAuthUser(
-  staff: { id: string; name: string; email: string; role: AuthUser['role'] },
+  staff: {
+    id: string;
+    name: string;
+    email: string;
+    role: AuthUser['role'];
+    permissions?: string[];
+    hasCustomPermissions?: boolean;
+  },
   ctx: RequestContext,
 ): AuthUser {
   return {
@@ -63,6 +74,11 @@ function toAuthUser(
     name: staff.name,
     email: staff.email,
     role: staff.role,
+    permissions: resolveEffectivePermissions(
+      staff.role,
+      staff.permissions,
+      staff.hasCustomPermissions ?? false,
+    ),
     tenantId: ctx.tenant.id,
     tenantSlug: ctx.tenant.slug,
     tenantName: ctx.tenant.name,
