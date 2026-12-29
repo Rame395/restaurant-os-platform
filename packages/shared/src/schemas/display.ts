@@ -53,7 +53,7 @@ export type DeviceTokenView = z.infer<typeof DeviceTokenViewSchema>;
 
 export const CreateDeviceTokenRequestSchema = z.object({
   name: z.string().trim().min(2, 'Device name is required').max(80),
-  purpose: z.enum(['HALL_DISPLAY']).default('HALL_DISPLAY'),
+  purpose: z.enum(['HALL_DISPLAY', 'PRINT_BRIDGE']).default('HALL_DISPLAY'),
 });
 export type CreateDeviceTokenRequest = z.infer<typeof CreateDeviceTokenRequestSchema>;
 

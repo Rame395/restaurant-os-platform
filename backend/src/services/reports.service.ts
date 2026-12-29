@@ -82,7 +82,7 @@ export async function getAdminReport(
   const vatMinor = paid.reduce((s, o) => s + o.vatMinor, 0);
   const unpaidMinor = unpaid.reduce((s, o) => s + o.totalMinor, 0);
 
-  const sumByMethod = (method: 'CASH' | 'CARD' | 'SPLIT' | 'STRIPE') =>
+  const sumByMethod = (method: 'CASH' | 'CARD' | 'QR_PAY' | 'SPLIT' | 'STRIPE') =>
     paid.reduce((s, o) => {
       const m = o.payments[o.payments.length - 1]?.method;
       return m === method ? s + o.totalMinor : s;
@@ -147,6 +147,7 @@ export async function getAdminReport(
     unpaidMinor,
     cashMinor: sumByMethod('CASH'),
     cardMinor: sumByMethod('CARD'),
+    qrPayMinor: sumByMethod('QR_PAY'),
     splitMinor: sumByMethod('SPLIT'),
     stripeMinor: sumByMethod('STRIPE'),
     averageOrderMinor: paid.length > 0 ? Math.round(revenueMinor / paid.length) : 0,
@@ -176,6 +177,7 @@ export async function exportReportCsv(
     ['Unpaid Total', toPounds(report.unpaidMinor)],
     ['Cash', toPounds(report.cashMinor)],
     ['Card', toPounds(report.cardMinor)],
+    ['QR Pay', toPounds(report.qrPayMinor)],
     ['Split', toPounds(report.splitMinor)],
     ['Stripe', toPounds(report.stripeMinor)],
     ['Average Order', toPounds(report.averageOrderMinor)],

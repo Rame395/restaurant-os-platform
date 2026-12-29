@@ -4,10 +4,12 @@ import type { RequestContext } from '../tenant/context.js';
 import {
   computeKotLineDelta,
   enqueueKotJobsForOrder,
+  listPendingJobsForBridge,
   reprintOrderKot,
   splitLinesByTicketType,
   updatePrintJobStatus,
 } from './print.service.js';
+import { verifyDeviceToken } from './display.service.js';
 
 const DEFAULT_PRINT_CONFIG: PrintConfig = {
   autoPrintKotOnOrder: true,
@@ -278,5 +280,64 @@ describe('print.service', () => {
     expect(reprinted).toHaveLength(1);
     expect(reprinted[0]?.ticketKind).toBe('REPRINT');
     expect(auditCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it('lists FIFO pending jobs with ESC/POS base64 and verifies PRINT_BRIDGE tokens independently of hallScreen', async () => {
+    const jobRow = {
+      id: 'pj-bridge-1',
+      jobType: 'KOT',
+      ticketKind: 'NEW',
+      ticketNumber: 'KOT-007',
+      orderId: 'ord-7',
+      orderNumber: 1099,
+      tableNumber: 3,
+      orderType: 'DINE_IN',
+      orderSource: 'TILL',
+      waiterName: 'Hari',
+      guestName: null,
+      status: 'PENDING',
+      copies: 1,
+      paperWidthMm: 80,
+      linesSnapshot: [
+        {
+          qty: 1,
+          name: 'Sekuwa Platter',
+          modifiers: ['Medium Spicy'],
+          allergens: [],
+          kitchenNote: null,
+          prepStation: 'GRILL',
+          deltaType: 'ADD',
+        },
+      ],
+      headerNote: null,
+      errorMessage: null,
+      printedAt: null,
+      createdAt: new Date('2026-12-29T12:10:00.000Z'),
+    };
+    const ctx = makeCtx({
+      featureFlags: { findUnique: vi.fn().mockResolvedValue({ hallScreen: false }) },
+      deviceToken: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'dt-1',
+          name: 'Counter Bridge',
+          purpose: 'PRINT_BRIDGE',
+          active: true,
+          lastSeenAt: new Date(),
+        }),
+        update: vi.fn().mockResolvedValue({}),
+      },
+      printJob: {
+        findMany: vi.fn().mockResolvedValue([jobRow]),
+      },
+    });
+
+    const verified = await verifyDeviceToken(ctx, 'sbk_disp_bridge_token', 'PRINT_BRIDGE');
+    expect(verified.purpose).toBe('PRINT_BRIDGE');
+
+    const pending = await listPendingJobsForBridge(ctx);
+    expect(pending.jobs).toHaveLength(1);
+    expect(pending.jobs[0]?.ticketNumber).toBe('KOT-007');
+    const decoded = Buffer.from(pending.jobs[0]!.escposBase64, 'base64').toString('ascii');
+    expect(decoded).toContain('1x Sekuwa Platter');
   });
 });

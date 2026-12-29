@@ -1,4 +1,5 @@
 import {
+  PrintBridgePendingResponseSchema,
   PrintConfigSchema,
   PrintJobLineSnapshotSchema,
   PrintJobViewSchema,
@@ -7,6 +8,7 @@ import {
   type OrderSource,
   type OrderType,
   type PrepStation,
+  type PrintBridgePendingResponse,
   type PrintConfig,
   type PrintJobLineSnapshot,
   type PrintJobStatus,
@@ -472,4 +474,49 @@ export async function getPrintJobEscPos(
       rawBtUri: `rawbt:base64,${base64}`,
     }),
   };
+}
+
+/**
+ * Returns oldest-first (FIFO) pending KOT/BOT jobs with pre-built ESC/POS base64
+ * for unattended local Print Bridge agents authenticated by a PRINT_BRIDGE DeviceToken.
+ */
+export async function listPendingJobsForBridge(
+  ctx: RequestContext,
+  jobType?: PrintJobType,
+): Promise<PrintBridgePendingResponse> {
+  const [settings, rows] = await Promise.all([
+    ctx.db.settings.findUnique({ where: { id: 'default' } }),
+    ctx.db.printJob.findMany({
+      where: {
+        status: 'PENDING',
+        ...(jobType ? { jobType } : {}),
+      },
+      orderBy: [{ createdAt: 'asc' }],
+      take: 50,
+    }),
+  ]);
+
+  const config = parsePrintConfig(settings?.printConfig);
+  const restaurantName = settings?.name ?? ctx.tenant.name;
+  const currencySymbol = settings?.currencySymbol ?? '£';
+  const timezone = settings?.timezone ?? 'Europe/London';
+
+  const jobs = rows.map((row) => {
+    const view = serializePrintJob(row);
+    const buffer = buildEscPosKotBuffer(view, {
+      restaurantName,
+      currencySymbol,
+      showPrices: config.showPricesOnKot,
+      timezone,
+    });
+    return {
+      ...view,
+      escposBase64: buffer.toString('base64'),
+    };
+  });
+
+  return PrintBridgePendingResponseSchema.parse({
+    jobs,
+    serverTime: new Date().toISOString(),
+  });
 }

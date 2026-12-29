@@ -131,6 +131,7 @@ export function PosClient() {
   const [ordersFilter, setOrdersFilter] = useState<'all_open' | 'unpaid' | 'dine_in' | 'takeaway' | 'paid'>('all_open');
   const [ordersSearch, setOrdersSearch] = useState('');
   const [tablePickerOpen, setTablePickerOpen] = useState(false);
+  const [qrProviderRef, setQrProviderRef] = useState('');
   const [adjustmentsOpen, setAdjustmentsOpen] = useState(false);
   const [loyaltyOpen, setLoyaltyOpen] = useState(false);
   const [loyaltyQuery, setLoyaltyQuery] = useState('');
@@ -639,6 +640,8 @@ export function PosClient() {
         vatRateBp: settings.vatRateBp,
         pricesIncludeVat: settings.pricesIncludeVat,
         timezone: settings.timezone,
+        qrPayLabel: settings.qrPayEnabled !== false ? (settings.qrPayLabel ?? null) : null,
+        qrPayImageUrl: settings.qrPayEnabled !== false ? (settings.qrPayImageUrl ?? null) : null,
       },
       order: draftOrder,
       plainText: '',
@@ -685,6 +688,9 @@ export function PosClient() {
           ...(partialMinor !== null ? { amountMinor: partialMinor } : {}),
           tenderedMinor: ticket.pay === 'CASH' ? tenderedMinor : undefined,
           splitGuests: ticket.pay === 'SPLIT' ? ticket.guests : undefined,
+          ...(ticket.pay === 'QR_PAY' && qrProviderRef.trim()
+            ? { providerRef: qrProviderRef.trim() }
+            : {}),
           expectedVersion: savedOrder.version,
           idempotencyKey: ticket.idempotencyKey,
         },
@@ -901,9 +907,13 @@ export function PosClient() {
   const tenderedMinor = Math.round((parseFloat(ticket.tenderedPounds) || 0) * 100);
   const changeDueMinor = Math.max(0, tenderedMinor - activeChargeMinor);
   const perGuestMinor = Math.round(activeChargeMinor / Math.max(2, ticket.guests));
-  const paymentMethods: PaymentMethod[] = settings.featureFlags.stripe
-    ? ['CARD', 'CASH', 'SPLIT', 'STRIPE']
-    : ['CARD', 'CASH', 'SPLIT'];
+  const paymentMethods: PaymentMethod[] = [
+    'CARD',
+    'CASH',
+    ...(settings.qrPayEnabled !== false ? (['QR_PAY'] as const) : []),
+    'SPLIT',
+    ...(settings.featureFlags.stripe ? (['STRIPE'] as const) : []),
+  ];
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -1684,12 +1694,37 @@ export function PosClient() {
                       ? 'Card'
                       : m === 'CASH'
                         ? 'Cash'
-                        : m === 'SPLIT'
-                          ? 'Split'
-                          : 'Stripe'}
+                        : m === 'QR_PAY'
+                          ? 'QR Pay'
+                          : m === 'SPLIT'
+                            ? 'Split'
+                            : 'Stripe'}
                   </button>
                 ))}
               </div>
+
+              {ticket.pay === 'QR_PAY' && (
+                <div className="mt-2.5 p-2.5 border border-line rounded-[4px] bg-canvas grid gap-2">
+                  {settings.qrPayImageUrl && (
+                    <div className="flex items-center gap-3">
+                      <img
+                        src={settings.qrPayImageUrl}
+                        alt={settings.qrPayLabel ?? 'Merchant QR'}
+                        className="w-20 h-20 object-contain bg-white border border-line rounded-[4px] shrink-0"
+                      />
+                      <div className="text-[12px] text-ink font-semibold">
+                        {settings.qrPayLabel ?? 'Scan to Pay (Fonepay / eSewa / QR)'}
+                      </div>
+                    </div>
+                  )}
+                  <input
+                    className="inp"
+                    placeholder="Fonepay / eSewa ref (optional)"
+                    value={qrProviderRef}
+                    onChange={(e) => setQrProviderRef(e.target.value)}
+                  />
+                </div>
+              )}
 
               {ticket.pay === 'CASH' && (
                 <div style={{ marginTop: 10 }}>
@@ -2306,7 +2341,28 @@ export function PosClient() {
                   const lastPay =
                     receiptData.order.payments[receiptData.order.payments.length - 1];
                   if (!receiptData.order.isPaid || !lastPay) {
-                    return <p className="c">** NOT YET PAID **</p>;
+                    return (
+                      <>
+                        <p className="c">** NOT YET PAID **</p>
+                        {receiptData.restaurant.qrPayImageUrl && (
+                          <div style={{ textAlign: 'center', marginTop: 8 }}>
+                            <img
+                              src={receiptData.restaurant.qrPayImageUrl}
+                              alt="Scan to Pay"
+                              style={{
+                                width: 140,
+                                height: 140,
+                                objectFit: 'contain',
+                                margin: '0 auto 4px',
+                              }}
+                            />
+                            <div style={{ fontSize: 11, fontWeight: 700 }}>
+                              {receiptData.restaurant.qrPayLabel ?? 'Scan to Pay'}
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    );
                   }
                   return (
                     <>

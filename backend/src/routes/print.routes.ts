@@ -6,9 +6,11 @@ import {
   UpdatePrintJobStatusRequestSchema,
 } from '@shabankyo/shared';
 import { requireRole } from '../middleware/auth.js';
+import { verifyDeviceToken } from '../services/display.service.js';
 import {
   createTestKotJob,
   getPrintJobEscPos,
+  listPendingJobsForBridge,
   listPrintQueue,
   reprintOrderKot,
   updatePrintJobStatus,
@@ -20,6 +22,19 @@ const QueueQuerySchema = z.object({
   status: PrintJobStatusSchema.optional(),
   jobType: PrintJobTypeSchema.optional(),
 });
+const BridgeQuerySchema = z.object({
+  token: z.string().optional(),
+  jobType: PrintJobTypeSchema.optional(),
+});
+
+function extractBridgeToken(
+  headers: Record<string, string | string[] | undefined>,
+  queryToken?: string,
+): string | undefined {
+  const headerVal = headers['x-device-token'];
+  const headerToken = Array.isArray(headerVal) ? headerVal[0] : headerVal;
+  return headerToken ?? queryToken;
+}
 
 export async function registerPrintRoutes(app: FastifyInstance): Promise<void> {
   const staffGuard = requireRole('OWNER', 'MANAGER', 'CASHIER', 'WAITER', 'KITCHEN');
@@ -65,5 +80,29 @@ export async function registerPrintRoutes(app: FastifyInstance): Promise<void> {
     const { id } = IdParamSchema.parse(request.params);
     const { rawBt } = await getPrintJobEscPos(request.ctx, id);
     return rawBt;
+  });
+
+  /* ---------- Unattended Local Print Bridge Endpoints (PRINT_BRIDGE DeviceToken) ---------- */
+
+  app.get('/api/v1/print-bridge/pending', async (request) => {
+    const { token, jobType } = BridgeQuerySchema.parse(request.query);
+    await verifyDeviceToken(
+      request.ctx,
+      extractBridgeToken(request.headers, token),
+      'PRINT_BRIDGE',
+    );
+    return listPendingJobsForBridge(request.ctx, jobType);
+  });
+
+  app.patch('/api/v1/print-bridge/jobs/:id', async (request) => {
+    const { token } = BridgeQuerySchema.parse(request.query);
+    await verifyDeviceToken(
+      request.ctx,
+      extractBridgeToken(request.headers, token),
+      'PRINT_BRIDGE',
+    );
+    const { id } = IdParamSchema.parse(request.params);
+    const body = UpdatePrintJobStatusRequestSchema.parse(request.body);
+    return updatePrintJobStatus(request.ctx, id, body);
   });
 }

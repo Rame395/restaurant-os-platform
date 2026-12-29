@@ -618,6 +618,19 @@ export async function getOrderReceipt(
   if (!order) throw new NotFoundError('Order not found');
 
   const serialized = serializeOrder(order);
+  const printCfg = (settings as { printConfig?: Record<string, unknown> }).printConfig ?? {};
+  const qrEnabled = printCfg.qrPayEnabled !== false;
+  const qrPayLabel =
+    qrEnabled && typeof printCfg.qrPayLabel === 'string' && printCfg.qrPayLabel.trim()
+      ? printCfg.qrPayLabel.trim()
+      : qrEnabled
+        ? 'Scan to Pay (Fonepay / eSewa / QR)'
+        : null;
+  const qrPayImageUrl =
+    qrEnabled && typeof printCfg.qrPayImageUrl === 'string' && printCfg.qrPayImageUrl.trim()
+      ? printCfg.qrPayImageUrl.trim()
+      : null;
+
   return ReceiptResponseSchema.parse({
     restaurant: {
       name: settings.name,
@@ -630,6 +643,8 @@ export async function getOrderReceipt(
       vatRateBp: settings.vatRateBp,
       pricesIncludeVat: settings.pricesIncludeVat,
       timezone: settings.timezone,
+      qrPayLabel,
+      qrPayImageUrl,
     },
     order: serialized,
     plainText: buildReceiptPlainText(settings, serialized),
@@ -665,7 +680,7 @@ export async function getDailySalesSummary(
     (o) => o.status === 'CANCELLED' || o.status === 'VOIDED',
   );
 
-  const methods: PaymentMethod[] = ['CASH', 'CARD', 'SPLIT', 'STRIPE'];
+  const methods: PaymentMethod[] = ['CASH', 'CARD', 'QR_PAY', 'SPLIT', 'STRIPE'];
   const paymentMethodMap = new Map<PaymentMethod, { count: number; amountMinor: number }>(
     methods.map((m) => [m, { count: 0, amountMinor: 0 }]),
   );
@@ -746,9 +761,10 @@ export async function getDailySalesSummary(
 
   const cashMinor = paymentMethodMap.get('CASH')?.amountMinor ?? 0;
   const cardMinor = paymentMethodMap.get('CARD')?.amountMinor ?? 0;
+  const qrPayMinor = paymentMethodMap.get('QR_PAY')?.amountMinor ?? 0;
   const splitMinor = paymentMethodMap.get('SPLIT')?.amountMinor ?? 0;
   const stripeMinor = paymentMethodMap.get('STRIPE')?.amountMinor ?? 0;
-  const revenueMinor = cashMinor + cardMinor + splitMinor + stripeMinor;
+  const revenueMinor = cashMinor + cardMinor + qrPayMinor + splitMinor + stripeMinor;
 
   const grossSalesMinor = paidOrders.reduce((s, o) => s + o.subtotalMinor, 0);
   const discountsMinor = paidOrders.reduce((s, o) => s + o.discountMinor, 0);
@@ -792,6 +808,7 @@ export async function getDailySalesSummary(
     unpaidMinor,
     cashMinor,
     cardMinor,
+    qrPayMinor,
     splitMinor,
     stripeMinor,
     vatMinor,
@@ -1050,6 +1067,7 @@ function serializeCashShift(row: {
   varianceMinor: number | null;
   cashSalesMinor: number;
   cardSalesMinor: number;
+  qrPaySalesMinor?: number;
   splitSalesMinor: number;
   stripeSalesMinor: number;
   refundsMinor: number;
@@ -1066,6 +1084,7 @@ function serializeCashShift(row: {
     varianceMinor: row.varianceMinor,
     cashSalesMinor: row.cashSalesMinor,
     cardSalesMinor: row.cardSalesMinor,
+    qrPaySalesMinor: row.qrPaySalesMinor ?? 0,
     splitSalesMinor: row.splitSalesMinor,
     stripeSalesMinor: row.stripeSalesMinor,
     refundsMinor: row.refundsMinor,
@@ -1095,6 +1114,7 @@ async function computeShiftTally(
 
   let cashSalesMinor = 0;
   let cardSalesMinor = 0;
+  let qrPaySalesMinor = 0;
   let splitSalesMinor = 0;
   let stripeSalesMinor = 0;
   let refundsMinor = 0;
@@ -1104,6 +1124,7 @@ async function computeShiftTally(
     if (p.paidAt >= openedAt && (p.status === 'SUCCEEDED' || p.status === 'REFUNDED')) {
       if (p.method === 'CASH') cashSalesMinor += p.amountMinor;
       else if (p.method === 'CARD') cardSalesMinor += p.amountMinor;
+      else if (p.method === 'QR_PAY') qrPaySalesMinor += p.amountMinor;
       else if (p.method === 'SPLIT') splitSalesMinor += p.amountMinor;
       else if (p.method === 'STRIPE') stripeSalesMinor += p.amountMinor;
     }
@@ -1116,6 +1137,7 @@ async function computeShiftTally(
   return {
     cashSalesMinor,
     cardSalesMinor,
+    qrPaySalesMinor,
     splitSalesMinor,
     stripeSalesMinor,
     refundsMinor,
@@ -1143,6 +1165,7 @@ export async function getCashShiftStatus(ctx: RequestContext): Promise<CashShift
     : {
         cashSalesMinor: 0,
         cardSalesMinor: 0,
+        qrPaySalesMinor: 0,
         splitSalesMinor: 0,
         stripeSalesMinor: 0,
         refundsMinor: 0,
@@ -1155,6 +1178,7 @@ export async function getCashShiftStatus(ctx: RequestContext): Promise<CashShift
     liveExpectedCashMinor: tally.expectedCashMinor,
     liveCashSalesMinor: tally.cashSalesMinor,
     liveCardSalesMinor: tally.cardSalesMinor,
+    liveQrPaySalesMinor: tally.qrPaySalesMinor,
     liveSplitSalesMinor: tally.splitSalesMinor,
     liveStripeSalesMinor: tally.stripeSalesMinor,
     liveRefundsMinor: tally.refundsMinor,
@@ -1222,6 +1246,7 @@ export async function closeCashShift(
         varianceMinor,
         cashSalesMinor: tally.cashSalesMinor,
         cardSalesMinor: tally.cardSalesMinor,
+        qrPaySalesMinor: tally.qrPaySalesMinor,
         splitSalesMinor: tally.splitSalesMinor,
         stripeSalesMinor: tally.stripeSalesMinor,
         refundsMinor: tally.refundsMinor,

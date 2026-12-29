@@ -98,6 +98,7 @@ enum OrderLineStatus {
 enum PaymentMethod {
   CASH
   CARD
+  QR_PAY
   SPLIT
   STRIPE
 }
@@ -744,6 +745,7 @@ model CashDrawerShift {
   varianceMinor     Int?
   cashSalesMinor    Int             @default(0)
   cardSalesMinor    Int             @default(0)
+  qrPaySalesMinor   Int             @default(0)
   splitSalesMinor   Int             @default(0)
   stripeSalesMinor  Int             @default(0)
   refundsMinor      Int             @default(0)

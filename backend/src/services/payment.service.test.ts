@@ -741,4 +741,57 @@ describe('payment.service', () => {
     expect(csv).toContain('#1052');
     expect(csv).toContain('VOIDED');
   });
+
+  it('settles QR_PAY payments via InHousePaymentProvider with providerRef and tracks qrPayMinor', async () => {
+    const baseOrder = makeOrderRow();
+    const paidOrder = makeOrderRow({
+      isPaid: true,
+      paidAt: new Date('2026-12-21T12:20:00.000Z'),
+      status: 'COMPLETED',
+      version: 2,
+      payments: [
+        {
+          id: 'pay-qr-1',
+          method: 'QR_PAY',
+          status: 'SUCCEEDED',
+          amountMinor: 1500,
+          tenderedMinor: null,
+          changeMinor: null,
+          splitGuests: null,
+          providerRef: 'FONEPAY-9912',
+          paidAt: new Date('2026-12-21T12:20:00.000Z'),
+        },
+      ],
+    });
+    const tx = {
+      order: {
+        findUnique: vi.fn().mockResolvedValue({ ...baseOrder, tableSession: null }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findUniqueOrThrow: vi.fn().mockResolvedValue(paidOrder),
+      },
+      payment: { create: vi.fn().mockResolvedValue(paidOrder.payments[0]) },
+      orderStatusEvent: { create: vi.fn().mockResolvedValue({}) },
+      auditLog: { create: vi.fn().mockResolvedValue({}) },
+    };
+    const ctx = makeCtx({
+      settings: { findUnique: vi.fn().mockResolvedValue(makeBaseSettings()) },
+      featureFlags: { findUnique: vi.fn().mockResolvedValue({ stripe: false }) },
+      order: {
+        findUnique: vi.fn().mockResolvedValue(baseOrder),
+        findMany: vi.fn().mockResolvedValue([paidOrder]),
+      },
+      $transaction: vi.fn(async (cb: (t: typeof tx) => Promise<unknown>) => cb(tx)),
+    });
+
+    const res = await settleOrderPayment(ctx, 'ord-1', {
+      method: 'QR_PAY',
+      providerRef: 'FONEPAY-9912',
+    });
+    expect(res.payment.method).toBe('QR_PAY');
+    expect(res.payment.providerRef).toBe('FONEPAY-9912');
+
+    const daily = await getDailySalesSummary(ctx, '2026-12-21');
+    expect(daily.qrPayMinor).toBe(1500);
+    expect(daily.revenueMinor).toBe(1500);
+  });
 });

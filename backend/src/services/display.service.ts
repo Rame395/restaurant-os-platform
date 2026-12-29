@@ -35,9 +35,11 @@ export async function verifyDeviceToken(
   rawToken: string | undefined,
   purpose = 'HALL_DISPLAY',
 ): Promise<{ id: string; name: string; purpose: string }> {
-  const flags = await ctx.db.featureFlags.findUnique({ where: { id: 'default' } });
-  if (!flags?.hallScreen) {
-    throw new ForbiddenError('Customer hall display is disabled for this restaurant');
+  if (purpose === 'HALL_DISPLAY') {
+    const flags = await ctx.db.featureFlags.findUnique({ where: { id: 'default' } });
+    if (!flags?.hallScreen) {
+      throw new ForbiddenError('Customer hall display is disabled for this restaurant');
+    }
   }
 
   const trimmed = rawToken?.trim();

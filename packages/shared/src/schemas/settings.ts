@@ -55,6 +55,9 @@ export const PrintConfigSchema = z.object({
   kotCopies: z.number().int().min(1).max(3).default(1),
   showPricesOnKot: z.boolean().default(false),
   kitchenHeaderNote: z.string().trim().max(120).default(''),
+  qrPayEnabled: z.boolean().default(true),
+  qrPayLabel: z.string().trim().max(80).default('Scan to Pay (Fonepay / eSewa / QR)'),
+  qrPayImageUrl: z.string().max(350000).nullable().default(null),
 });
 export type PrintConfig = z.infer<typeof PrintConfigSchema>;
 
@@ -92,6 +95,9 @@ export const PublicSettingsResponseSchema = z.object({
   themeTokens: ThemeTokensSchema,
   featureFlags: FeatureFlagsSchema,
   openingHours: z.array(OpeningHoursItemSchema),
+  qrPayEnabled: z.boolean().optional(),
+  qrPayLabel: z.string().nullable().optional(),
+  qrPayImageUrl: z.string().nullable().optional(),
   socialLinks: z.object({
     instagram: z.string().nullable().optional(),
     facebook: z.string().nullable().optional(),

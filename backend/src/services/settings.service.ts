@@ -31,6 +31,19 @@ export async function getPublicSettings(ctx: RequestContext): Promise<PublicSett
   });
 
   const socialLinksRaw = (settings.socialLinks ?? {}) as Record<string, unknown>;
+  const printCfgRaw = ((settings as { printConfig?: unknown }).printConfig ?? {}) as Record<
+    string,
+    unknown
+  >;
+  const qrPayEnabled = printCfgRaw.qrPayEnabled !== false;
+  const qrPayLabel =
+    typeof printCfgRaw.qrPayLabel === 'string' && printCfgRaw.qrPayLabel.trim()
+      ? printCfgRaw.qrPayLabel.trim()
+      : 'Scan to Pay (Fonepay / eSewa / QR)';
+  const qrPayImageUrl =
+    typeof printCfgRaw.qrPayImageUrl === 'string' && printCfgRaw.qrPayImageUrl.trim()
+      ? printCfgRaw.qrPayImageUrl.trim()
+      : null;
 
   return PublicSettingsResponseSchema.parse({
     tenantSlug: ctx.tenant.slug,
@@ -59,6 +72,9 @@ export async function getPublicSettings(ctx: RequestContext): Promise<PublicSett
       closeTime: h.closeTime,
       isClosed: h.isClosed,
     })),
+    qrPayEnabled,
+    qrPayLabel,
+    qrPayImageUrl,
     socialLinks: {
       instagram: typeof socialLinksRaw.instagram === 'string' ? socialLinksRaw.instagram : null,
       facebook: typeof socialLinksRaw.facebook === 'string' ? socialLinksRaw.facebook : null,

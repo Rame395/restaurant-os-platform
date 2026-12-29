@@ -30,7 +30,7 @@ export const OrderLineStatusSchema = z.enum([
 ]);
 export type OrderLineStatus = z.infer<typeof OrderLineStatusSchema>;
 
-export const PaymentMethodSchema = z.enum(['CASH', 'CARD', 'SPLIT', 'STRIPE']);
+export const PaymentMethodSchema = z.enum(['CASH', 'CARD', 'QR_PAY', 'SPLIT', 'STRIPE']);
 export type PaymentMethod = z.infer<typeof PaymentMethodSchema>;
 
 export const PaymentStatusSchema = z.enum([

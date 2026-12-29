@@ -2107,13 +2107,23 @@ export async function updateAdminSettings(
           ),
         }
       : undefined;
+    const cleanPrintConfig = printConfig
+      ? {
+          ...printConfig,
+          qrPayImageUrl: sanitizeMediaImageUrl(
+            printConfig.qrPayImageUrl,
+            350_000,
+            'Merchant QR image',
+          ),
+        }
+      : undefined;
     await tx.settings.update({
       where: { id: 'default' },
       data: {
         ...rest,
         ...(themeTokens ? { themeTokens: themeTokens as object } : {}),
         ...(cleanGuestHubConfig ? { guestHubConfig: cleanGuestHubConfig as object } : {}),
-        ...(printConfig ? { printConfig: printConfig as object } : {}),
+        ...(cleanPrintConfig ? { printConfig: cleanPrintConfig as object } : {}),
       },
     });
     if (featureFlags) {

@@ -58,6 +58,8 @@ export const ReceiptRestaurantInfoSchema = z.object({
   vatRateBp: z.number().int(),
   pricesIncludeVat: z.boolean(),
   timezone: z.string(),
+  qrPayLabel: z.string().nullable().optional(),
+  qrPayImageUrl: z.string().nullable().optional(),
 });
 export type ReceiptRestaurantInfo = z.infer<typeof ReceiptRestaurantInfoSchema>;
 
@@ -124,6 +126,7 @@ export const DailySalesSummaryResponseSchema = z.object({
   unpaidMinor: z.number().int(),
   cashMinor: z.number().int(),
   cardMinor: z.number().int(),
+  qrPayMinor: z.number().int().default(0),
   splitMinor: z.number().int(),
   stripeMinor: z.number().int(),
   vatMinor: z.number().int(),
@@ -170,6 +173,7 @@ export const CashDrawerShiftViewSchema = z.object({
   varianceMinor: z.number().int().nullable(),
   cashSalesMinor: z.number().int(),
   cardSalesMinor: z.number().int(),
+  qrPaySalesMinor: z.number().int().default(0),
   splitSalesMinor: z.number().int(),
   stripeSalesMinor: z.number().int(),
   refundsMinor: z.number().int(),
@@ -185,6 +189,7 @@ export const CashShiftStatusResponseSchema = z.object({
   liveExpectedCashMinor: z.number().int(),
   liveCashSalesMinor: z.number().int(),
   liveCardSalesMinor: z.number().int(),
+  liveQrPaySalesMinor: z.number().int().default(0),
   liveSplitSalesMinor: z.number().int(),
   liveStripeSalesMinor: z.number().int(),
   liveRefundsMinor: z.number().int(),

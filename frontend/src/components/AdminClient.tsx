@@ -222,6 +222,8 @@ export function AdminClient() {
     pin: '',
   });
   const [tokenName, setTokenName] = useState('');
+  const [tokenPurpose, setTokenPurpose] = useState<'HALL_DISPLAY' | 'PRINT_BRIDGE'>('HALL_DISPLAY');
+  const [qrPayUploading, setQrPayUploading] = useState(false);
   const [gdprEmail, setGdprEmail] = useState('');
   const [gdprExportJson, setGdprExportJson] = useState<string | null>(null);
 
@@ -2782,6 +2784,127 @@ export function AdminClient() {
                 </div>
               )}
 
+              <div className="mt-6 pt-5 border-t border-line grid gap-3">
+                <div>
+                  <h4 className="font-bold text-[15px] text-ink">
+                    Merchant Static QR Pay (Fonepay / eSewa / Khalti / Bank QR)
+                  </h4>
+                  <p className="text-[12.5px] text-stone">
+                    Printed on unpaid customer pre-bills and shown in POS &amp; Waiter Pad at checkout.
+                  </p>
+                </div>
+
+                <label className="flex items-center gap-2 text-[14px] font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={settingsData.printConfig.qrPayEnabled}
+                    onChange={(e) =>
+                      setSettingsData({
+                        ...settingsData,
+                        printConfig: {
+                          ...settingsData.printConfig,
+                          qrPayEnabled: e.target.checked,
+                        },
+                      })
+                    }
+                  />
+                  Enable QR Pay tender in POS &amp; Sales reports
+                </label>
+
+                <div className="grid2" style={{ gap: 14 }}>
+                  <label className="field">
+                    <span>QR Payment Label</span>
+                    <input
+                      maxLength={80}
+                      value={settingsData.printConfig.qrPayLabel}
+                      onChange={(e) =>
+                        setSettingsData({
+                          ...settingsData,
+                          printConfig: {
+                            ...settingsData.printConfig,
+                            qrPayLabel: e.target.value,
+                          },
+                        })
+                      }
+                      placeholder="Scan to Pay (Fonepay / eSewa / QR)"
+                    />
+                  </label>
+
+                  <div className="field">
+                    <span>Merchant QR Image</span>
+                    <div className="flex gap-2 items-center">
+                      <input
+                        value={settingsData.printConfig.qrPayImageUrl ?? ''}
+                        onChange={(e) =>
+                          setSettingsData({
+                            ...settingsData,
+                            printConfig: {
+                              ...settingsData.printConfig,
+                              qrPayImageUrl: e.target.value || null,
+                            },
+                          })
+                        }
+                        placeholder="https://… or upload QR PNG/JPG"
+                      />
+                      <label className="btn ghost sm shrink-0 cursor-pointer">
+                        {qrPayUploading ? 'Uploading…' : 'Upload QR'}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="sr-only"
+                          disabled={qrPayUploading}
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = '';
+                            if (!file) return;
+                            setQrPayUploading(true);
+                            try {
+                              const uploaded = await uploadAdminMedia(file, 'hub');
+                              const url = uploaded
+                                ? uploaded.url
+                                : await compressDishImageFile(file);
+                              setSettingsData((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      printConfig: {
+                                        ...prev.printConfig,
+                                        qrPayImageUrl: url,
+                                      },
+                                    }
+                                  : prev,
+                              );
+                              flash('Loaded merchant payment QR image (click Save Printer & QR Settings)');
+                            } catch (err) {
+                              fail(err);
+                            } finally {
+                              setQrPayUploading(false);
+                            }
+                          }}
+                        />
+                      </label>
+                      {settingsData.printConfig.qrPayImageUrl && (
+                        <button
+                          type="button"
+                          className="mini shrink-0"
+                          onClick={() =>
+                            setSettingsData({
+                              ...settingsData,
+                              printConfig: {
+                                ...settingsData.printConfig,
+                                qrPayImageUrl: null,
+                              },
+                            })
+                          }
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               <button
                 type="button"
                 className="btn mt-4"
@@ -2795,19 +2918,19 @@ export function AdminClient() {
                       schema: AdminSettingsResponseSchema,
                     });
                     setSettingsData(updated);
-                    flash('Saved Kitchen Printer & KOT/BOT settings');
+                    flash('Saved Kitchen Printer, KOT/BOT & QR Pay settings');
                   } catch (err) {
                     fail(err);
                   }
                 }}
               >
-                Save Printer Settings
+                Save Printer &amp; QR Settings
               </button>
             </div>
 
             <div className="grid2" style={{ gap: 20, alignItems: 'start' }}>
               <div className="panel">
-                <h3 className="h3">Hall Display Tokens (/display)</h3>
+                <h3 className="h3">Device Tokens (Hall TV &amp; Print Bridge)</h3>
                 <form
                   className="inline mt-3 mb-4"
                   onSubmit={async (e) => {
@@ -2815,7 +2938,7 @@ export function AdminClient() {
                     try {
                       const created = await apiFetch('/api/v1/display/tokens', {
                         method: 'POST',
-                        body: { name: tokenName, purpose: 'HALL_DISPLAY' },
+                        body: { name: tokenName, purpose: tokenPurpose },
                         schema: CreateDeviceTokenResponseSchema,
                       });
                       setNewRawToken(created.rawToken);
@@ -2829,10 +2952,22 @@ export function AdminClient() {
                   <input
                     className="inp"
                     required
-                    placeholder="Screen name (e.g. Bar TV)"
+                    placeholder="Device name (e.g. Counter Bridge or Bar TV)"
                     value={tokenName}
                     onChange={(e) => setTokenName(e.target.value)}
                   />
+                  <select
+                    className="inp"
+                    style={{ width: 148 }}
+                    value={tokenPurpose}
+                    onChange={(e) =>
+                      setTokenPurpose(e.target.value as 'HALL_DISPLAY' | 'PRINT_BRIDGE')
+                    }
+                    aria-label="Token purpose"
+                  >
+                    <option value="HALL_DISPLAY">Hall Display</option>
+                    <option value="PRINT_BRIDGE">Print Bridge</option>
+                  </select>
                   <button type="submit" className="btn dark sm">
                     Issue token
                   </button>
@@ -2848,6 +2983,9 @@ export function AdminClient() {
                       <tr key={tk.id}>
                         <td>
                           <b>{tk.name}</b>
+                          <small className="block text-[11px] text-stone font-mono">
+                            {tk.purpose}
+                          </small>
                         </td>
                         <td>
                           <span className={`pill ${tk.active ? 'paid' : 'unpaid'}`}>

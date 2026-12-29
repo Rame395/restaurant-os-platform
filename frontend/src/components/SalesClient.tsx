@@ -23,7 +23,7 @@ import { getPublicApiUrl } from '@/lib/env';
 import { connectRealtimeStream } from '@/lib/realtime';
 
 type SalesTab = 'overview' | 'analytics' | 'audit';
-type OrderFilterKey = 'all' | 'paid' | 'unpaid' | 'cash' | 'card' | 'split' | 'online';
+type OrderFilterKey = 'all' | 'paid' | 'unpaid' | 'cash' | 'card' | 'qr_pay' | 'split' | 'online';
 type OrderSortKey = 'newest' | 'highest' | 'unpaid_first';
 
 interface RefundTargetState {
@@ -191,6 +191,12 @@ export function SalesClient() {
       if (
         orderFilter === 'card' &&
         !o.payments.some((p) => p.status === 'SUCCEEDED' && p.method === 'CARD')
+      ) {
+        return false;
+      }
+      if (
+        orderFilter === 'qr_pay' &&
+        !o.payments.some((p) => p.status === 'SUCCEEDED' && p.method === 'QR_PAY')
       ) {
         return false;
       }
@@ -377,6 +383,7 @@ export function SalesClient() {
   const methodStyles: Record<string, { bar: string; label: string }> = {
     CASH: { bar: 'bg-ok', label: 'Cash' },
     CARD: { bar: 'bg-ink', label: 'Card' },
+    QR_PAY: { bar: 'bg-ready', label: 'QR Pay' },
     SPLIT: { bar: 'bg-res', label: 'Split' },
     STRIPE: { bar: 'bg-crimson', label: 'Stripe' },
   };
@@ -803,6 +810,16 @@ export function SalesClient() {
                           `Card (${
                             summary.orders.filter((o) =>
                               o.payments.some((p) => p.status === 'SUCCEEDED' && p.method === 'CARD'),
+                            ).length
+                          })`,
+                        ],
+                        [
+                          'qr_pay',
+                          `QR Pay (${
+                            summary.orders.filter((o) =>
+                              o.payments.some(
+                                (p) => p.status === 'SUCCEEDED' && p.method === 'QR_PAY',
+                              ),
                             ).length
                           })`,
                         ],
@@ -1713,7 +1730,28 @@ export function SalesClient() {
                   const lastPay =
                     receiptData.order.payments[receiptData.order.payments.length - 1];
                   if (!receiptData.order.isPaid || !lastPay) {
-                    return <p className="c">** NOT YET PAID **</p>;
+                    return (
+                      <>
+                        <p className="c">** NOT YET PAID **</p>
+                        {receiptData.restaurant.qrPayImageUrl && (
+                          <div style={{ textAlign: 'center', marginTop: 8 }}>
+                            <img
+                              src={receiptData.restaurant.qrPayImageUrl}
+                              alt="Scan to Pay"
+                              style={{
+                                width: 140,
+                                height: 140,
+                                objectFit: 'contain',
+                                margin: '0 auto 4px',
+                              }}
+                            />
+                            <div style={{ fontSize: 11, fontWeight: 700 }}>
+                              {receiptData.restaurant.qrPayLabel ?? 'Scan to Pay'}
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    );
                   }
                   return (
                     <>

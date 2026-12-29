@@ -61,7 +61,7 @@ export class InHousePaymentProvider implements PaymentProvider {
       };
     }
 
-    if (input.method === 'CARD') {
+    if (input.method === 'CARD' || input.method === 'QR_PAY') {
       return {
         status: 'SUCCEEDED',
         tenderedMinor: null,

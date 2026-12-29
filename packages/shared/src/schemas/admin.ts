@@ -554,6 +554,7 @@ export const AdminReportResponseSchema = z.object({
   unpaidMinor: z.number().int(),
   cashMinor: z.number().int(),
   cardMinor: z.number().int(),
+  qrPayMinor: z.number().int().default(0),
   splitMinor: z.number().int(),
   stripeMinor: z.number().int(),
   averageOrderMinor: z.number().int(),

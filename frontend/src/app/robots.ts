@@ -10,6 +10,7 @@ export default function robots(): MetadataRoute.Robots {
         allow: ['/', '/menu', '/offers', '/reservations', '/story', '/contact', '/privacy'],
         disallow: [
           '/pos',
+          '/waiter',
           '/kitchen',
           '/print-station',
           '/floor',

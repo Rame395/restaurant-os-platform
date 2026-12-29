@@ -114,4 +114,12 @@ export async function registerRealtimeRoutes(app: FastifyInstance): Promise<void
     await verifyDeviceToken(request.ctx, headerToken ?? token, 'HALL_DISPLAY');
     openSseStream(request, reply, ['display'], false);
   });
+
+  app.get('/api/v1/realtime/print-bridge', async (request, reply) => {
+    const { token } = DisplayStreamQuerySchema.parse(request.query);
+    const headerVal = request.headers['x-device-token'];
+    const headerToken = Array.isArray(headerVal) ? headerVal[0] : headerVal;
+    await verifyDeviceToken(request.ctx, headerToken ?? token, 'PRINT_BRIDGE');
+    openSseStream(request, reply, ['print'], false);
+  });
 }

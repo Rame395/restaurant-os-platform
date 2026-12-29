@@ -1,0 +1,13 @@
+{
+  "name": "restaurant-print-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-dependency local ESC/POS thermal print relay for LAN (TCP 9100) and USB printers",
+  "scripts": {
+    "start": "node bridge.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

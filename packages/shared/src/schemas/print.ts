@@ -76,3 +76,14 @@ export const PrintRawBtResponseSchema = z.object({
   rawBtUri: z.string(),
 });
 export type PrintRawBtResponse = z.infer<typeof PrintRawBtResponseSchema>;
+
+export const PrintBridgePendingJobSchema = PrintJobViewSchema.extend({
+  escposBase64: z.string(),
+});
+export type PrintBridgePendingJob = z.infer<typeof PrintBridgePendingJobSchema>;
+
+export const PrintBridgePendingResponseSchema = z.object({
+  jobs: z.array(PrintBridgePendingJobSchema),
+  serverTime: z.string(),
+});
+export type PrintBridgePendingResponse = z.infer<typeof PrintBridgePendingResponseSchema>;
