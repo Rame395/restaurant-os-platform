@@ -15,16 +15,13 @@ export async function purgeExpiredRecordsForTenant(
   enquiriesDeleted: number;
   reservationsDeleted: number;
   idempotencyDeleted: number;
+  resetTokensDeleted: number;
 }> {
   const settings = await ctx.db.settings.findUnique({ where: { id: 'default' } });
   const retentionDays = settings?.retentionDays ?? 365;
   const cutoff = new Date(now.getTime() - retentionDays * 86_400_000);
 
-  const txOps: [
-    ReturnType<typeof ctx.db.contactEnquiry.deleteMany>,
-    ReturnType<typeof ctx.db.reservation.deleteMany>,
-    ...Array<ReturnType<typeof ctx.db.idempotencyRecord.deleteMany>>,
-  ] = [
+  const txOps: Array<PromiseLike<{ count: number }>> = [
     ctx.db.contactEnquiry.deleteMany({
       where: { createdAt: { lt: cutoff } },
     }),
@@ -36,7 +33,8 @@ export async function purgeExpiredRecordsForTenant(
     }),
   ];
 
-  if (ctx.db.idempotencyRecord?.deleteMany) {
+  const hasIdem = Boolean(ctx.db.idempotencyRecord?.deleteMany);
+  if (hasIdem) {
     txOps.push(
       ctx.db.idempotencyRecord.deleteMany({
         where: { expiresAt: { lt: now } },
@@ -44,12 +42,27 @@ export async function purgeExpiredRecordsForTenant(
     );
   }
 
-  const results = await ctx.db.$transaction(txOps);
-  const enqRes = results[0] as { count: number };
-  const resRes = results[1] as { count: number };
-  const idemRes = (results[2] as { count: number } | undefined) ?? { count: 0 };
+  const hasResetTokens = Boolean(ctx.db.staffPasswordResetToken?.deleteMany);
+  if (hasResetTokens) {
+    txOps.push(
+      ctx.db.staffPasswordResetToken.deleteMany({
+        where: { expiresAt: { lt: now } },
+      }),
+    );
+  }
 
-  if (enqRes.count > 0 || resRes.count > 0 || idemRes.count > 0) {
+  const results = await ctx.db.$transaction(txOps as never);
+  let idx = 0;
+  const enqRes = (results[idx++] as { count: number } | undefined) ?? { count: 0 };
+  const resRes = (results[idx++] as { count: number } | undefined) ?? { count: 0 };
+  const idemRes = hasIdem
+    ? ((results[idx++] as { count: number } | undefined) ?? { count: 0 })
+    : { count: 0 };
+  const resetRes = hasResetTokens
+    ? ((results[idx++] as { count: number } | undefined) ?? { count: 0 })
+    : { count: 0 };
+
+  if (enqRes.count > 0 || resRes.count > 0 || idemRes.count > 0 || resetRes.count > 0) {
     await ctx.db.auditLog.create({
       data: {
         action: 'RETENTION_CLEANUP_RUN',
@@ -60,6 +73,7 @@ export async function purgeExpiredRecordsForTenant(
           enquiriesDeleted: enqRes.count,
           reservationsDeleted: resRes.count,
           idempotencyDeleted: idemRes.count,
+          resetTokensDeleted: resetRes.count,
         },
       },
     });
@@ -69,6 +83,7 @@ export async function purgeExpiredRecordsForTenant(
     enquiriesDeleted: enqRes.count,
     reservationsDeleted: resRes.count,
     idempotencyDeleted: idemRes.count,
+    resetTokensDeleted: resetRes.count,
   };
 }
 

@@ -454,8 +454,23 @@ model StaffUser {
   payments      Payment[]
   statusEvents  OrderStatusEvent[]
   auditLogs     AuditLog[]
-  loyaltyEvents LoyaltyEvent[]
-  printJobs     PrintJob[]
+  loyaltyEvents       LoyaltyEvent[]
+  printJobs           PrintJob[]
+  passwordResetTokens StaffPasswordResetToken[]
+}
+
+model StaffPasswordResetToken {
+  id        String    @id @default(cuid())
+  staffId   String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  staff StaffUser @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@index([staffId, expiresAt])
+  @@index([expiresAt])
 }
 
 model DeviceToken {

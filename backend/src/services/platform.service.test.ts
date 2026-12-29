@@ -9,6 +9,7 @@ import {
   loginPlatformAdmin,
   PLAN_FEATURE_PRESETS,
   removePlatformTenantDomain,
+  resetPlatformTenantOwner,
   updatePlatformTenant,
   verifyPlatformSession,
 } from './platform.service.js';
@@ -261,5 +262,94 @@ describe('platform.service', () => {
     const removed = await removePlatformTenantDomain('t-1', 'd-1', controlDb);
     expect(removed.domain).toBeNull();
     expect(txDomainDelete).toHaveBeenCalledWith({ where: { id: 'd-1' } });
+  });
+
+  it('resets tenant owner credentials directly or via reset link from platform console', async () => {
+    const ownerRow = {
+      id: 'owner-1',
+      name: 'Restaurant Owner',
+      email: 'owner@sakura.local',
+      role: 'OWNER' as const,
+      active: true,
+      tokenVersion: 1,
+    };
+
+    const staffUpdate = vi.fn().mockResolvedValue(ownerRow);
+    const auditCreate = vi.fn().mockResolvedValue({});
+    const resetTokenDeleteMany = vi.fn().mockResolvedValue({ count: 0 });
+    const resetTokenCreate = vi.fn().mockResolvedValue({ id: 'tok-1' });
+
+    const tenantDb = {
+      staffUser: {
+        findFirst: vi.fn().mockResolvedValue(ownerRow),
+        findUnique: vi.fn().mockResolvedValue(ownerRow),
+        findMany: vi.fn().mockResolvedValue([]),
+        update: staffUpdate,
+      },
+      staffPasswordResetToken: {
+        deleteMany: resetTokenDeleteMany,
+        create: resetTokenCreate,
+      },
+      auditLog: { create: auditCreate },
+      $transaction: vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
+    };
+
+    const controlDb = {
+      tenant: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 't-1',
+          name: 'Sakura Kitchen',
+          slug: 'sakura',
+          domain: null,
+          databaseUrlEncrypted: 'enc',
+          plan: 'PRO',
+          status: 'ACTIVE',
+          createdAt: new Date('2026-12-24T00:00:00Z'),
+        }),
+      },
+    } as unknown as ControlPrismaClient;
+
+    const directRes = await resetPlatformTenantOwner(
+      't-1',
+      {
+        mode: 'SET_DIRECT',
+        newPassword: 'recovered-owner-pass',
+        newPin: '7391',
+        actorEmail: 'platform@shabankyo.local',
+      },
+      { controlDb, getDb: vi.fn().mockReturnValue(tenantDb) as never },
+    );
+
+    expect(directRes).toEqual({
+      ok: true,
+      mode: 'SET_DIRECT',
+      ownerEmail: 'owner@sakura.local',
+      updatedPassword: true,
+      updatedPin: true,
+    });
+    expect(staffUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          active: true,
+          tokenVersion: { increment: 1 },
+        }),
+      }),
+    );
+
+    const linkRes = await resetPlatformTenantOwner(
+      't-1',
+      {
+        mode: 'SEND_LINK',
+        requestOrigin: 'http://localhost:3001',
+        actorEmail: 'platform@shabankyo.local',
+      },
+      { controlDb, getDb: vi.fn().mockReturnValue(tenantDb) as never },
+    );
+
+    expect(linkRes.ok).toBe(true);
+    expect(linkRes.mode).toBe('SEND_LINK');
+    expect(linkRes.ownerEmail).toBe('owner@sakura.local');
+    expect(linkRes.devResetUrl).toContain('/staff/reset-password?token=');
+    expect(resetTokenCreate).toHaveBeenCalledTimes(1);
   });
 });

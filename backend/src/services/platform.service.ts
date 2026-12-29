@@ -24,7 +24,12 @@ import {
   getTenantPoolStats,
   type ResolvedTenant,
 } from '../tenant/db-factory.js';
-import { verifySecret } from './auth.service.js';
+import {
+  assertUniqueActivePin,
+  hashSecret,
+  requestStaffPasswordReset,
+  verifySecret,
+} from './auth.service.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -563,5 +568,169 @@ export async function updatePlatformTenant(
       hostname: d.hostname,
       isPrimary: d.isPrimary,
     })),
+  };
+}
+
+export async function listPlatformTenantOwners(
+  tenantId: string,
+  deps?: {
+    controlDb?: ControlPrismaClient;
+    getDb?: typeof getTenantDb;
+  },
+) {
+  const controlDb = deps?.controlDb ?? getControlDb();
+  const tenant = await controlDb.tenant.findUnique({ where: { id: tenantId } });
+  if (!tenant) throw new NotFoundError('Tenant not found');
+
+  const db = (deps?.getDb ?? getTenantDb)(tenant as unknown as ResolvedTenant);
+  const owners = await db.staffUser.findMany({
+    where: { role: 'OWNER' },
+    orderBy: { createdAt: 'asc' },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      active: true,
+      lastLoginAt: true,
+    },
+  });
+
+  return {
+    tenant: { id: tenant.id, name: tenant.name, slug: tenant.slug },
+    owners: owners.map((o) => ({
+      id: o.id,
+      name: o.name,
+      email: o.email,
+      active: o.active,
+      lastLoginAt: o.lastLoginAt ? o.lastLoginAt.toISOString() : null,
+    })),
+  };
+}
+
+export async function resetPlatformTenantOwner(
+  tenantId: string,
+  input: {
+    staffId?: string;
+    mode: 'SEND_LINK' | 'SET_DIRECT';
+    newPassword?: string;
+    newPin?: string;
+    requestOrigin?: string;
+    actorEmail: string;
+  },
+  deps?: {
+    controlDb?: ControlPrismaClient;
+    getDb?: typeof getTenantDb;
+  },
+): Promise<{
+  ok: true;
+  mode: 'SEND_LINK' | 'SET_DIRECT';
+  ownerEmail: string;
+  updatedPassword?: boolean;
+  updatedPin?: boolean;
+  devResetUrl?: string;
+}> {
+  const controlDb = deps?.controlDb ?? getControlDb();
+  const tenant = await controlDb.tenant.findUnique({ where: { id: tenantId } });
+  if (!tenant) throw new NotFoundError('Tenant not found');
+
+  const db = (deps?.getDb ?? getTenantDb)(tenant as unknown as ResolvedTenant);
+  let owner = input.staffId
+    ? await db.staffUser.findUnique({ where: { id: input.staffId } })
+    : await db.staffUser.findFirst({
+        where: { role: 'OWNER', active: true },
+        orderBy: { createdAt: 'asc' },
+      });
+
+  if (!owner && !input.staffId) {
+    owner = await db.staffUser.findFirst({
+      where: { role: 'OWNER' },
+      orderBy: { createdAt: 'asc' },
+    });
+  }
+
+  if (!owner || owner.role !== 'OWNER') {
+    throw new NotFoundError('No restaurant owner account found for this tenant');
+  }
+
+  if (input.mode === 'SEND_LINK') {
+    if (!owner.active) {
+      await db.staffUser.update({
+        where: { id: owner.id },
+        data: { active: true },
+      });
+    }
+    const res = await requestStaffPasswordReset(
+      {
+        tenant: tenant as unknown as ResolvedTenant,
+        db,
+        user: null,
+        requestId: 'platform-owner-reset',
+        ip: 'platform-admin',
+      },
+      { email: owner.email },
+      input.requestOrigin,
+    );
+    await db.auditLog.create({
+      data: {
+        actorEmail: input.actorEmail,
+        action: 'PLATFORM_OWNER_RESET_LINK_SENT',
+        entityType: 'StaffUser',
+        entityId: owner.id,
+        details: { byPlatformAdmin: input.actorEmail, ownerEmail: owner.email },
+      },
+    });
+    return {
+      ok: true,
+      mode: 'SEND_LINK',
+      ownerEmail: owner.email,
+      ...(res.devResetUrl ? { devResetUrl: res.devResetUrl } : {}),
+    };
+  }
+
+  if (!input.newPassword && !input.newPin) {
+    throw new ValidationError('Provide a new password, a new PIN, or both');
+  }
+
+  if (input.newPin) {
+    await assertUniqueActivePin(db, input.newPin, owner.id);
+  }
+
+  const [nextPasswordHash, nextPinHash] = await Promise.all([
+    input.newPassword ? hashSecret(input.newPassword) : Promise.resolve(undefined),
+    input.newPin ? hashSecret(input.newPin) : Promise.resolve(undefined),
+  ]);
+
+  await db.$transaction([
+    db.staffUser.update({
+      where: { id: owner.id },
+      data: {
+        active: true,
+        ...(nextPasswordHash ? { passwordHash: nextPasswordHash } : {}),
+        ...(nextPinHash ? { pinHash: nextPinHash } : {}),
+        tokenVersion: { increment: 1 },
+      },
+    }),
+    db.auditLog.create({
+      data: {
+        actorEmail: input.actorEmail,
+        action: 'PLATFORM_OWNER_CREDENTIAL_RESET',
+        entityType: 'StaffUser',
+        entityId: owner.id,
+        details: {
+          byPlatformAdmin: input.actorEmail,
+          ownerEmail: owner.email,
+          updatedPassword: Boolean(nextPasswordHash),
+          updatedPin: Boolean(nextPinHash),
+        },
+      },
+    }),
+  ]);
+
+  return {
+    ok: true,
+    mode: 'SET_DIRECT',
+    ownerEmail: owner.email,
+    updatedPassword: Boolean(nextPasswordHash),
+    updatedPin: Boolean(nextPinHash),
   };
 }

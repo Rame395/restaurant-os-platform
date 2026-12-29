@@ -3,16 +3,22 @@ import {
   AuthResponseSchema,
   AuthSessionResponseSchema,
   EmailLoginRequestSchema,
+  ForgotPasswordRequestSchema,
+  ForgotPasswordResponseSchema,
   PinLoginRequestSchema,
+  ResetPasswordRequestSchema,
+  ResetPasswordResponseSchema,
   StaffListResponseSchema,
 } from '@shabankyo/shared';
 import { loadEnv } from '../config/env.js';
 import { authenticateOptional, requireAuth } from '../middleware/auth.js';
 import {
+  completeStaffPasswordReset,
   listActiveStaffForPin,
   loginWithEmail,
   loginWithPin,
   recordLogout,
+  requestStaffPasswordReset,
   SESSION_COOKIE_NAME,
 } from '../services/auth.service.js';
 
@@ -99,4 +105,40 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
   app.get('/api/v1/auth/me', { preHandler: [requireAuth] }, async (request) => {
     return AuthResponseSchema.parse({ user: request.ctx.user });
   });
+
+  app.post(
+    '/api/v1/auth/forgot-password',
+    {
+      config: {
+        rateLimit: {
+          max: 5,
+          timeWindow: '5 minutes',
+        },
+      },
+    },
+    async (request) => {
+      const body = ForgotPasswordRequestSchema.parse(request.body);
+      const originHeader =
+        typeof request.headers.origin === 'string' ? request.headers.origin : undefined;
+      const result = await requestStaffPasswordReset(request.ctx, body, originHeader);
+      return ForgotPasswordResponseSchema.parse(result);
+    },
+  );
+
+  app.post(
+    '/api/v1/auth/reset-password',
+    {
+      config: {
+        rateLimit: {
+          max: 10,
+          timeWindow: '5 minutes',
+        },
+      },
+    },
+    async (request) => {
+      const body = ResetPasswordRequestSchema.parse(request.body);
+      const result = await completeStaffPasswordReset(request.ctx, body);
+      return ResetPasswordResponseSchema.parse(result);
+    },
+  );
 }

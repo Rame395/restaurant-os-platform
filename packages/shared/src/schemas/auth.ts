@@ -47,3 +47,38 @@ export const StaffListResponseSchema = z.object({
   staff: z.array(StaffMemberPublicSchema),
 });
 export type StaffListResponse = z.infer<typeof StaffListResponseSchema>;
+
+export const ForgotPasswordRequestSchema = z.object({
+  email: z.string().trim().email(),
+});
+export type ForgotPasswordRequest = z.infer<typeof ForgotPasswordRequestSchema>;
+
+export const ForgotPasswordResponseSchema = z.object({
+  ok: z.literal(true),
+  message: z.string(),
+  devResetUrl: z.string().url().optional(),
+});
+export type ForgotPasswordResponse = z.infer<typeof ForgotPasswordResponseSchema>;
+
+export const ResetPasswordRequestSchema = z
+  .object({
+    token: z.string().trim().min(20).max(256),
+    newPassword: z.string().min(8, 'Password must be at least 8 characters').max(128).optional(),
+    newPin: z
+      .string()
+      .trim()
+      .regex(/^\d{4,8}$/, 'PIN must be 4 to 8 numeric digits')
+      .optional(),
+  })
+  .refine((d) => Boolean(d.newPassword || d.newPin), {
+    message: 'Provide a new password, a new PIN, or both',
+  });
+export type ResetPasswordRequest = z.infer<typeof ResetPasswordRequestSchema>;
+
+export const ResetPasswordResponseSchema = z.object({
+  ok: z.literal(true),
+  email: z.string().email(),
+  updatedPassword: z.boolean(),
+  updatedPin: z.boolean(),
+});
+export type ResetPasswordResponse = z.infer<typeof ResetPasswordResponseSchema>;

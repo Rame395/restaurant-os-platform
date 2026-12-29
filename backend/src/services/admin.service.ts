@@ -71,7 +71,7 @@ import {
 import type { Prisma } from '../generated/tenant-client/index.js';
 import { realtimeBus } from '../realtime/hub.js';
 import type { RequestContext } from '../tenant/context.js';
-import { hashSecret, verifySecret } from './auth.service.js';
+import { assertUniqueActivePin, hashSecret } from './auth.service.js';
 import { signTableQrToken } from '../lib/qr-token.js';
 
 function slugify(value: string): string {
@@ -1861,28 +1861,6 @@ export async function deleteOffer(ctx: RequestContext, id: string): Promise<void
 }
 
 /* ---------- Staff CRUD ---------- */
-
-async function assertUniqueActivePin(
-  db: RequestContext['db'],
-  pin: string,
-  excludeStaffId?: string,
-): Promise<void> {
-  if (!db.staffUser?.findMany) return;
-  const activeStaff = await db.staffUser.findMany({
-    where: {
-      active: true,
-      ...(excludeStaffId ? { id: { not: excludeStaffId } } : {}),
-    },
-    select: { id: true, pinHash: true },
-  });
-  for (const s of activeStaff) {
-    if (s.pinHash && (await verifySecret(s.pinHash, pin))) {
-      throw new ConflictError(
-        'Another active staff member already uses this PIN. Choose a unique PIN.',
-      );
-    }
-  }
-}
 
 export async function listAdminStaff(ctx: RequestContext): Promise<AdminStaffListResponse> {
   const staff = await ctx.db.staffUser.findMany({

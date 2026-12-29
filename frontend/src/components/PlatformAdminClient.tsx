@@ -36,6 +36,14 @@ interface PlatformTenantRow {
   domains: Array<{ id: string; hostname: string; isPrimary: boolean }>;
 }
 
+interface PlatformTenantOwnerRow {
+  id: string;
+  name: string;
+  email: string;
+  active: boolean;
+  lastLoginAt: string | null;
+}
+
 interface PlatformTenantsPayload {
   tenants: PlatformTenantRow[];
   planFeaturePresets?: Record<PlanTier, PlatformFeaturePreset>;
@@ -118,6 +126,17 @@ export function PlatformAdminClient() {
   const [domainError, setDomainError] = useState<string | null>(null);
 
   const [suspendTarget, setSuspendTarget] = useState<PlatformTenantRow | null>(null);
+
+  const [resetOwnerTenant, setResetOwnerTenant] = useState<PlatformTenantRow | null>(null);
+  const [tenantOwners, setTenantOwners] = useState<PlatformTenantOwnerRow[]>([]);
+  const [ownersLoading, setOwnersLoading] = useState(false);
+  const [resetOwnerId, setResetOwnerId] = useState('');
+  const [resetOwnerMode, setResetOwnerMode] = useState<'SEND_LINK' | 'SET_DIRECT'>('SET_DIRECT');
+  const [resetOwnerPassword, setResetOwnerPassword] = useState('');
+  const [resetOwnerPin, setResetOwnerPin] = useState('');
+  const [resetOwnerBusy, setResetOwnerBusy] = useState(false);
+  const [resetOwnerError, setResetOwnerError] = useState<string | null>(null);
+  const [resetOwnerDevUrl, setResetOwnerDevUrl] = useState<string | null>(null);
 
   const loadTenants = useCallback(async () => {
     setRefreshing(true);
@@ -270,6 +289,87 @@ export function PlatformAdminClient() {
       setDomainError(err instanceof ApiClientError ? err.message : 'Could not remove domain');
     } finally {
       setDomainBusy(false);
+    }
+  };
+
+  const openResetOwnerModal = async (tenant: PlatformTenantRow) => {
+    setResetOwnerTenant(tenant);
+    setTenantOwners([]);
+    setResetOwnerId('');
+    setResetOwnerMode('SET_DIRECT');
+    setResetOwnerPassword('');
+    setResetOwnerPin('');
+    setResetOwnerError(null);
+    setResetOwnerDevUrl(null);
+    setOwnersLoading(true);
+    try {
+      const res = await apiFetch<{ owners: PlatformTenantOwnerRow[] }>(
+        `/api/v1/platform/tenants/${tenant.id}/owners`,
+      );
+      setTenantOwners(res.owners);
+      if (res.owners[0]) {
+        setResetOwnerId(res.owners[0].id);
+      }
+    } catch (err) {
+      setResetOwnerError(
+        err instanceof ApiClientError ? err.message : 'Could not load restaurant owners',
+      );
+    } finally {
+      setOwnersLoading(false);
+    }
+  };
+
+  const handleResetOwnerSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!resetOwnerTenant) return;
+    setResetOwnerError(null);
+    setResetOwnerDevUrl(null);
+
+    if (resetOwnerMode === 'SET_DIRECT' && !resetOwnerPassword && !resetOwnerPin.trim()) {
+      setResetOwnerError('Enter a new password, a new PIN, or both.');
+      return;
+    }
+
+    setResetOwnerBusy(true);
+    try {
+      const res = await apiFetch<{
+        ok: boolean;
+        mode: 'SEND_LINK' | 'SET_DIRECT';
+        ownerEmail: string;
+        updatedPassword?: boolean;
+        updatedPin?: boolean;
+        devResetUrl?: string;
+      }>(`/api/v1/platform/tenants/${resetOwnerTenant.id}/reset-owner`, {
+        method: 'POST',
+        body: {
+          ...(resetOwnerId ? { staffId: resetOwnerId } : {}),
+          mode: resetOwnerMode,
+          ...(resetOwnerMode === 'SET_DIRECT' && resetOwnerPassword
+            ? { newPassword: resetOwnerPassword }
+            : {}),
+          ...(resetOwnerMode === 'SET_DIRECT' && resetOwnerPin.trim()
+            ? { newPin: resetOwnerPin.trim() }
+            : {}),
+        },
+      });
+
+      if (res.mode === 'SEND_LINK') {
+        setFlash(`Sent 15-minute reset link for ${res.ownerEmail} (${resetOwnerTenant.name})`);
+        if (res.devResetUrl) {
+          setResetOwnerDevUrl(res.devResetUrl);
+        } else {
+          setResetOwnerTenant(null);
+        }
+      } else {
+        setFlash(`Updated credentials for ${res.ownerEmail} (${resetOwnerTenant.name})`);
+        setResetOwnerTenant(null);
+      }
+    } catch (err) {
+      setResetOwnerError(
+        err instanceof ApiClientError ? err.message : 'Failed to reset owner credentials',
+      );
+    } finally {
+      setResetOwnerBusy(false);
     }
   };
 
@@ -723,6 +823,13 @@ export function PlatformAdminClient() {
                                 <button
                                   type="button"
                                   className="mini"
+                                  onClick={() => void openResetOwnerModal(t)}
+                                >
+                                  Reset Owner
+                                </button>
+                                <button
+                                  type="button"
+                                  className="mini"
                                   onClick={() => {
                                     setDomainError(null);
                                     setNewHostname('');
@@ -1086,6 +1193,163 @@ export function PlatformAdminClient() {
                 Confirm Suspend
               </button>
             </div>
+          </div>
+        </div>
+      )}
+      {/* Modal 4: Reset Restaurant Owner Credentials */}
+      {resetOwnerTenant && (
+        <div
+          className="fixed inset-0 z-50 bg-ink/80 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Reset Restaurant Owner Credentials"
+        >
+          <div className="panel w-full max-w-[480px] grid gap-4">
+            <div className="flex items-center justify-between border-b border-line pb-3">
+              <div>
+                <h2 className="h3" style={{ marginBottom: 2 }}>
+                  Reset Owner · {resetOwnerTenant.name}
+                </h2>
+                <p className="text-[12.5px] text-stone">
+                  Recover access when the restaurant owner forgets both password and PIN.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="mini"
+                onClick={() => setResetOwnerTenant(null)}
+                aria-label="Close"
+              >
+                ×
+              </button>
+            </div>
+
+            {resetOwnerError && <p className="err">{resetOwnerError}</p>}
+
+            {resetOwnerDevUrl && (
+              <div className="p-3 bg-canvas border border-line rounded-[4px] grid gap-1.5 text-[12.5px]">
+                <b className="text-ok">Dev Mode Reset Link (Resend key not configured):</b>
+                <a
+                  href={resetOwnerDevUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-mono text-crimson underline break-all"
+                >
+                  {resetOwnerDevUrl}
+                </a>
+              </div>
+            )}
+
+            {ownersLoading ? (
+              <p className="text-[13.5px] text-stone">Loading owner accounts…</p>
+            ) : tenantOwners.length === 0 ? (
+              <p className="err">No OWNER account exists in this tenant database.</p>
+            ) : (
+              <form onSubmit={(e) => void handleResetOwnerSubmit(e)} className="grid gap-3.5">
+                <label className="field">
+                  <span>Owner Account</span>
+                  <select
+                    value={resetOwnerId}
+                    onChange={(e) => setResetOwnerId(e.target.value)}
+                  >
+                    {tenantOwners.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.name} ({o.email}){o.active ? '' : ' [INACTIVE]'}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <div className="flex border border-line rounded-[4px] overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResetOwnerMode('SET_DIRECT');
+                      setResetOwnerError(null);
+                    }}
+                    className={`flex-1 h-[38px] text-[13px] font-semibold border-r border-line ${
+                      resetOwnerMode === 'SET_DIRECT' ? 'bg-ink text-white' : 'bg-white text-stone'
+                    }`}
+                  >
+                    Set Password / PIN Directly
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResetOwnerMode('SEND_LINK');
+                      setResetOwnerError(null);
+                    }}
+                    className={`flex-1 h-[38px] text-[13px] font-semibold ${
+                      resetOwnerMode === 'SEND_LINK' ? 'bg-ink text-white' : 'bg-white text-stone'
+                    }`}
+                  >
+                    Send 15-min Reset Email
+                  </button>
+                </div>
+
+                {resetOwnerMode === 'SET_DIRECT' ? (
+                  <div className="grid gap-3">
+                    <label className="field">
+                      <span>New Password (optional, min 8 chars)</span>
+                      <input
+                        type="password"
+                        minLength={8}
+                        placeholder="Leave blank to keep existing password"
+                        value={resetOwnerPassword}
+                        onChange={(e) => setResetOwnerPassword(e.target.value)}
+                      />
+                    </label>
+
+                    <label className="field">
+                      <span>New PIN (optional, 4–8 digits)</span>
+                      <div className="flex gap-2">
+                        <input
+                          pattern="\d{4,8}"
+                          inputMode="numeric"
+                          placeholder="Leave blank to keep existing PIN"
+                          value={resetOwnerPin}
+                          onChange={(e) =>
+                            setResetOwnerPin(e.target.value.replace(/\D/g, '').slice(0, 8))
+                          }
+                        />
+                        <button
+                          type="button"
+                          className="mini shrink-0"
+                          onClick={() =>
+                            setResetOwnerPin(String(Math.floor(1000 + Math.random() * 9000)))
+                          }
+                        >
+                          Random
+                        </button>
+                      </div>
+                    </label>
+                  </div>
+                ) : (
+                  <p className="text-[13px] text-stone">
+                    Generates a single-use 15-minute reset link and emails it to the selected
+                    owner address via Resend (or shows it here in dev mode).
+                  </p>
+                )}
+
+                <div className="flex justify-end gap-2 pt-2 border-t border-line">
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    disabled={resetOwnerBusy}
+                    onClick={() => setResetOwnerTenant(null)}
+                  >
+                    Close
+                  </button>
+                  <button type="submit" className="btn" disabled={resetOwnerBusy}>
+                    {resetOwnerBusy
+                      ? 'Working…'
+                      : resetOwnerMode === 'SET_DIRECT'
+                        ? 'Save Owner Credentials'
+                        : 'Send Reset Link'}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}

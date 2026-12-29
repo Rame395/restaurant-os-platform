@@ -7,6 +7,7 @@ describe('retention.job', () => {
     const deleteEnq = vi.fn().mockResolvedValue({ count: 3 });
     const deleteRes = vi.fn().mockResolvedValue({ count: 2 });
     const deleteIdem = vi.fn().mockResolvedValue({ count: 5 });
+    const deleteReset = vi.fn().mockResolvedValue({ count: 4 });
     const auditCreate = vi.fn().mockResolvedValue({});
 
     const ctx = {
@@ -24,6 +25,7 @@ describe('retention.job', () => {
         contactEnquiry: { deleteMany: deleteEnq },
         reservation: { deleteMany: deleteRes },
         idempotencyRecord: { deleteMany: deleteIdem },
+        staffPasswordResetToken: { deleteMany: deleteReset },
         auditLog: { create: auditCreate },
         $transaction: vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
       } as unknown as RequestContext['db'],
@@ -39,8 +41,10 @@ describe('retention.job', () => {
       enquiriesDeleted: 3,
       reservationsDeleted: 2,
       idempotencyDeleted: 5,
+      resetTokensDeleted: 4,
     });
     expect(deleteIdem).toHaveBeenCalledWith({ where: { expiresAt: { lt: now } } });
+    expect(deleteReset).toHaveBeenCalledWith({ where: { expiresAt: { lt: now } } });
     expect(auditCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({

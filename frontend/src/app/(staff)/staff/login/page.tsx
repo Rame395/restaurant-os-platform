@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   AuthResponseSchema,
+  ForgotPasswordResponseSchema,
   getDefaultLandingRoute,
   resolveEffectivePermissions,
   StaffListResponseSchema,
@@ -15,12 +16,15 @@ import { apiFetch, ApiClientError } from '@/lib/api-client';
 
 export default function StaffLoginPage() {
   const router = useRouter();
-  const [mode, setMode] = useState<'pin' | 'email'>('pin');
+  const [mode, setMode] = useState<'pin' | 'email' | 'forgot'>('pin');
   const [staffList, setStaffList] = useState<StaffMemberPublic[]>([]);
   const [selectedStaffId, setSelectedStaffId] = useState<string>('');
   const [pin, setPin] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotMessage, setForgotMessage] = useState<string | null>(null);
+  const [devResetUrl, setDevResetUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -84,6 +88,33 @@ export default function StaffLoginPage() {
           : resolveEffectivePermissions(res.user.role);
       router.push(getDefaultLandingRoute(perms));
       router.refresh();
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : 'Unable to reach API server — ensure backend is running on port 4000.',
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const submitForgot = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setForgotMessage(null);
+    setDevResetUrl(null);
+    setSubmitting(true);
+    try {
+      const res = await apiFetch('/api/v1/auth/forgot-password', {
+        method: 'POST',
+        body: { email: forgotEmail.trim() },
+        schema: ForgotPasswordResponseSchema,
+      });
+      setForgotMessage(res.message);
+      if (res.devResetUrl) {
+        setDevResetUrl(res.devResetUrl);
+      }
     } catch (err) {
       setError(
         err instanceof ApiClientError
@@ -210,8 +241,23 @@ export default function StaffLoginPage() {
               >
                 {submitting ? 'Signing in…' : 'Enter Staff Portal'}
               </button>
+
+              <div className="text-center pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('forgot');
+                    setError(null);
+                    setForgotMessage(null);
+                    setDevResetUrl(null);
+                  }}
+                  className="text-[13px] font-semibold text-stone hover:text-crimson underline"
+                >
+                  Forgot PIN or password?
+                </button>
+              </div>
             </form>
-          ) : (
+          ) : mode === 'email' ? (
             <form onSubmit={(e) => void submitEmail(e)} className="grid gap-4">
               <label className="grid gap-1.5 text-[13px] font-semibold">
                 <span>Email</span>
@@ -245,6 +291,83 @@ export default function StaffLoginPage() {
               >
                 {submitting ? 'Signing in…' : 'Sign in'}
               </button>
+
+              <div className="text-center pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('forgot');
+                    setForgotEmail(email);
+                    setError(null);
+                    setForgotMessage(null);
+                    setDevResetUrl(null);
+                  }}
+                  className="text-[13px] font-semibold text-stone hover:text-crimson underline"
+                >
+                  Forgot PIN or password?
+                </button>
+              </div>
+            </form>
+          ) : (
+            <form onSubmit={(e) => void submitForgot(e)} className="grid gap-4">
+              <p className="text-[13.5px] text-stone leading-relaxed">
+                Enter your staff email address. We will send a single-use 15-minute link so you can
+                set a new password and/or PIN.
+              </p>
+
+              <label className="grid gap-1.5 text-[13px] font-semibold">
+                <span>Staff Email</span>
+                <input
+                  type="email"
+                  required
+                  value={forgotEmail}
+                  onChange={(e) => setForgotEmail(e.target.value)}
+                  placeholder="owner@shabankyo.local"
+                  className="h-[46px] px-3.5 border border-line rounded-[4px] bg-white font-normal text-[15px]"
+                />
+              </label>
+
+              {error && <p className="text-crimson text-[14px] font-medium">{error}</p>}
+
+              {forgotMessage && (
+                <div className="p-3 rounded-[4px] border border-ok bg-canvas text-[13.5px] text-ink grid gap-2">
+                  <p className="font-semibold text-ok">{forgotMessage}</p>
+                  {devResetUrl && (
+                    <div className="pt-1 border-t border-line grid gap-1">
+                      <span className="text-[12px] font-semibold text-stone">
+                        Dev preview (Resend email not configured):
+                      </span>
+                      <a
+                        href={devResetUrl}
+                        className="font-mono text-[12.5px] text-crimson underline break-all"
+                      >
+                        {devResetUrl}
+                      </a>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="h-[46px] rounded-[4px] bg-crimson border border-crimson text-white font-semibold text-[15px] hover:bg-crimson-d disabled:opacity-50"
+              >
+                {submitting ? 'Sending reset link…' : 'Send Reset Link'}
+              </button>
+
+              <div className="text-center pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('pin');
+                    setError(null);
+                  }}
+                  className="text-[13px] font-semibold text-stone hover:text-ink underline"
+                >
+                  Back to Staff Sign in
+                </button>
+              </div>
             </form>
           )}
         </div>

@@ -14,6 +14,7 @@
     "db:migrate": "tsx scripts/migrate-all.ts",
     "db:seed": "tsx scripts/seed-all.ts",
     "bootstrap:prod": "tsx scripts/bootstrap-prod.ts",
+    "staff:reset-password": "tsx scripts/staff-reset-password.ts",
     "tenant:create": "tsx scripts/tenant-create.ts",
     "tenant:migrate:all": "tsx scripts/tenant-migrate-all.ts"
   },

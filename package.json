@@ -22,6 +22,7 @@
     "db:migrate": "pnpm --filter @shabankyo/backend db:migrate",
     "db:seed": "pnpm --filter @shabankyo/backend db:seed",
     "bootstrap:prod": "pnpm --filter @shabankyo/backend bootstrap:prod",
+    "staff:reset-password": "pnpm --filter @shabankyo/backend staff:reset-password",
     "tenant:create": "pnpm --filter @shabankyo/backend tenant:create",
     "tenant:migrate:all": "pnpm --filter @shabankyo/backend tenant:migrate:all"
   },

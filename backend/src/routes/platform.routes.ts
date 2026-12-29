@@ -5,11 +5,14 @@ import { UnauthorizedError } from '../lib/errors.js';
 import {
   addPlatformTenantDomain,
   createPlatformTenant,
+  listPlatformTenantOwners,
   listPlatformTenants,
   loginPlatformAdmin,
   PLATFORM_COOKIE_NAME,
   PLATFORM_SESSION_TTL_SEC,
+  type PlatformAdminUser,
   removePlatformTenantDomain,
+  resetPlatformTenantOwner,
   updatePlatformTenant,
   verifyPlatformSession,
 } from '../services/platform.service.js';
@@ -41,8 +44,25 @@ const PlatformUpdateTenantSchema = z.object({
   plan: z.enum(['STARTER', 'PRO', 'ENTERPRISE']).optional(),
 });
 
+const PlatformResetOwnerSchema = z
+  .object({
+    staffId: z.string().min(1).optional(),
+    mode: z.enum(['SEND_LINK', 'SET_DIRECT']),
+    newPassword: z.string().min(8, 'Password must be at least 8 characters').max(128).optional(),
+    newPin: z
+      .string()
+      .trim()
+      .regex(/^\d{4,8}$/, 'PIN must be 4 to 8 numeric digits')
+      .optional(),
+  })
+  .refine((d) => d.mode === 'SEND_LINK' || Boolean(d.newPassword || d.newPin), {
+    message: 'Provide a new password, a new PIN, or both when setting credentials directly',
+  });
+
 const IdParamSchema = z.object({ id: z.string().min(1) });
 const DomainParamSchema = z.object({ id: z.string().min(1), domainId: z.string().min(1) });
+
+type PlatformAuthedRequest = FastifyRequest & { platformAdmin?: PlatformAdminUser };
 
 function setPlatformCookie(reply: FastifyReply, token: string): void {
   const env = loadEnv();
@@ -60,7 +80,8 @@ function setPlatformCookie(reply: FastifyReply, token: string): void {
 async function requirePlatformAdmin(request: FastifyRequest): Promise<void> {
   const token = request.cookies?.[PLATFORM_COOKIE_NAME];
   if (!token) throw new UnauthorizedError('Platform admin sign-in required');
-  await verifyPlatformSession(token);
+  const admin = await verifyPlatformSession(token);
+  (request as PlatformAuthedRequest).platformAdmin = admin;
 }
 
 export async function registerPlatformRoutes(app: FastifyInstance): Promise<void> {
@@ -143,6 +164,36 @@ export async function registerPlatformRoutes(app: FastifyInstance): Promise<void
       const { id } = IdParamSchema.parse(request.params);
       const body = PlatformUpdateTenantSchema.parse(request.body);
       return updatePlatformTenant(id, body);
+    },
+  );
+
+  app.get(
+    '/api/v1/platform/tenants/:id/owners',
+    { preHandler: [requirePlatformAdmin] },
+    async (request) => {
+      const { id } = IdParamSchema.parse(request.params);
+      return listPlatformTenantOwners(id);
+    },
+  );
+
+  app.post(
+    '/api/v1/platform/tenants/:id/reset-owner',
+    { preHandler: [requirePlatformAdmin] },
+    async (request) => {
+      const { id } = IdParamSchema.parse(request.params);
+      const body = PlatformResetOwnerSchema.parse(request.body);
+      const actorEmail =
+        (request as PlatformAuthedRequest).platformAdmin?.email ?? 'platform-admin';
+      const originHeader =
+        typeof request.headers.origin === 'string' ? request.headers.origin : undefined;
+      return resetPlatformTenantOwner(id, {
+        staffId: body.staffId,
+        mode: body.mode,
+        newPassword: body.newPassword,
+        newPin: body.newPin,
+        requestOrigin: originHeader,
+        actorEmail,
+      });
     },
   );
 }
