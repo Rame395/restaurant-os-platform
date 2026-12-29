@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { loadEnv } from '../config/env.js';
+import { isAllowedRequestOrigin } from '../lib/origins.js';
 import { requireAuth } from '../middleware/auth.js';
 import { realtimeBus } from '../realtime/hub.js';
 import { verifyDeviceToken } from '../services/display.service.js';
@@ -26,7 +27,9 @@ function openSseStream(
   const allowedOrigins = env.CORS_ORIGIN.split(',').map((o) => o.trim());
   const reqOrigin = request.headers.origin;
   const allowOrigin =
-    reqOrigin && allowedOrigins.includes(reqOrigin) ? reqOrigin : allowedOrigins[0] ?? '';
+    reqOrigin && isAllowedRequestOrigin(reqOrigin, allowedOrigins, env.NODE_ENV)
+      ? reqOrigin
+      : allowedOrigins[0] ?? '';
 
   reply.hijack();
 

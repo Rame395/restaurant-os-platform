@@ -55,7 +55,11 @@ export default function StaffLoginPage() {
       router.push('/pos');
       router.refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : 'Unable to sign in');
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : 'Unable to reach API server — ensure backend is running on port 4000.',
+      );
     } finally {
       setSubmitting(false);
     }
@@ -74,7 +78,11 @@ export default function StaffLoginPage() {
       router.push('/pos');
       router.refresh();
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : 'Unable to sign in');
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : 'Unable to reach API server — ensure backend is running on port 4000.',
+      );
     } finally {
       setSubmitting(false);
     }

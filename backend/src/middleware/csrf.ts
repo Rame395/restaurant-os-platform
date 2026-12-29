@@ -1,5 +1,6 @@
 import type { FastifyRequest } from 'fastify';
 import { ForbiddenError } from '../lib/errors.js';
+import { isAllowedRequestOrigin } from '../lib/origins.js';
 import { SESSION_COOKIE_NAME } from '../services/auth.service.js';
 import { PLATFORM_COOKIE_NAME } from '../services/platform.service.js';
 
@@ -57,7 +58,7 @@ export function assertSameOriginCsrf(
     normalizedAllowed.add(`https://${hostHeader.toLowerCase()}`);
   }
 
-  if (!normalizedAllowed.has(sourceOrigin)) {
+  if (!isAllowedRequestOrigin(sourceOrigin, Array.from(normalizedAllowed))) {
     throw new ForbiddenError(`Cross-origin mutation rejected for origin "${sourceOrigin}"`);
   }
 }

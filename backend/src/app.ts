@@ -8,6 +8,7 @@ import { ZodError } from 'zod';
 import { loadEnv } from './config/env.js';
 import { AppError } from './lib/errors.js';
 import { recordHttpMetric } from './lib/metrics.js';
+import { isAllowedRequestOrigin } from './lib/origins.js';
 import { captureException } from './lib/telemetry.js';
 import { assertSameOriginCsrf } from './middleware/csrf.js';
 import { registerAdminRoutes } from './routes/admin.routes.js';
@@ -52,7 +53,9 @@ export async function buildApp(): Promise<FastifyInstance> {
     .filter(Boolean);
 
   await app.register(cors, {
-    origin: allowedOrigins,
+    origin: (origin, callback) => {
+      callback(null, isAllowedRequestOrigin(origin, allowedOrigins, env.NODE_ENV));
+    },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: [
