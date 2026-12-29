@@ -1,23 +1,43 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   hasAnyAdminPermission,
+  PublicSettingsResponseSchema,
   resolveEffectivePermissions,
   type AuthUser,
+  type FeatureFlags,
 } from '@shabankyo/shared';
 import { apiFetch } from '@/lib/api-client';
 import { BrandLogo } from './BrandLogo';
 
 interface StaffBarProps {
   user: AuthUser;
+  featureFlags?: Partial<FeatureFlags>;
   rightSlot?: React.ReactNode;
 }
 
-export function StaffBar({ user, rightSlot }: StaffBarProps) {
+export function StaffBar({ user, featureFlags: propFlags, rightSlot }: StaffBarProps) {
   const pathname = usePathname();
   const router = useRouter();
+  const [fetchedFlags, setFetchedFlags] = useState<Partial<FeatureFlags> | null>(null);
+
+  useEffect(() => {
+    if (propFlags) return;
+    let active = true;
+    apiFetch('/api/v1/settings/public', { schema: PublicSettingsResponseSchema })
+      .then((res) => {
+        if (active) setFetchedFlags(res.featureFlags);
+      })
+      .catch(() => null);
+    return () => {
+      active = false;
+    };
+  }, [propFlags]);
+
+  const flags = propFlags ?? fetchedFlags ?? {};
 
   const handleLogout = async () => {
     await apiFetch('/api/v1/auth/logout', { method: 'POST' });
@@ -31,9 +51,15 @@ export function StaffBar({ user, rightSlot }: StaffBarProps) {
 
   const links: Array<[string, string]> = [
     ...(perms.includes('POS_TILL') ? ([['/pos', 'Till']] as Array<[string, string]>) : []),
-    ...(perms.includes('WAITER_PAD') ? ([['/waiter', 'Waiter']] as Array<[string, string]>) : []),
-    ...(perms.includes('KITCHEN_KDS') ? ([['/kitchen', 'Kitchen']] as Array<[string, string]>) : []),
-    ...(perms.includes('PRINT_STATION') ? ([['/print-station', 'Print']] as Array<[string, string]>) : []),
+    ...(perms.includes('WAITER_PAD') && flags.waiterPad !== false
+      ? ([['/waiter', 'Waiter']] as Array<[string, string]>)
+      : []),
+    ...(perms.includes('KITCHEN_KDS') && flags.kds !== false
+      ? ([['/kitchen', 'Kitchen']] as Array<[string, string]>)
+      : []),
+    ...(perms.includes('PRINT_STATION') && flags.printStation !== false
+      ? ([['/print-station', 'Print']] as Array<[string, string]>)
+      : []),
     ...(perms.includes('FLOOR_BOOKINGS') ? ([['/floor', 'Floor']] as Array<[string, string]>) : []),
     ...(perms.includes('SALES_XREAD') ? ([['/sales', 'Sales']] as Array<[string, string]>) : []),
     ...(user.role === 'OWNER' || hasAnyAdminPermission(perms)

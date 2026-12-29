@@ -20,14 +20,20 @@ export async function getPublicSettings(ctx: RequestContext): Promise<PublicSett
 
   const themeTokens = ThemeTokensSchema.parse(settings.themeTokens);
   const featureFlags = FeatureFlagsSchema.parse({
+    publicSite: flags.publicSite ?? true,
     kds: flags.kds,
+    waiterPad: flags.waiterPad ?? true,
+    printStation: flags.printStation ?? true,
     hallScreen: flags.hallScreen,
     onlineOrdering: flags.onlineOrdering,
     reservations: flags.reservations,
+    offers: flags.offers ?? true,
+    story: flags.story ?? true,
     stripe: flags.stripe,
     threeHero: flags.threeHero,
     floor360: flags.floor360 ?? true,
     guestHub: flags.guestHub ?? true,
+    serviceCalls: flags.serviceCalls ?? true,
   });
 
   const socialLinksRaw = (settings.socialLinks ?? {}) as Record<string, unknown>;

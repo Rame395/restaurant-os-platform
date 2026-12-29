@@ -29,12 +29,13 @@ export function PublicNavbar() {
     router.refresh();
   };
 
+  const flags = settings.featureFlags;
   const navItems: Array<[string, string]> = [
-    ['/', t('nav_home')],
+    ...(flags.publicSite ? ([['/', t('nav_home')]] as Array<[string, string]>) : []),
     ['/menu', t('nav_menu')],
-    ['/offers', t('nav_offers')],
-    ['/reservations', t('nav_res')],
-    ['/story', t('nav_story')],
+    ...(flags.offers ? ([['/offers', t('nav_offers')]] as Array<[string, string]>) : []),
+    ...(flags.reservations ? ([['/reservations', t('nav_res')]] as Array<[string, string]>) : []),
+    ...(flags.story ? ([['/story', t('nav_story')]] as Array<[string, string]>) : []),
     ['/contact', t('nav_contact')],
   ];
 
@@ -76,15 +77,17 @@ export function PublicNavbar() {
             <Link className="staff-link" href="/staff/login">
               {t('staff')}
             </Link>
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={openBasket}
-              aria-label={t('h_basket')}
-            >
-              <Icon name="bag" />
-              {itemCount > 0 && <span className="bcount">{itemCount}</span>}
-            </button>
+            {flags.onlineOrdering && (
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={openBasket}
+                aria-label={t('h_basket')}
+              >
+                <Icon name="bag" />
+                {itemCount > 0 && <span className="bcount">{itemCount}</span>}
+              </button>
+            )}
             <button
               type="button"
               className="icon-btn burger"
@@ -110,9 +113,11 @@ export function PublicNavbar() {
           <Link className="btn sm" href="/menu" onClick={() => setMobileOpen(false)}>
             {t('cta_order')}
           </Link>
-          <Link className="btn sm ghost" href="/reservations" onClick={() => setMobileOpen(false)}>
-            {t('cta_book')}
-          </Link>
+          {flags.reservations && (
+            <Link className="btn sm ghost" href="/reservations" onClick={() => setMobileOpen(false)}>
+              {t('cta_book')}
+            </Link>
+          )}
         </div>
         {navItems.map(([href, label]) => (
           <Link

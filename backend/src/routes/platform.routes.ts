@@ -1,10 +1,12 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { FeatureFlagsSchema } from '@shabankyo/shared';
 import { z } from 'zod';
 import { loadEnv } from '../config/env.js';
 import { UnauthorizedError } from '../lib/errors.js';
 import {
   addPlatformTenantDomain,
   createPlatformTenant,
+  getPlatformTenantModules,
   listPlatformTenantOwners,
   listPlatformTenants,
   loginPlatformAdmin,
@@ -14,6 +16,7 @@ import {
   removePlatformTenantDomain,
   resetPlatformTenantOwner,
   updatePlatformTenant,
+  updatePlatformTenantModules,
   verifyPlatformSession,
 } from '../services/platform.service.js';
 
@@ -27,6 +30,7 @@ const PlatformCreateTenantSchema = z.object({
   slug: z.string().trim().min(2).max(41),
   domain: z.string().trim().max(253).optional(),
   plan: z.enum(['STARTER', 'PRO', 'ENTERPRISE']).default('PRO'),
+  featureFlags: FeatureFlagsSchema.partial().optional(),
   minimal: z.boolean().default(false),
   ownerName: z.string().trim().max(100).optional(),
   ownerEmail: z.string().trim().email().max(160).optional(),
@@ -194,6 +198,27 @@ export async function registerPlatformRoutes(app: FastifyInstance): Promise<void
         requestOrigin: originHeader,
         actorEmail,
       });
+    },
+  );
+
+  app.get(
+    '/api/v1/platform/tenants/:id/modules',
+    { preHandler: [requirePlatformAdmin] },
+    async (request) => {
+      const { id } = IdParamSchema.parse(request.params);
+      return getPlatformTenantModules(id);
+    },
+  );
+
+  app.put(
+    '/api/v1/platform/tenants/:id/modules',
+    { preHandler: [requirePlatformAdmin] },
+    async (request) => {
+      const { id } = IdParamSchema.parse(request.params);
+      const body = FeatureFlagsSchema.partial().parse(request.body);
+      const actorEmail =
+        (request as PlatformAuthedRequest).platformAdmin?.email ?? 'platform-admin';
+      return updatePlatformTenantModules(id, body, actorEmail);
     },
   );
 }

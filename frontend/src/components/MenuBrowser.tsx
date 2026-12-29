@@ -172,20 +172,22 @@ export function MenuBrowser({
                 {formatMoney(item.priceMinor, settings.currencySymbol)}
               </span>
             )}
-            <button
-              type="button"
-              className={`addbtn ${inBasketQty > 0 ? 'in-basket' : ''}`}
-              disabled={!item.isAvailable}
-              aria-label={
-                inBasketQty > 0 ? `${t('add_basket')} (${inBasketQty})` : t('add_basket')
-              }
-              onClick={(e) => {
-                e.stopPropagation();
-                quickAddDish(item, t('added'));
-              }}
-            >
-              {inBasketQty > 0 ? <span className="num">{inBasketQty}</span> : <Icon name="plus" />}
-            </button>
+            {settings.featureFlags.onlineOrdering && (
+              <button
+                type="button"
+                className={`addbtn ${inBasketQty > 0 ? 'in-basket' : ''}`}
+                disabled={!item.isAvailable}
+                aria-label={
+                  inBasketQty > 0 ? `${t('add_basket')} (${inBasketQty})` : t('add_basket')
+                }
+                onClick={(e) => {
+                  e.stopPropagation();
+                  quickAddDish(item, t('added'));
+                }}
+              >
+                {inBasketQty > 0 ? <span className="num">{inBasketQty}</span> : <Icon name="plus" />}
+              </button>
+            )}
           </div>
         </div>
       </article>
@@ -267,13 +269,15 @@ export function MenuBrowser({
               <em className="num">{categories.length}</em>
             </button>
 
-            <button
-              type="button"
-              className="mcall-btn"
-              onClick={() => setCallStaffOpen(true)}
-            >
-              Call Staff
-            </button>
+            {settings.featureFlags.serviceCalls && (
+              <button
+                type="button"
+                className="mcall-btn"
+                onClick={() => setCallStaffOpen(true)}
+              >
+                Call Staff
+              </button>
+            )}
           </div>
         </div>
       </div>

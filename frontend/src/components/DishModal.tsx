@@ -216,25 +216,37 @@ export function DishModal() {
           </div>
         </div>
 
-        <div className="ov-foot dm-foot">
-          <span className="qty">
-            <button
-              type="button"
-              onClick={() => setQty((q) => Math.max(1, q - 1))}
-              aria-label="-"
-            >
-              <Icon name="minus" />
+        {settings.featureFlags.onlineOrdering ? (
+          <div className="ov-foot dm-foot">
+            <span className="qty">
+              <button
+                type="button"
+                onClick={() => setQty((q) => Math.max(1, q - 1))}
+                aria-label="-"
+              >
+                <Icon name="minus" />
+              </button>
+              <span>{qty}</span>
+              <button
+                type="button"
+                onClick={() => setQty((q) => Math.min(50, q + 1))}
+                aria-label="+"
+              >
+                <Icon name="plus" />
+              </button>
+            </span>
+            <button className="btn" type="button" onClick={handleAdd}>
+              {t('add_basket')} ·{' '}
+              {isAskPrice ? t('ask') : formatMoney(totalMinor, settings.currencySymbol)}
             </button>
-            <span>{qty}</span>
-            <button type="button" onClick={() => setQty((q) => Math.min(50, q + 1))} aria-label="+">
-              <Icon name="plus" />
-            </button>
-          </span>
-          <button className="btn" type="button" onClick={handleAdd}>
-            {t('add_basket')} ·{' '}
-            {isAskPrice ? t('ask') : formatMoney(totalMinor, settings.currencySymbol)}
-          </button>
-        </div>
+          </div>
+        ) : (
+          <div className="ov-foot">
+            <p className="text-[13px] text-stone">
+              View-only menu — please speak to a team member or scan your table QR to order.
+            </p>
+          </div>
+        )}
       </div>
     </div>
   );

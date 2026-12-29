@@ -9,7 +9,7 @@ export function MobileBasketBar() {
   const t = useTranslations();
   const { basket, itemCount, basketOpen, activeDish, openBasket, settings } = useBasket();
 
-  if (itemCount === 0 || basketOpen || Boolean(activeDish)) {
+  if (!settings.featureFlags.onlineOrdering || itemCount === 0 || basketOpen || Boolean(activeDish)) {
     return null;
   }
 

@@ -1,6 +1,10 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import { ArtworkFrame } from '@/components/ArtworkFrame';
+import { fetchServerPublicSettings } from '@/lib/tenant-server';
+
+export const dynamic = 'force-dynamic';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations();
@@ -11,7 +15,26 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function StoryPage() {
-  const t = await getTranslations();
+  const [t, settings] = await Promise.all([getTranslations(), fetchServerPublicSettings()]);
+
+  if (!settings.featureFlags.story) {
+    return (
+      <section className="page show">
+        <div className="phead">
+          <div className="wrap">
+            <span className="eyebrow">{settings.name}</span>
+            <h1>{t('h_story')}</h1>
+            <p className="lead">Our story page is disabled for {settings.name}.</p>
+            <div className="mt-6">
+              <Link className="btn" href="/menu">
+                {t('view_menu')}
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section className="page show">

@@ -2,6 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import Link from 'next/link';
+import {
+  PLATFORM_PLAN_PRESETS,
+  TENANT_MODULE_META,
+  type FeatureFlags,
+  type TenantModuleKey,
+} from '@shabankyo/shared';
 import { apiFetch, ApiClientError } from '@/lib/api-client';
 import { BrandLogo } from './BrandLogo';
 
@@ -32,6 +38,7 @@ interface PlatformTenantRow {
   domain: string | null;
   plan: PlanTier;
   status: TenantStatus;
+  featureFlags?: FeatureFlags;
   createdAt: string;
   domains: Array<{ id: string; hostname: string; isPrimary: boolean }>;
 }
@@ -46,7 +53,7 @@ interface PlatformTenantOwnerRow {
 
 interface PlatformTenantsPayload {
   tenants: PlatformTenantRow[];
-  planFeaturePresets?: Record<PlanTier, PlatformFeaturePreset>;
+  planFeaturePresets?: Record<PlanTier, FeatureFlags>;
   metrics: {
     pool: { size: number; tenantIds: string[] };
     realtime: { activeSubscribers: number; totalBufferedEvents: number; redisConnected: boolean };
@@ -72,15 +79,119 @@ function slugifyName(name: string): string {
     .slice(0, 41);
 }
 
-const FEATURE_LABELS: Array<[keyof PlatformFeaturePreset, string]> = [
-  ['kds', 'KDS'],
-  ['reservations', 'Bookings'],
-  ['onlineOrdering', 'Online Order'],
-  ['hallScreen', 'Hall TV'],
-  ['floor360', '360° Room'],
-  ['guestHub', 'Guest Hub'],
-  ['stripe', 'Stripe'],
-];
+function hasCustomModules(flags: FeatureFlags | undefined, plan: PlanTier): boolean {
+  if (!flags) return false;
+  const preset = PLATFORM_PLAN_PRESETS[plan];
+  return TENANT_MODULE_META.some((m) => flags[m.key] !== preset[m.key]);
+}
+
+function ModulePicker({
+  plan,
+  flags,
+  onChange,
+}: {
+  plan: PlanTier;
+  flags: FeatureFlags;
+  onChange: (next: FeatureFlags) => void;
+}) {
+  const allEnabled = TENANT_MODULE_META.every((m) => flags[m.key]);
+  const toggleAll = () => {
+    const nextVal = !allEnabled;
+    const copy = { ...flags };
+    for (const m of TENANT_MODULE_META) {
+      copy[m.key] = nextVal;
+    }
+    onChange(copy);
+  };
+  const toggleOne = (key: TenantModuleKey) => {
+    onChange({ ...flags, [key]: !flags[key] });
+  };
+  const publicMods = TENANT_MODULE_META.filter((m) => m.group === 'PUBLIC');
+  const opsMods = TENANT_MODULE_META.filter((m) => m.group === 'OPERATIONS');
+
+  return (
+    <div className="p-3 bg-canvas border border-line rounded-[4px] grid gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[12px] font-bold uppercase tracking-[0.08em] text-stone">
+          Allowed Modules &amp; Pages ({TENANT_MODULE_META.filter((m) => flags[m.key]).length}/
+          {TENANT_MODULE_META.length})
+        </span>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            className="mini"
+            onClick={() => onChange({ ...PLATFORM_PLAN_PRESETS[plan] })}
+          >
+            Reset to {plan}
+          </button>
+          <button type="button" className="mini" onClick={toggleAll}>
+            {allEnabled ? 'Clear All' : 'Select All'}
+          </button>
+        </div>
+      </div>
+
+      <div>
+        <div className="text-[11px] font-bold uppercase tracking-[0.08em] text-stone mb-1.5">
+          Public Website &amp; Guest Pages
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
+          {publicMods.map((m) => {
+            const on = flags[m.key];
+            return (
+              <label
+                key={m.key}
+                title={m.description}
+                className={`flex items-center gap-2 px-2.5 py-2 rounded-[4px] border text-[12.5px] font-semibold cursor-pointer select-none transition-colors ${
+                  on
+                    ? 'bg-ink border-ink text-white'
+                    : 'bg-white border-line text-ink hover:border-ink'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={on}
+                  onChange={() => toggleOne(m.key)}
+                  className="w-3.5 h-3.5 accent-crimson shrink-0"
+                />
+                <span className="truncate">{m.label}</span>
+              </label>
+            );
+          })}
+        </div>
+      </div>
+
+      <div>
+        <div className="text-[11px] font-bold uppercase tracking-[0.08em] text-stone mb-1.5">
+          Staff &amp; Operations
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
+          {opsMods.map((m) => {
+            const on = flags[m.key];
+            return (
+              <label
+                key={m.key}
+                title={m.description}
+                className={`flex items-center gap-2 px-2.5 py-2 rounded-[4px] border text-[12.5px] font-semibold cursor-pointer select-none transition-colors ${
+                  on
+                    ? 'bg-ink border-ink text-white'
+                    : 'bg-white border-line text-ink hover:border-ink'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={on}
+                  onChange={() => toggleOne(m.key)}
+                  className="w-3.5 h-3.5 accent-crimson shrink-0"
+                />
+                <span className="truncate">{m.label}</span>
+              </label>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function PlatformAdminClient() {
   const [admin, setAdmin] = useState<PlatformAdminUser | null>(null);
@@ -118,6 +229,14 @@ export function PlatformAdminClient() {
     ownerPassword: '',
     ownerPin: '',
   });
+
+  const [onboardFlags, setOnboardFlags] = useState<FeatureFlags>({ ...PLATFORM_PLAN_PRESETS.PRO });
+
+  const [modulesModalTenant, setModulesModalTenant] = useState<PlatformTenantRow | null>(null);
+  const [modulesForm, setModulesForm] = useState<FeatureFlags>({ ...PLATFORM_PLAN_PRESETS.PRO });
+  const [modulesLoading, setModulesLoading] = useState(false);
+  const [modulesBusy, setModulesBusy] = useState(false);
+  const [modulesError, setModulesError] = useState<string | null>(null);
 
   const [domainModalTenantId, setDomainModalTenantId] = useState<string | null>(null);
   const [newHostname, setNewHostname] = useState('');
@@ -213,6 +332,7 @@ export function PlatformAdminClient() {
           slug: onboardForm.slug.trim().toLowerCase(),
           ...(onboardForm.domain.trim() ? { domain: onboardForm.domain.trim() } : {}),
           plan: onboardForm.plan,
+          featureFlags: onboardFlags,
           minimal: onboardForm.minimal,
           ...(onboardForm.ownerName.trim() ? { ownerName: onboardForm.ownerName.trim() } : {}),
           ...(onboardForm.ownerEmail.trim()
@@ -235,6 +355,7 @@ export function PlatformAdminClient() {
         ownerPassword: '',
         ownerPin: '',
       });
+      setOnboardFlags({ ...PLATFORM_PLAN_PRESETS.PRO });
       setFlash(`Provisioned "${created.name}" (database & seed complete)`);
       await loadTenants();
     } catch (err) {
@@ -289,6 +410,47 @@ export function PlatformAdminClient() {
       setDomainError(err instanceof ApiClientError ? err.message : 'Could not remove domain');
     } finally {
       setDomainBusy(false);
+    }
+  };
+
+  const openModulesModal = async (tenant: PlatformTenantRow) => {
+    setModulesModalTenant(tenant);
+    setModulesForm(tenant.featureFlags ?? { ...PLATFORM_PLAN_PRESETS[tenant.plan] });
+    setModulesError(null);
+    setModulesLoading(true);
+    try {
+      const res = await apiFetch<{ featureFlags: FeatureFlags }>(
+        `/api/v1/platform/tenants/${tenant.id}/modules`,
+      );
+      setModulesForm(res.featureFlags);
+    } catch (err) {
+      setModulesError(
+        err instanceof ApiClientError ? err.message : 'Could not load restaurant modules',
+      );
+    } finally {
+      setModulesLoading(false);
+    }
+  };
+
+  const handleSaveModules = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!modulesModalTenant) return;
+    setModulesError(null);
+    setModulesBusy(true);
+    try {
+      await apiFetch(`/api/v1/platform/tenants/${modulesModalTenant.id}/modules`, {
+        method: 'PUT',
+        body: modulesForm,
+      });
+      setFlash(`Updated active modules for ${modulesModalTenant.name}`);
+      setModulesModalTenant(null);
+      await loadTenants();
+    } catch (err) {
+      setModulesError(
+        err instanceof ApiClientError ? err.message : 'Could not save restaurant modules',
+      );
+    } finally {
+      setModulesBusy(false);
     }
   };
 
@@ -701,7 +863,11 @@ export function PlatformAdminClient() {
                       </tr>
                     ) : (
                       filteredTenants.map((t) => {
-                        const preset = data.planFeaturePresets?.[t.plan];
+                        const effectiveFlags =
+                          t.featureFlags ??
+                          data.planFeaturePresets?.[t.plan] ??
+                          PLATFORM_PLAN_PRESETS[t.plan];
+                        const isCustom = hasCustomModules(effectiveFlags, t.plan);
                         const launchOrigin = buildTenantOrigin(t);
                         return (
                           <tr key={t.id}>
@@ -780,34 +946,39 @@ export function PlatformAdminClient() {
                             </td>
 
                             <td style={{ verticalAlign: 'top' }}>
-                              <select
-                                className="inp"
-                                aria-label={`Plan for ${t.slug}`}
-                                disabled={busyId === t.id}
-                                value={t.plan}
-                                style={{ height: 34, width: 144 }}
-                                onChange={(e) =>
-                                  void handleUpdateTenant(t.id, {
-                                    plan: e.target.value as PlanTier,
-                                  })
-                                }
-                              >
-                                <option value="STARTER">STARTER</option>
-                                <option value="PRO">PRO</option>
-                                <option value="ENTERPRISE">ENTERPRISE</option>
-                              </select>
-                              {preset && (
-                                <div className="flex flex-wrap gap-1 mt-2">
-                                  {FEATURE_LABELS.filter(([k]) => preset[k]).map(([, lbl]) => (
-                                    <span
-                                      key={lbl}
-                                      className="px-1.5 py-0.5 rounded-[3px] bg-linen border border-line text-[10.5px] font-bold text-ink"
-                                    >
-                                      {lbl}
-                                    </span>
-                                  ))}
-                                </div>
-                              )}
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <select
+                                  className="inp"
+                                  aria-label={`Plan for ${t.slug}`}
+                                  disabled={busyId === t.id}
+                                  value={t.plan}
+                                  style={{ height: 34, width: 144 }}
+                                  onChange={(e) =>
+                                    void handleUpdateTenant(t.id, {
+                                      plan: e.target.value as PlanTier,
+                                    })
+                                  }
+                                >
+                                  <option value="STARTER">STARTER</option>
+                                  <option value="PRO">PRO</option>
+                                  <option value="ENTERPRISE">ENTERPRISE</option>
+                                </select>
+                                {isCustom && (
+                                  <span className="px-1.5 py-0.5 rounded-[3px] bg-crimson text-white text-[10px] font-bold uppercase tracking-[0.06em]">
+                                    Custom
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex flex-wrap gap-1 mt-2">
+                                {TENANT_MODULE_META.filter((m) => effectiveFlags[m.key]).map((m) => (
+                                  <span
+                                    key={m.key}
+                                    className="px-1.5 py-0.5 rounded-[3px] bg-linen border border-line text-[10.5px] font-bold text-ink"
+                                  >
+                                    {m.shortLabel}
+                                  </span>
+                                ))}
+                              </div>
                             </td>
 
                             <td style={{ verticalAlign: 'top' }}>
@@ -820,6 +991,13 @@ export function PlatformAdminClient() {
 
                             <td className="r" style={{ verticalAlign: 'top', whiteSpace: 'nowrap' }}>
                               <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  className="mini"
+                                  onClick={() => void openModulesModal(t)}
+                                >
+                                  Modules
+                                </button>
                                 <button
                                   type="button"
                                   className="mini"
@@ -958,15 +1136,17 @@ export function PlatformAdminClient() {
                 </label>
 
                 <label className="field">
-                  <span>SaaS Plan</span>
+                  <span>SaaS Plan Preset</span>
                   <select
                     value={onboardForm.plan}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const nextPlan = e.target.value as PlanTier;
                       setOnboardForm((prev) => ({
                         ...prev,
-                        plan: e.target.value as PlanTier,
-                      }))
-                    }
+                        plan: nextPlan,
+                      }));
+                      setOnboardFlags({ ...PLATFORM_PLAN_PRESETS[nextPlan] });
+                    }}
                   >
                     <option value="STARTER">STARTER (KDS + Bookings)</option>
                     <option value="PRO">PRO (+ Online, Hall TV, 360°, Guest Hub)</option>
@@ -974,6 +1154,12 @@ export function PlatformAdminClient() {
                   </select>
                 </label>
               </div>
+
+              <ModulePicker
+                plan={onboardForm.plan}
+                flags={onboardFlags}
+                onChange={setOnboardFlags}
+              />
 
               <label className="flex items-center gap-2 text-[13.5px] font-semibold">
                 <input
@@ -1346,6 +1532,65 @@ export function PlatformAdminClient() {
                       : resetOwnerMode === 'SET_DIRECT'
                         ? 'Save Owner Credentials'
                         : 'Send Reset Link'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Modal 5: Edit Restaurant Modules */}
+      {modulesModalTenant && (
+        <div
+          className="fixed inset-0 z-50 bg-ink/80 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Edit Restaurant Modules"
+        >
+          <div className="panel w-full max-w-[660px] max-h-[92vh] overflow-y-auto grid gap-4">
+            <div className="flex items-center justify-between border-b border-line pb-3">
+              <div>
+                <h2 className="h3" style={{ marginBottom: 2 }}>
+                  Modules &amp; Pages · {modulesModalTenant.name}
+                </h2>
+                <p className="text-[12.5px] text-stone">
+                  Tick only the website pages and operational tools this restaurant uses.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="mini"
+                onClick={() => setModulesModalTenant(null)}
+                aria-label="Close"
+              >
+                ×
+              </button>
+            </div>
+
+            {modulesError && <p className="err">{modulesError}</p>}
+
+            {modulesLoading ? (
+              <p className="text-[13.5px] text-stone">Loading active modules…</p>
+            ) : (
+              <form onSubmit={(e) => void handleSaveModules(e)} className="grid gap-4">
+                <ModulePicker
+                  plan={modulesModalTenant.plan}
+                  flags={modulesForm}
+                  onChange={setModulesForm}
+                />
+
+                <div className="flex justify-end gap-2 pt-2 border-t border-line">
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    disabled={modulesBusy}
+                    onClick={() => setModulesModalTenant(null)}
+                  >
+                    Cancel
+                  </button>
+                  <button type="submit" className="btn" disabled={modulesBusy}>
+                    {modulesBusy ? 'Saving modules…' : 'Save Modules'}
                   </button>
                 </div>
               </form>

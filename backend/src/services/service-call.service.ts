@@ -50,6 +50,13 @@ export async function createServiceCall(
   input: CreateServiceCallRequest,
   now = new Date(),
 ): Promise<CreateServiceCallResponse> {
+  if (ctx.db.featureFlags?.findUnique) {
+    const flags = await ctx.db.featureFlags.findUnique({ where: { id: 'default' } });
+    if (flags && flags.serviceCalls === false) {
+      throw new ForbiddenError('Call Staff bell is disabled for this restaurant');
+    }
+  }
+
   const table = await ctx.db.diningTable.findUnique({
     where: { tableNumber: input.tableNumber },
     select: { id: true, tableNumber: true, isActive: true },

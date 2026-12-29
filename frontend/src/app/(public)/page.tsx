@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { getLocale, getTranslations } from 'next-intl/server';
 import { ArtworkFrame } from '@/components/ArtworkFrame';
 import { HeroThreeEnhancement } from '@/components/HeroThreeEnhancement';
@@ -22,6 +23,12 @@ export default async function HomePage() {
     fetchServerPublicMenu(),
     fetchServerPublicOffers(),
   ]);
+
+  if (!settings.featureFlags.publicSite) {
+    redirect('/menu');
+  }
+
+  const flags = settings.featureFlags;
 
   const specials = menu.categories
     .flatMap((c) => c.items)
@@ -53,9 +60,11 @@ export default async function HomePage() {
             <Link className="btn" href="/menu">
               {t('cta_order')}
             </Link>
-            <Link className="btn light" href="/reservations">
-              {t('cta_book')}
-            </Link>
+            {flags.reservations && (
+              <Link className="btn light" href="/reservations">
+                {t('cta_book')}
+              </Link>
+            )}
           </div>
         </div>
       </div>
@@ -120,84 +129,90 @@ export default async function HomePage() {
         </div>
       </div>
 
-      <div className="sec alt">
-        <div className="wrap">
-          <div className="sec-head">
-            <div>
-              <span className="eyebrow">{t('offers_sub')}</span>
-              <h2 className="h2">{t('h_offers')}</h2>
+      {flags.offers && (
+        <div className="sec alt">
+          <div className="wrap">
+            <div className="sec-head">
+              <div>
+                <span className="eyebrow">{t('offers_sub')}</span>
+                <h2 className="h2">{t('h_offers')}</h2>
+              </div>
+              <Link className="link" href="/offers">
+                <span>{t('see_offers')}</span>
+                <Icon name="arrow" />
+              </Link>
             </div>
-            <Link className="link" href="/offers">
-              <span>{t('see_offers')}</span>
-              <Icon name="arrow" />
+            <div className="cards3">
+              {topOffers.map((offer) => (
+                <OfferCard key={offer.id} offer={offer} />
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {flags.story && (
+        <div className="sec story-home">
+          <div className="wrap">
+            <div className="split">
+              <div className="story-art">
+                <div>
+                  <ArtworkFrame
+                    artKey="story-home"
+                    label="Kitchen illustration"
+                    className="tall hov"
+                  />
+                </div>
+                <div className="a2">
+                  <ArtworkFrame
+                    artKey="story-home2"
+                    label="Dish illustration"
+                    className="sq hov"
+                  />
+                </div>
+              </div>
+              <HomeStoryAccordion />
+            </div>
+
+            <div className="statrow">
+              <div>
+                <b className="num">3</b>
+                <span>{t('stat_cities')}</span>
+              </div>
+              <div>
+                <b className="num">{menu.stats.dishCount}</b>
+                <span>{t('stat_dishes')}</span>
+              </div>
+              <div>
+                <b className="num">{menu.stats.tableCount}</b>
+                <span>{t('stat_tables')}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {flags.reservations && (
+        <div className="callout">
+          <div className="wrap">
+            <div>
+              <h2 className="h2">{t('h_book')}</h2>
+              <p>{t('book_sub')}</p>
+              <span className="avail">
+                <i className="dot" style={{ background: '#fff' }} />
+                {t('tables_free', {
+                  n: menu.stats.availableTablesTonight,
+                  total: menu.stats.tableCount,
+                  t: '19:00',
+                })}
+              </span>
+            </div>
+            <Link className="btn light" href="/reservations">
+              {t('cta_book')}
             </Link>
           </div>
-          <div className="cards3">
-            {topOffers.map((offer) => (
-              <OfferCard key={offer.id} offer={offer} />
-            ))}
-          </div>
         </div>
-      </div>
-
-      <div className="sec story-home">
-        <div className="wrap">
-          <div className="split">
-            <div className="story-art">
-              <div>
-                <ArtworkFrame
-                  artKey="story-home"
-                  label="Kitchen illustration"
-                  className="tall hov"
-                />
-              </div>
-              <div className="a2">
-                <ArtworkFrame
-                  artKey="story-home2"
-                  label="Dish illustration"
-                  className="sq hov"
-                />
-              </div>
-            </div>
-            <HomeStoryAccordion />
-          </div>
-
-          <div className="statrow">
-            <div>
-              <b className="num">3</b>
-              <span>{t('stat_cities')}</span>
-            </div>
-            <div>
-              <b className="num">{menu.stats.dishCount}</b>
-              <span>{t('stat_dishes')}</span>
-            </div>
-            <div>
-              <b className="num">{menu.stats.tableCount}</b>
-              <span>{t('stat_tables')}</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="callout">
-        <div className="wrap">
-          <div>
-            <h2 className="h2">{t('h_book')}</h2>
-            <p>{t('book_sub')}</p>
-            <span className="avail">
-              <i className="dot" style={{ background: '#fff' }} />
-              {t('tables_free', {
-                n: menu.stats.availableTablesTonight,
-                total: menu.stats.tableCount,
-                t: '19:00',
-              })}
-            </span>
-          </div>
-          <Link className="btn light" href="/reservations">
-            {t('cta_book')}
-          </Link>
-        </div>
-      </div>
+      )}
     </section>
   );
 }

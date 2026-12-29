@@ -236,14 +236,20 @@ model Settings {
 
 model FeatureFlags {
   id             String   @id @default("default")
+  publicSite     Boolean  @default(true)
   kds            Boolean  @default(true)
+  waiterPad      Boolean  @default(true)
+  printStation   Boolean  @default(true)
   hallScreen     Boolean  @default(true)
   onlineOrdering Boolean  @default(true)
   reservations   Boolean  @default(true)
+  offers         Boolean  @default(true)
+  story          Boolean  @default(true)
   stripe         Boolean  @default(false)
   threeHero      Boolean  @default(false)
   floor360       Boolean  @default(true)
   guestHub       Boolean  @default(true)
+  serviceCalls   Boolean  @default(true)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 }

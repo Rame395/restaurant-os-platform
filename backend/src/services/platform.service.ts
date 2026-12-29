@@ -2,6 +2,11 @@ import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { promisify } from 'node:util';
+import {
+  FeatureFlagsSchema,
+  PLATFORM_PLAN_PRESETS,
+  type FeatureFlags,
+} from '@shabankyo/shared';
 import { SignJWT, jwtVerify } from 'jose';
 import { Client } from 'pg';
 import type { PrismaClient as ControlPrismaClient } from '../generated/control-client/index.js';
@@ -40,50 +45,7 @@ export const PLATFORM_SESSION_TTL_SEC = 60 * 60 * 8;
 export type PlatformPlan = 'STARTER' | 'PRO' | 'ENTERPRISE';
 export type PlatformTenantStatus = 'ACTIVE' | 'SUSPENDED';
 
-export const PLAN_FEATURE_PRESETS: Record<
-  PlatformPlan,
-  {
-    kds: boolean;
-    hallScreen: boolean;
-    onlineOrdering: boolean;
-    reservations: boolean;
-    stripe: boolean;
-    threeHero: boolean;
-    floor360: boolean;
-    guestHub: boolean;
-  }
-> = {
-  STARTER: {
-    kds: true,
-    hallScreen: false,
-    onlineOrdering: false,
-    reservations: true,
-    stripe: false,
-    threeHero: false,
-    floor360: false,
-    guestHub: false,
-  },
-  PRO: {
-    kds: true,
-    hallScreen: true,
-    onlineOrdering: true,
-    reservations: true,
-    stripe: false,
-    threeHero: true,
-    floor360: true,
-    guestHub: true,
-  },
-  ENTERPRISE: {
-    kds: true,
-    hallScreen: true,
-    onlineOrdering: true,
-    reservations: true,
-    stripe: true,
-    threeHero: true,
-    floor360: true,
-    guestHub: true,
-  },
-};
+export const PLAN_FEATURE_PRESETS: Record<PlatformPlan, FeatureFlags> = PLATFORM_PLAN_PRESETS;
 
 export interface PlatformAdminUser {
   id: string;
@@ -154,14 +116,63 @@ export async function verifyPlatformSession(
   }
 }
 
-export async function listPlatformTenants(controlDb: ControlPrismaClient = getControlDb()) {
+function normalizeFeatureFlags(
+  raw: Record<string, unknown> | null | undefined,
+  plan: PlatformPlan,
+): FeatureFlags {
+  const preset = PLATFORM_PLAN_PRESETS[plan];
+  if (!raw) return preset;
+  return FeatureFlagsSchema.parse({
+    publicSite: raw.publicSite ?? preset.publicSite,
+    kds: raw.kds ?? preset.kds,
+    waiterPad: raw.waiterPad ?? preset.waiterPad,
+    printStation: raw.printStation ?? preset.printStation,
+    hallScreen: raw.hallScreen ?? preset.hallScreen,
+    onlineOrdering: raw.onlineOrdering ?? preset.onlineOrdering,
+    reservations: raw.reservations ?? preset.reservations,
+    offers: raw.offers ?? preset.offers,
+    story: raw.story ?? preset.story,
+    stripe: raw.stripe ?? preset.stripe,
+    threeHero: raw.threeHero ?? preset.threeHero,
+    floor360: raw.floor360 ?? preset.floor360,
+    guestHub: raw.guestHub ?? preset.guestHub,
+    serviceCalls: raw.serviceCalls ?? preset.serviceCalls,
+  });
+}
+
+export async function listPlatformTenants(
+  controlDb: ControlPrismaClient = getControlDb(),
+  getDb: typeof getTenantDb = getTenantDb,
+) {
   const tenants = await controlDb.tenant.findMany({
     orderBy: { createdAt: 'desc' },
     include: { domains: true },
   });
 
+  const rows = await Promise.all(
+    tenants.map(async (t) => {
+      const plan = t.plan as PlatformPlan;
+      let flags: FeatureFlags = PLATFORM_PLAN_PRESETS[plan];
+      if (t.status === 'ACTIVE') {
+        try {
+          const db = getDb(t as unknown as ResolvedTenant);
+          const row = await db.featureFlags.findUnique({ where: { id: 'default' } });
+          if (row) {
+            flags = normalizeFeatureFlags(row as unknown as Record<string, unknown>, plan);
+          }
+        } catch {
+          // Best-effort read; fall back to plan preset
+        }
+      }
+      return {
+        ...serializeTenantRow(t),
+        featureFlags: flags,
+      };
+    }),
+  );
+
   return {
-    tenants: tenants.map((t) => serializeTenantRow(t)),
+    tenants: rows,
     planFeaturePresets: PLAN_FEATURE_PRESETS,
     metrics: {
       pool: getTenantPoolStats(),
@@ -238,6 +249,7 @@ export interface CreatePlatformTenantInput {
   slug: string;
   domain?: string;
   plan: PlatformPlan;
+  featureFlags?: Partial<FeatureFlags>;
   minimal?: boolean;
   ownerName?: string;
   ownerEmail?: string;
@@ -253,6 +265,7 @@ export async function createPlatformTenant(
       tenantName: string;
       slug: string;
       plan: PlatformPlan;
+      featureFlags?: Partial<FeatureFlags>;
       minimal: boolean;
       ownerCredentials?: { name: string; email: string; password: string; pin: string };
     }) => Promise<string>;
@@ -321,6 +334,7 @@ export async function createPlatformTenant(
         tenantName: name,
         slug,
         plan: input.plan,
+        featureFlags: input.featureFlags,
         minimal: Boolean(input.minimal),
         ownerCredentials,
       })
@@ -328,6 +342,7 @@ export async function createPlatformTenant(
         tenantName: name,
         slug,
         plan: input.plan,
+        featureFlags: input.featureFlags,
         minimal: Boolean(input.minimal),
         ownerCredentials,
       });
@@ -363,6 +378,7 @@ async function provisionDedicatedTenantPostgres(opts: {
   tenantName: string;
   slug: string;
   plan: PlatformPlan;
+  featureFlags?: Partial<FeatureFlags>;
   minimal: boolean;
   ownerCredentials?: { name: string; email: string; password: string; pin: string };
 }): Promise<string> {
@@ -416,11 +432,14 @@ async function provisionDedicatedTenantPostgres(opts: {
       skipDemoStaff: env.NODE_ENV === 'production' || Boolean(opts.ownerCredentials),
       ownerCredentials: opts.ownerCredentials,
     });
-    const preset = PLAN_FEATURE_PRESETS[opts.plan];
+    const mergedFlags: FeatureFlags = {
+      ...PLAN_FEATURE_PRESETS[opts.plan],
+      ...(opts.featureFlags ?? {}),
+    };
     await tenantDb.featureFlags.upsert({
       where: { id: 'default' },
-      update: preset,
-      create: { id: 'default', ...preset },
+      update: mergedFlags,
+      create: { id: 'default', ...mergedFlags },
     });
   } finally {
     await tenantDb.$disconnect();
@@ -732,5 +751,81 @@ export async function resetPlatformTenantOwner(
     ownerEmail: owner.email,
     updatedPassword: Boolean(nextPasswordHash),
     updatedPin: Boolean(nextPinHash),
+  };
+}
+
+export async function getPlatformTenantModules(
+  tenantId: string,
+  deps?: {
+    controlDb?: ControlPrismaClient;
+    getDb?: typeof getTenantDb;
+  },
+) {
+  const controlDb = deps?.controlDb ?? getControlDb();
+  const tenant = await controlDb.tenant.findUnique({ where: { id: tenantId } });
+  if (!tenant) throw new NotFoundError('Tenant not found');
+
+  const plan = tenant.plan as PlatformPlan;
+  const db = (deps?.getDb ?? getTenantDb)(tenant as unknown as ResolvedTenant);
+  const row = await db.featureFlags.findUnique({ where: { id: 'default' } });
+
+  return {
+    tenant: {
+      id: tenant.id,
+      name: tenant.name,
+      slug: tenant.slug,
+      plan,
+    },
+    featureFlags: normalizeFeatureFlags(row as unknown as Record<string, unknown>, plan),
+  };
+}
+
+export async function updatePlatformTenantModules(
+  tenantId: string,
+  patch: Partial<FeatureFlags>,
+  actorEmail: string,
+  deps?: {
+    controlDb?: ControlPrismaClient;
+    getDb?: typeof getTenantDb;
+  },
+) {
+  const controlDb = deps?.controlDb ?? getControlDb();
+  const tenant = await controlDb.tenant.findUnique({ where: { id: tenantId } });
+  if (!tenant) throw new NotFoundError('Tenant not found');
+
+  const plan = tenant.plan as PlatformPlan;
+  const db = (deps?.getDb ?? getTenantDb)(tenant as unknown as ResolvedTenant);
+  const existing = await db.featureFlags.findUnique({ where: { id: 'default' } });
+  const base = normalizeFeatureFlags(existing as unknown as Record<string, unknown>, plan);
+  const nextFlags: FeatureFlags = FeatureFlagsSchema.parse({ ...base, ...patch });
+
+  await db.$transaction([
+    db.featureFlags.upsert({
+      where: { id: 'default' },
+      update: nextFlags,
+      create: { id: 'default', ...nextFlags },
+    }),
+    db.auditLog.create({
+      data: {
+        actorEmail,
+        action: 'PLATFORM_MODULES_UPDATED',
+        entityType: 'FeatureFlags',
+        entityId: 'default',
+        details: {
+          byPlatformAdmin: actorEmail,
+          featureFlags: nextFlags,
+        },
+      },
+    }),
+  ]);
+
+  return {
+    tenant: {
+      id: tenant.id,
+      name: tenant.name,
+      slug: tenant.slug,
+      plan,
+    },
+    featureFlags: nextFlags,
   };
 }

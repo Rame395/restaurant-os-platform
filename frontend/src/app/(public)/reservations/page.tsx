@@ -1,9 +1,10 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import { FloorAvailabilityResponseSchema, type FloorAvailabilityResponse } from '@shabankyo/shared';
 import { ReservationsClient } from '@/components/ReservationsClient';
 import { apiFetch } from '@/lib/api-client';
-import { getForwardedTenantHost } from '@/lib/tenant-server';
+import { fetchServerPublicSettings, getForwardedTenantHost } from '@/lib/tenant-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,11 +21,34 @@ export default async function ReservationsPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const [t, sp, tenantHost] = await Promise.all([
+  const [t, sp, tenantHost, settings] = await Promise.all([
     getTranslations(),
     searchParams,
     getForwardedTenantHost(),
+    fetchServerPublicSettings(),
   ]);
+
+  if (!settings.featureFlags.reservations) {
+    return (
+      <section className="page show">
+        <div className="phead">
+          <div className="wrap">
+            <span className="eyebrow">{settings.name}</span>
+            <h1>{t('h_res')}</h1>
+            <p className="lead">
+              Online table reservations are not enabled for {settings.name}. Please call{' '}
+              {settings.phone} or browse our menu.
+            </p>
+            <div className="mt-6">
+              <Link className="btn" href="/menu">
+                {t('view_menu')}
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   const qDate = typeof sp.date === 'string' ? sp.date : undefined;
   const qTime = typeof sp.time === 'string' ? sp.time : undefined;

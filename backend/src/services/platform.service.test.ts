@@ -5,12 +5,14 @@ import { hashSecret } from './auth.service.js';
 import {
   addPlatformTenantDomain,
   createPlatformTenant,
+  getPlatformTenantModules,
   listPlatformTenants,
   loginPlatformAdmin,
   PLAN_FEATURE_PRESETS,
   removePlatformTenantDomain,
   resetPlatformTenantOwner,
   updatePlatformTenant,
+  updatePlatformTenantModules,
   verifyPlatformSession,
 } from './platform.service.js';
 
@@ -351,5 +353,89 @@ describe('platform.service', () => {
     expect(linkRes.ownerEmail).toBe('owner@sakura.local');
     expect(linkRes.devResetUrl).toContain('/staff/reset-password?token=');
     expect(resetTokenCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it('forwards custom featureFlags on createPlatformTenant and updates modules per tenant', async () => {
+    const provisionDatabase = vi.fn().mockResolvedValue('postgresql://u:p@localhost:5432/restaurant_custom');
+    const controlDb = {
+      tenant: {
+        findUnique: vi
+          .fn()
+          .mockResolvedValueOnce(null)
+          .mockResolvedValue({
+            id: 't-cust',
+            name: 'Takeaway Hub',
+            slug: 'takeaway-hub',
+            domain: null,
+            databaseUrlEncrypted: 'enc',
+            plan: 'STARTER',
+            status: 'ACTIVE',
+            createdAt: new Date('2026-12-24T00:00:00Z'),
+          }),
+        create: vi.fn().mockResolvedValue({
+          id: 't-cust',
+          name: 'Takeaway Hub',
+          slug: 'takeaway-hub',
+          domain: null,
+          plan: 'STARTER',
+          status: 'ACTIVE',
+          createdAt: new Date('2026-12-24T00:00:00Z'),
+          domains: [],
+        }),
+      },
+      tenantDomain: {
+        findUnique: vi.fn().mockResolvedValue(null),
+      },
+    } as unknown as ControlPrismaClient;
+
+    await createPlatformTenant(
+      {
+        name: 'Takeaway Hub',
+        slug: 'takeaway-hub',
+        plan: 'STARTER',
+        featureFlags: { onlineOrdering: true, reservations: false, publicSite: false },
+      },
+      { controlDb, provisionDatabase },
+    );
+
+    expect(provisionDatabase).toHaveBeenCalledWith(
+      expect.objectContaining({
+        featureFlags: { onlineOrdering: true, reservations: false, publicSite: false },
+      }),
+    );
+
+    const upsertFlags = vi.fn().mockResolvedValue({});
+    const auditCreate = vi.fn().mockResolvedValue({});
+    const tenantDb = {
+      featureFlags: {
+        findUnique: vi.fn().mockResolvedValue(PLAN_FEATURE_PRESETS.STARTER),
+        upsert: upsertFlags,
+      },
+      auditLog: { create: auditCreate },
+      $transaction: vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
+    };
+
+    const updated = await updatePlatformTenantModules(
+      't-cust',
+      { onlineOrdering: true, guestHub: true },
+      'platform@shabankyo.local',
+      { controlDb, getDb: vi.fn().mockReturnValue(tenantDb) as never },
+    );
+
+    expect(updated.featureFlags.onlineOrdering).toBe(true);
+    expect(updated.featureFlags.guestHub).toBe(true);
+    expect(updated.featureFlags.reservations).toBe(true);
+    expect(upsertFlags).toHaveBeenCalledTimes(1);
+    expect(auditCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ action: 'PLATFORM_MODULES_UPDATED' }),
+      }),
+    );
+
+    const fetched = await getPlatformTenantModules('t-cust', {
+      controlDb,
+      getDb: vi.fn().mockReturnValue(tenantDb) as never,
+    });
+    expect(fetched.tenant.slug).toBe('takeaway-hub');
   });
 });

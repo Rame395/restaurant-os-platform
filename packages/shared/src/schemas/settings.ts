@@ -62,16 +62,184 @@ export const PrintConfigSchema = z.object({
 export type PrintConfig = z.infer<typeof PrintConfigSchema>;
 
 export const FeatureFlagsSchema = z.object({
+  publicSite: z.boolean().default(true),
   kds: z.boolean(),
+  waiterPad: z.boolean().default(true),
+  printStation: z.boolean().default(true),
   hallScreen: z.boolean(),
   onlineOrdering: z.boolean(),
   reservations: z.boolean(),
+  offers: z.boolean().default(true),
+  story: z.boolean().default(true),
   stripe: z.boolean(),
   threeHero: z.boolean(),
   floor360: z.boolean().default(true),
   guestHub: z.boolean().default(true),
+  serviceCalls: z.boolean().default(true),
 });
 export type FeatureFlags = z.infer<typeof FeatureFlagsSchema>;
+export type TenantModuleKey = keyof FeatureFlags;
+
+export const TENANT_MODULE_META: Array<{
+  key: TenantModuleKey;
+  label: string;
+  shortLabel: string;
+  group: 'PUBLIC' | 'OPERATIONS';
+  description: string;
+}> = [
+  {
+    key: 'publicSite',
+    label: 'Public Home Website',
+    shortLabel: 'Website',
+    group: 'PUBLIC',
+    description: 'Home showcase page (/) — untick to route visitors straight to /menu',
+  },
+  {
+    key: 'onlineOrdering',
+    label: 'Online Ordering & Basket',
+    shortLabel: 'Online Order',
+    group: 'PUBLIC',
+    description: 'Guest basket & checkout (untick for view-only menu)',
+  },
+  {
+    key: 'reservations',
+    label: 'Table Reservations',
+    shortLabel: 'Bookings',
+    group: 'PUBLIC',
+    description: 'Interactive floor plan booking page (/reservations)',
+  },
+  {
+    key: 'floor360',
+    label: '360° Room Panorama',
+    shortLabel: '360° Room',
+    group: 'PUBLIC',
+    description: 'Interactive 360° restaurant tour inside table booking',
+  },
+  {
+    key: 'offers',
+    label: 'Offers & Events',
+    shortLabel: 'Offers',
+    group: 'PUBLIC',
+    description: 'Promo codes and special events page (/offers)',
+  },
+  {
+    key: 'story',
+    label: 'Our Story Page',
+    shortLabel: 'Story',
+    group: 'PUBLIC',
+    description: 'Brand story page (/story) and home story section',
+  },
+  {
+    key: 'guestHub',
+    label: 'Guest Hub & Loyalty',
+    shortLabel: 'Guest Hub',
+    group: 'PUBLIC',
+    description: 'Table QR hub (/hub) with Wi-Fi, stamp card & Sudoku',
+  },
+  {
+    key: 'serviceCalls',
+    label: 'Call Staff Bell',
+    shortLabel: 'Call Bell',
+    group: 'PUBLIC',
+    description: 'Guest "Call Staff / Ask for Bill" alerts on /hub & /menu',
+  },
+  {
+    key: 'threeHero',
+    label: '3D Hero Canvas',
+    shortLabel: '3D Hero',
+    group: 'PUBLIC',
+    description: 'Lazy-loaded WebGL artwork on public home hero',
+  },
+  {
+    key: 'kds',
+    label: 'Kitchen Display (KDS)',
+    shortLabel: 'KDS',
+    group: 'OPERATIONS',
+    description: 'Live kitchen order screen (/kitchen) with prep timers',
+  },
+  {
+    key: 'waiterPad',
+    label: 'Waiter Table Pad',
+    shortLabel: 'Waiter Pad',
+    group: 'OPERATIONS',
+    description: 'Mobile waiter ordering screen (/waiter)',
+  },
+  {
+    key: 'printStation',
+    label: 'Print Station (KOT/BOT)',
+    shortLabel: 'Print Station',
+    group: 'OPERATIONS',
+    description: 'Browser/RawBT KOT & BOT printer queue (/print-station)',
+  },
+  {
+    key: 'hallScreen',
+    label: 'Hall Collection TV',
+    shortLabel: 'Hall TV',
+    group: 'OPERATIONS',
+    description: 'Airport-style order status board (/display)',
+  },
+  {
+    key: 'stripe',
+    label: 'Stripe Online Pay',
+    shortLabel: 'Stripe',
+    group: 'OPERATIONS',
+    description: 'Online card payments via Stripe Checkout / Terminal',
+  },
+];
+
+export const PLATFORM_PLAN_PRESETS: Record<
+  'STARTER' | 'PRO' | 'ENTERPRISE',
+  FeatureFlags
+> = {
+  STARTER: {
+    publicSite: true,
+    onlineOrdering: false,
+    reservations: true,
+    floor360: false,
+    offers: true,
+    story: true,
+    guestHub: false,
+    serviceCalls: false,
+    threeHero: false,
+    kds: true,
+    waiterPad: true,
+    printStation: true,
+    hallScreen: false,
+    stripe: false,
+  },
+  PRO: {
+    publicSite: true,
+    onlineOrdering: true,
+    reservations: true,
+    floor360: true,
+    offers: true,
+    story: true,
+    guestHub: true,
+    serviceCalls: true,
+    threeHero: true,
+    kds: true,
+    waiterPad: true,
+    printStation: true,
+    hallScreen: true,
+    stripe: false,
+  },
+  ENTERPRISE: {
+    publicSite: true,
+    onlineOrdering: true,
+    reservations: true,
+    floor360: true,
+    offers: true,
+    story: true,
+    guestHub: true,
+    serviceCalls: true,
+    threeHero: true,
+    kds: true,
+    waiterPad: true,
+    printStation: true,
+    hallScreen: true,
+    stripe: true,
+  },
+};
 
 export const PublicSettingsResponseSchema = z.object({
   tenantSlug: z.string(),
