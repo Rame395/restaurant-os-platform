@@ -14,6 +14,8 @@ import {
   GuestHubConfigSchema,
   OpeningHoursItemSchema,
   PrintConfigSchema,
+  SiteConfigSchema,
+  SocialLinksSchema,
   ThemeTokensSchema,
 } from './settings.js';
 
@@ -498,6 +500,8 @@ export const AdminSettingsResponseSchema = z.object({
   featureFlags: FeatureFlagsSchema,
   guestHubConfig: GuestHubConfigSchema.default({}),
   printConfig: PrintConfigSchema.default({}),
+  siteConfig: SiteConfigSchema.default({}),
+  socialLinks: SocialLinksSchema.default({}),
 });
 export type AdminSettingsResponse = z.infer<typeof AdminSettingsResponseSchema>;
 
@@ -525,6 +529,8 @@ export const UpdateAdminSettingsRequestSchema = z.object({
   featureFlags: FeatureFlagsSchema.optional(),
   guestHubConfig: GuestHubConfigSchema.optional(),
   printConfig: PrintConfigSchema.optional(),
+  siteConfig: SiteConfigSchema.optional(),
+  socialLinks: SocialLinksSchema.optional(),
 });
 export type UpdateAdminSettingsRequest = z.infer<typeof UpdateAdminSettingsRequestSchema>;
 
@@ -593,7 +599,7 @@ export type AdminAuditLogResponse = z.infer<typeof AdminAuditLogResponseSchema>;
 
 /* ---------- Media Storage Uploads (S3-compatible) ---------- */
 
-export const MediaFolderSchema = z.enum(['dishes', 'floors', 'panoramas', 'hub']);
+export const MediaFolderSchema = z.enum(['dishes', 'floors', 'panoramas', 'hub', 'brand']);
 export type MediaFolder = z.infer<typeof MediaFolderSchema>;
 
 export const MediaUploadResponseSchema = z.object({

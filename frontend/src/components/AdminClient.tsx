@@ -64,6 +64,7 @@ import {
   type StaffRole,
 } from '@shabankyo/shared';
 import { AdminFloorDesigner } from '@/components/AdminFloorDesigner';
+import { AdminWebsiteCustomizer } from '@/components/AdminWebsiteCustomizer';
 import { ArtworkFrame } from '@/components/ArtworkFrame';
 import { QrCodeSvg } from '@/components/QrCodeSvg';
 import { StaffBar } from '@/components/StaffBar';
@@ -77,6 +78,7 @@ type AdminTab =
   | 'hours'
   | 'promos'
   | 'staff'
+  | 'website'
   | 'settings'
   | 'feedback'
   | 'reports'
@@ -391,6 +393,15 @@ export function AdminClient() {
         setStaffData(
           await apiFetch('/api/v1/admin/staff', { schema: AdminStaffListResponseSchema }),
         );
+      } else if (target === 'website') {
+        const [s, ms] = await Promise.all([
+          apiFetch('/api/v1/admin/settings', { schema: AdminSettingsResponseSchema }),
+          apiFetch('/api/v1/admin/media/status', { schema: MediaStorageStatusResponseSchema }).catch(
+            () => null,
+          ),
+        ]);
+        setSettingsData(s);
+        if (ms) setMediaStatus(ms);
       } else if (target === 'settings') {
         const [s, t, tb] = await Promise.all([
           apiFetch('/api/v1/admin/settings', { schema: AdminSettingsResponseSchema }),
@@ -453,6 +464,7 @@ export function AdminClient() {
             ['hours', 'ADMIN_TABLES_HOURS'],
             ['promos', 'ADMIN_PROMOS_OFFERS'],
             ['staff', 'ADMIN_STAFF'],
+            ['website', 'ADMIN_SETTINGS'],
             ['settings', 'ADMIN_SETTINGS'],
             ['feedback', 'ADMIN_REPORTS_FEEDBACK'],
             ['reports', 'ADMIN_REPORTS_FEEDBACK'],
@@ -804,6 +816,7 @@ export function AdminClient() {
               ['hours', 'Hours', 'ADMIN_TABLES_HOURS'],
               ['promos', 'Promos & Offers', 'ADMIN_PROMOS_OFFERS'],
               ['staff', 'Staff', 'ADMIN_STAFF'],
+              ['website', 'Website & Theme', 'ADMIN_SETTINGS'],
               ['settings', 'Settings & Displays', 'ADMIN_SETTINGS'],
               [
                 'feedback',
@@ -2473,6 +2486,17 @@ export function AdminClient() {
               </div>
             )}
           </div>
+        )}
+
+        {/* 5b. Website & Theme Customizer */}
+        {tab === 'website' && settingsData && (
+          <AdminWebsiteCustomizer
+            settings={settingsData}
+            mediaConfigured={Boolean(mediaStatus?.configured)}
+            onSaved={(updated) => setSettingsData(updated)}
+            onFlash={flash}
+            onError={fail}
+          />
         )}
 
         {/* 6. Settings, Feature Flags, Hall Display Tokens & GDPR */}

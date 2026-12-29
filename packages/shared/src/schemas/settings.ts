@@ -17,6 +17,182 @@ export const ThemeTokensSchema = z.object({
 });
 export type ThemeTokens = z.infer<typeof ThemeTokensSchema>;
 
+export const THEME_PRESETS: Array<{
+  id: string;
+  name: string;
+  description: string;
+  tokens: ThemeTokens;
+}> = [
+  {
+    id: 'shabankyo-crimson',
+    name: 'Shabankyo Classic',
+    description: 'Warm rice-paper canvas with heritage crimson & charcoal ink',
+    tokens: {
+      canvas: '#F9F6F0',
+      linen: '#F1ECE1',
+      white: '#FFFFFF',
+      crimson: '#9E1B1B',
+      crimsonDark: '#7F1515',
+      ink: '#1A1918',
+      stone: '#66615A',
+      line: '#DDD6C9',
+      ok: '#2E6F40',
+      reserved: '#B4690E',
+      occupied: '#9E1B1B',
+      ready: '#1D4ED8',
+    },
+  },
+  {
+    id: 'kyoto-matcha',
+    name: 'Kyoto Matcha',
+    description: 'Pale stone paper with deep tea-house forest green',
+    tokens: {
+      canvas: '#F6F7F2',
+      linen: '#EAECE3',
+      white: '#FFFFFF',
+      crimson: '#26533B',
+      crimsonDark: '#1B3D2B',
+      ink: '#171F1A',
+      stone: '#5B655E',
+      line: '#D5DBD0',
+      ok: '#2E6F40',
+      reserved: '#B4690E',
+      occupied: '#9E1B1B',
+      ready: '#1D4ED8',
+    },
+  },
+  {
+    id: 'himalayan-saffron',
+    name: 'Himalayan Saffron',
+    description: 'Warm sandstone canvas with spiced marigold terracotta',
+    tokens: {
+      canvas: '#FBF7F0',
+      linen: '#F3EAD8',
+      white: '#FFFFFF',
+      crimson: '#B84A14',
+      crimsonDark: '#91380C',
+      ink: '#1E1813',
+      stone: '#6B5E52',
+      line: '#DFD3BF',
+      ok: '#2E6F40',
+      reserved: '#B4690E',
+      occupied: '#9E1B1B',
+      ready: '#1D4ED8',
+    },
+  },
+  {
+    id: 'bistro-espresso',
+    name: 'Bistro Espresso',
+    description: 'Oatmeal linen with roasted cacao & coffeehouse ink',
+    tokens: {
+      canvas: '#F8F5F0',
+      linen: '#ECE6DC',
+      white: '#FFFFFF',
+      crimson: '#5C3A21',
+      crimsonDark: '#422815',
+      ink: '#191512',
+      stone: '#665E57',
+      line: '#DBD2C6',
+      ok: '#2E6F40',
+      reserved: '#B4690E',
+      occupied: '#9E1B1B',
+      ready: '#1D4ED8',
+    },
+  },
+  {
+    id: 'coastal-indigo',
+    name: 'Coastal Indigo',
+    description: 'Crisp sea-salt paper with deep cobalt indigo accent',
+    tokens: {
+      canvas: '#F5F7FA',
+      linen: '#E8EDF3',
+      white: '#FFFFFF',
+      crimson: '#1E40AF',
+      crimsonDark: '#17328A',
+      ink: '#141923',
+      stone: '#5B6473',
+      line: '#CFD8E3',
+      ok: '#2E6F40',
+      reserved: '#B4690E',
+      occupied: '#9E1B1B',
+      ready: '#1D4ED8',
+    },
+  },
+  {
+    id: 'charcoal-brass',
+    name: 'Charcoal & Brass',
+    description: 'Warm alabaster canvas with antique brass & deep graphite',
+    tokens: {
+      canvas: '#F7F6F2',
+      linen: '#EAE8E0',
+      white: '#FFFFFF',
+      crimson: '#8A6518',
+      crimsonDark: '#6B4D10',
+      ink: '#171716',
+      stone: '#62605A',
+      line: '#D9D5C9',
+      ok: '#2E6F40',
+      reserved: '#B4690E',
+      occupied: '#9E1B1B',
+      ready: '#1D4ED8',
+    },
+  },
+];
+
+export const HomeLayoutModeSchema = z.enum(['EDITORIAL', 'SPLIT_HERO', 'EXPRESS_MENU']);
+export type HomeLayoutMode = z.infer<typeof HomeLayoutModeSchema>;
+
+export const SiteHighlightCardSchema = z.object({
+  eyebrow: z.string().trim().max(24).default(''),
+  title: z.string().trim().min(1).max(60),
+  subtitle: z.string().trim().max(180).default(''),
+  description: z.string().trim().max(500).default(''),
+  imageUrl: z.string().max(350_000).nullable().default(null),
+});
+export type SiteHighlightCard = z.infer<typeof SiteHighlightCardSchema>;
+
+export const SitePrincipleSchema = z.object({
+  title: z.string().trim().min(1).max(80),
+  body: z.string().trim().max(360).default(''),
+});
+export type SitePrinciple = z.infer<typeof SitePrincipleSchema>;
+
+export const SiteConfigSchema = z.object({
+  layoutMode: HomeLayoutModeSchema.default('EDITORIAL'),
+  logoUrl: z.string().max(350_000).nullable().default(null),
+  cuisineTags: z.array(z.string().trim().min(1).max(40)).max(6).default([]),
+  heroEyebrow: z.string().trim().max(80).default(''),
+  heroTitle: z.string().trim().max(120).default(''),
+  heroSubtitle: z.string().trim().max(260).default(''),
+  heroImageUrl: z.string().max(350_000).nullable().default(null),
+  primaryCtaLabel: z.string().trim().max(40).default(''),
+  secondaryCtaLabel: z.string().trim().max(40).default(''),
+  showHighlights: z.boolean().default(true),
+  showMarquee: z.boolean().default(true),
+  showSpecials: z.boolean().default(true),
+  showCategoriesStrip: z.boolean().default(true),
+  showStatsRow: z.boolean().default(true),
+  highlights: z.array(SiteHighlightCardSchema).max(4).default([]),
+  marqueeItems: z.array(z.string().trim().min(1).max(60)).max(8).default([]),
+  storyEyebrow: z.string().trim().max(80).default(''),
+  storyTitle: z.string().trim().max(140).default(''),
+  storyParagraphs: z.array(z.string().trim().min(1).max(700)).max(5).default([]),
+  storyImage1Url: z.string().max(350_000).nullable().default(null),
+  storyImage2Url: z.string().max(350_000).nullable().default(null),
+  principlesTitle: z.string().trim().max(120).default(''),
+  principlesLead: z.string().trim().max(300).default(''),
+  principles: z.array(SitePrincipleSchema).max(4).default([]),
+  footerBlurb: z.string().trim().max(240).default(''),
+});
+export type SiteConfig = z.infer<typeof SiteConfigSchema>;
+
+export const SocialLinksSchema = z.object({
+  instagram: z.string().nullable().optional(),
+  facebook: z.string().nullable().optional(),
+  tiktok: z.string().nullable().optional(),
+});
+export type SocialLinks = z.infer<typeof SocialLinksSchema>;
+
 export const OpeningHoursItemSchema = z.object({
   weekday: z.number().int().min(0).max(6),
   openTime: z.string(),
@@ -262,14 +438,11 @@ export const PublicSettingsResponseSchema = z.object({
   supportedLocales: z.array(z.string()),
   themeTokens: ThemeTokensSchema,
   featureFlags: FeatureFlagsSchema,
+  siteConfig: SiteConfigSchema.default({}),
   openingHours: z.array(OpeningHoursItemSchema),
   qrPayEnabled: z.boolean().optional(),
   qrPayLabel: z.string().nullable().optional(),
   qrPayImageUrl: z.string().nullable().optional(),
-  socialLinks: z.object({
-    instagram: z.string().nullable().optional(),
-    facebook: z.string().nullable().optional(),
-    tiktok: z.string().nullable().optional(),
-  }),
+  socialLinks: SocialLinksSchema,
 });
 export type PublicSettingsResponse = z.infer<typeof PublicSettingsResponseSchema>;

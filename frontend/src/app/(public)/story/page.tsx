@@ -7,10 +7,13 @@ import { fetchServerPublicSettings } from '@/lib/tenant-server';
 export const dynamic = 'force-dynamic';
 
 export async function generateMetadata(): Promise<Metadata> {
-  const t = await getTranslations();
+  const [t, settings] = await Promise.all([getTranslations(), fetchServerPublicSettings()]);
+  const site = settings.siteConfig;
+  const title = site?.storyTitle?.trim() || t('h_story');
+  const description = site?.storyParagraphs?.[0]?.trim() || t('story_p1');
   return {
-    title: t('h_story'),
-    description: t('story_p1'),
+    title,
+    description,
   };
 }
 
@@ -36,21 +39,77 @@ export default async function StoryPage() {
     );
   }
 
+  const site = settings.siteConfig;
+  const eyebrow = site?.storyEyebrow?.trim() || t('h_story');
+  const title = site?.storyTitle?.trim() || t('story_title');
+  const customParagraphs = (site?.storyParagraphs ?? []).map((p) => p.trim()).filter(Boolean);
+  const paragraphs =
+    customParagraphs.length > 0 ? customParagraphs : [t('story_p1'), t('story_p2'), t('story_p3')];
+
+  const customHighlights = (site?.highlights ?? []).filter((h) => h.title.trim());
+  const defaultCityKeys = ['city-shanghai', 'city-bangkok', 'city-tokyo'] as const;
+  const cityRows =
+    customHighlights.length > 0
+      ? customHighlights.map((h, idx) => ({
+          num: h.eyebrow?.trim() || String(idx + 1).padStart(2, '0'),
+          title: h.title,
+          tag: h.subtitle,
+          body: h.description || h.subtitle,
+          artKey: defaultCityKeys[idx % defaultCityKeys.length] ?? 'city-shanghai',
+          imageUrl: h.imageUrl ?? null,
+        }))
+      : [
+          {
+            num: '01',
+            title: t('city_sh'),
+            tag: t('city_sh_t'),
+            body: t('sh_long'),
+            artKey: 'city-shanghai',
+            imageUrl: null as string | null,
+          },
+          {
+            num: '02',
+            title: t('city_bk'),
+            tag: t('city_bk_t'),
+            body: t('bk_long'),
+            artKey: 'city-bangkok',
+            imageUrl: null as string | null,
+          },
+          {
+            num: '03',
+            title: t('city_tk'),
+            tag: t('city_tk_t'),
+            body: t('tk_long'),
+            artKey: 'city-tokyo',
+            imageUrl: null as string | null,
+          },
+        ];
+
+  const customPrinciples = (site?.principles ?? []).filter((p) => p.title.trim());
+  const principles =
+    customPrinciples.length > 0
+      ? customPrinciples
+      : [
+          { title: t('pr1_t'), body: t('pr1_p') },
+          { title: t('pr2_t'), body: t('pr2_p') },
+          { title: t('pr3_t'), body: t('pr3_p') },
+        ];
+
   return (
     <section className="page show">
       <div className="phead">
         <div className="wrap">
-          <span className="eyebrow">{t('h_story')}</span>
-          <h1>{t('story_title')}</h1>
+          <span className="eyebrow">{eyebrow}</span>
+          <h1>{title}</h1>
         </div>
       </div>
 
       <div className="sec">
         <div className="wrap">
           <div className="story-body">
-            <p>{t('story_p1')}</p>
-            <p>{t('story_p2')}</p>
-            <p>{t('story_p3')}</p>
+            {paragraphs.map((p, idx) => (
+              <p key={idx}>{p}</p>
+            ))}
           </div>
         </div>
       </div>
@@ -58,38 +117,26 @@ export default async function StoryPage() {
       <div className="sec alt">
         <div className="wrap">
           <h2 className="h2" style={{ marginBottom: 36 }}>
-            {t('h_cities')}
+            {customHighlights.length > 0 ? 'Kitchen Highlights' : t('h_cities')}
           </h2>
           <div>
-            <div className="cityrow">
-              <ArtworkFrame artKey="city-shanghai" label="Shanghai · wok station" className="hov" />
-              <div>
-                <i>01</i>
-                <h3>{t('city_sh')}</h3>
-                <p className="tagl">{t('city_sh_t')}</p>
-                <p>{t('sh_long')}</p>
+            {cityRows.map((row, idx) => (
+              <div className="cityrow" key={`${row.title}-${idx}`}>
+                <ArtworkFrame
+                  artKey={row.artKey}
+                  label={row.title}
+                  imageUrl={row.imageUrl}
+                  photoStyle="cover"
+                  className="hov"
+                />
+                <div>
+                  <i>{row.num}</i>
+                  <h3>{row.title}</h3>
+                  {row.tag && <p className="tagl">{row.tag}</p>}
+                  {row.body && <p>{row.body}</p>}
+                </div>
               </div>
-            </div>
-
-            <div className="cityrow">
-              <ArtworkFrame artKey="city-bangkok" label="Bangkok · curry and herbs" className="hov" />
-              <div>
-                <i>02</i>
-                <h3>{t('city_bk')}</h3>
-                <p className="tagl">{t('city_bk_t')}</p>
-                <p>{t('bk_long')}</p>
-              </div>
-            </div>
-
-            <div className="cityrow">
-              <ArtworkFrame artKey="city-tokyo" label="Tokyo · broth and noodles" className="hov" />
-              <div>
-                <i>03</i>
-                <h3>{t('city_tk')}</h3>
-                <p className="tagl">{t('city_tk_t')}</p>
-                <p>{t('tk_long')}</p>
-              </div>
-            </div>
+            ))}
           </div>
         </div>
       </div>
@@ -98,22 +145,16 @@ export default async function StoryPage() {
         <div className="wrap">
           <span className="eyebrow">{t('phil_eyebrow')}</span>
           <h2 className="h2" style={{ margin: '10px 0 14px' }}>
-            {t('h_phil')}
+            {site?.principlesTitle?.trim() || t('h_phil')}
           </h2>
-          <p className="lead">{t('phil_p')}</p>
+          <p className="lead">{site?.principlesLead?.trim() || t('phil_p')}</p>
           <div className="principles">
-            <div>
-              <h3 className="h3">{t('pr1_t')}</h3>
-              <p>{t('pr1_p')}</p>
-            </div>
-            <div>
-              <h3 className="h3">{t('pr2_t')}</h3>
-              <p>{t('pr2_p')}</p>
-            </div>
-            <div>
-              <h3 className="h3">{t('pr3_t')}</h3>
-              <p>{t('pr3_p')}</p>
-            </div>
+            {principles.map((p, idx) => (
+              <div key={`${p.title}-${idx}`}>
+                <h3 className="h3">{p.title}</h3>
+                <p>{p.body}</p>
+              </div>
+            ))}
           </div>
         </div>
       </div>

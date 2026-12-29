@@ -553,4 +553,177 @@ describe('admin.service', () => {
       }),
     );
   });
+
+  it('saves sanitized siteConfig and socialLinks on updateAdminSettings and blocks unsafe URLs', async () => {
+    const settingsUpdate = vi.fn().mockResolvedValue({});
+    const auditCreate = vi.fn().mockResolvedValue({});
+    let storedSiteConfig: Record<string, unknown> = {};
+    let storedSocialLinks: Record<string, unknown> = {};
+
+    const ctx = makeCtx({
+      settings: {
+        findUnique: vi.fn().mockImplementation(async () => ({
+          name: 'Saffron Momo House',
+          tagline: 'Wood-fired momos & Himalayan bowls',
+          addressLine1: '10 High Street',
+          cityPostcode: 'Kathmandu SW1',
+          country: 'United Kingdom',
+          phone: '01632 960 555',
+          email: 'hello@momo.co.uk',
+          vatNumber: null,
+          currency: 'GBP',
+          currencySymbol: '£',
+          vatRateBp: 2000,
+          pricesIncludeVat: true,
+          bookingMinutes: 120,
+          bookingSlotIntervalMin: 30,
+          bookingCutoffMin: 30,
+          noShowGraceMin: 20,
+          autoAcceptOnlineOrders: true,
+          requireTableCleaning: false,
+          allowGuestTablePick: true,
+          kdsWarnMinutes: 15,
+          kdsLateMinutes: 25,
+          kdsCompletedHideMinutes: 10,
+          displayFadeMinutes: 5,
+          retentionDays: 365,
+          timezone: 'Europe/London',
+          themeTokens: {
+            canvas: '#FBF7F0',
+            linen: '#F3EAD8',
+            white: '#FFFFFF',
+            crimson: '#B84A14',
+            crimsonDark: '#91380C',
+            ink: '#1E1813',
+            stone: '#6B5E52',
+            line: '#DFD3BF',
+            ok: '#2E6F40',
+            reserved: '#B4690E',
+            occupied: '#9E1B1B',
+            ready: '#1D4ED8',
+          },
+          guestHubConfig: {},
+          printConfig: {},
+          siteConfig: storedSiteConfig,
+          socialLinks: storedSocialLinks,
+        })),
+      },
+      featureFlags: {
+        findUnique: vi.fn().mockResolvedValue({
+          publicSite: true,
+          kds: true,
+          waiterPad: true,
+          printStation: true,
+          hallScreen: true,
+          onlineOrdering: true,
+          reservations: true,
+          offers: true,
+          story: true,
+          stripe: false,
+          threeHero: false,
+          floor360: true,
+          guestHub: true,
+          serviceCalls: true,
+        }),
+      },
+      $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
+        fn({
+          settings: {
+            update: vi.fn(async (args: { data: Record<string, unknown> }) => {
+              settingsUpdate(args);
+              if (args.data.siteConfig) {
+                storedSiteConfig = args.data.siteConfig as Record<string, unknown>;
+              }
+              if (args.data.socialLinks) {
+                storedSocialLinks = args.data.socialLinks as Record<string, unknown>;
+              }
+              return {};
+            }),
+          },
+          featureFlags: { update: vi.fn().mockResolvedValue({}) },
+          auditLog: { create: auditCreate },
+        }),
+      ),
+    });
+
+    await expect(
+      updateAdminSettings(ctx, {
+        siteConfig: {
+          layoutMode: 'SPLIT_HERO',
+          logoUrl: 'javascript:alert(1)',
+          cuisineTags: ['Himalayan'],
+          heroEyebrow: '',
+          heroTitle: '',
+          heroSubtitle: '',
+          heroImageUrl: null,
+          primaryCtaLabel: '',
+          secondaryCtaLabel: '',
+          showHighlights: true,
+          showMarquee: true,
+          showSpecials: true,
+          showCategoriesStrip: true,
+          showStatsRow: true,
+          highlights: [],
+          marqueeItems: [],
+          storyEyebrow: '',
+          storyTitle: '',
+          storyParagraphs: [],
+          storyImage1Url: null,
+          storyImage2Url: null,
+          principlesTitle: '',
+          principlesLead: '',
+          principles: [],
+          footerBlurb: '',
+        },
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+
+    const saved = await updateAdminSettings(ctx, {
+      siteConfig: {
+        layoutMode: 'SPLIT_HERO',
+        logoUrl: 'https://cdn.example.com/tenants/momo/brand/logo.png',
+        cuisineTags: ['Nepalese', 'Tibetan'],
+        heroEyebrow: 'FRESHLY STEAMED DAILY',
+        heroTitle: 'Himalayan momos, stone-hearth baked',
+        heroSubtitle: 'Hand-pleated dumplings and smoky tandoor skewers.',
+        heroImageUrl: 'https://cdn.example.com/tenants/momo/brand/hero.jpg',
+        primaryCtaLabel: 'Order Fresh Momos',
+        secondaryCtaLabel: 'Reserve Table',
+        showHighlights: true,
+        showMarquee: true,
+        showSpecials: true,
+        showCategoriesStrip: true,
+        showStatsRow: true,
+        highlights: [
+          {
+            eyebrow: '01',
+            title: 'Jhol Momo',
+            subtitle: 'Roasted tomato & sesame broth',
+            description: 'Served piping hot with house achar.',
+            imageUrl: 'https://cdn.example.com/tenants/momo/brand/jhol.jpg',
+          },
+        ],
+        marqueeItems: ['STEAMED MOMOS', 'WOOD HEARTH', 'THAKALI SETS'],
+        storyEyebrow: 'OUR HERITAGE',
+        storyTitle: 'Kathmandu street craft',
+        storyParagraphs: ['Hand-rolled wrappers folded to order.'],
+        storyImage1Url: null,
+        storyImage2Url: null,
+        principlesTitle: 'Our Craft',
+        principlesLead: 'Small-batch spices toasted daily.',
+        principles: [{ title: 'Fresh Grind', body: 'Whole cumin and Timur pepper.' }],
+        footerBlurb: 'Handmade momos & charcoal grill.',
+      },
+      socialLinks: {
+        instagram: 'https://instagram.com/saffronmomo',
+        facebook: null,
+        tiktok: null,
+      },
+    });
+
+    expect(saved.siteConfig.layoutMode).toBe('SPLIT_HERO');
+    expect(saved.siteConfig.logoUrl).toBe('https://cdn.example.com/tenants/momo/brand/logo.png');
+    expect(saved.siteConfig.highlights).toHaveLength(1);
+    expect(saved.socialLinks.instagram).toBe('https://instagram.com/saffronmomo');
+  });
 });

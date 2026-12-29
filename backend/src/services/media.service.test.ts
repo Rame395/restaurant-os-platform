@@ -179,6 +179,7 @@ describe('media.service', () => {
   it('supports proxy serve mode for private buckets and validates/streams getTenantMediaObject cleanly', async () => {
     expect(isAllowedMediaKey('tenants/shabankyo/dishes/1700000000-abcdef.webp')).toBe(true);
     expect(isAllowedMediaKey('tenants/shabankyo/panoramas/room_1.jpg')).toBe(true);
+    expect(isAllowedMediaKey('tenants/shabankyo/brand/logo.png')).toBe(true);
     expect(isAllowedMediaKey('tenants/shabankyo/../secret.png')).toBe(false);
     expect(isAllowedMediaKey('tenants/shabankyo/other/file.png')).toBe(false);
     expect(isAllowedMediaKey('secret.png')).toBe(false);

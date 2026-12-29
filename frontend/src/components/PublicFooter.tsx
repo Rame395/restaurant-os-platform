@@ -37,13 +37,23 @@ export async function PublicFooter({ settings }: { settings: PublicSettingsRespo
         <div className="foot-grid">
           <div>
             <Link className="brand" href="/">
-              <BrandLogo className="w-10 h-10" inverted />
+              <BrandLogo
+                className="w-10 h-10"
+                inverted
+                logoUrl={settings.siteConfig?.logoUrl}
+                alt={settings.name}
+              />
               <span>
                 <b className="uppercase">{settings.name}</b>
                 <small className="uppercase">{settings.tagline}</small>
               </span>
             </Link>
-            <p style={{ marginTop: 18, maxWidth: '30ch' }}>{t('hero_sub')}</p>
+            <p style={{ marginTop: 18, maxWidth: '30ch' }}>
+              {settings.siteConfig?.footerBlurb?.trim() ||
+                (settings.tagline === 'A taste of Japan, Thailand and China'
+                  ? t('hero_sub')
+                  : settings.tagline)}
+            </p>
           </div>
 
           <div>

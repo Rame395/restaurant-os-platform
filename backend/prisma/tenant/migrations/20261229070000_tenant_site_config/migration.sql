@@ -1,0 +1,1 @@
+ALTER TABLE "Settings" ADD COLUMN IF NOT EXISTS "siteConfig" JSONB NOT NULL DEFAULT '{}'::jsonb;

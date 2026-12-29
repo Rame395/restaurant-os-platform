@@ -29,6 +29,16 @@ export default async function HomePage() {
   }
 
   const flags = settings.featureFlags;
+  const site = settings.siteConfig;
+  const layoutMode = site?.layoutMode ?? 'EDITORIAL';
+
+  const heroEyebrow = site?.heroEyebrow?.trim() || t('hero_eyebrow');
+  const heroTitle = site?.heroTitle?.trim() || t('hero_title');
+  const heroSubtitle =
+    site?.heroSubtitle?.trim() ||
+    (settings.tagline === 'A taste of Japan, Thailand and China' ? t('hero_sub') : settings.tagline);
+  const primaryCtaLabel = site?.primaryCtaLabel?.trim() || t('cta_order');
+  const secondaryCtaLabel = site?.secondaryCtaLabel?.trim() || t('cta_book');
 
   const specials = menu.categories
     .flatMap((c) => c.items)
@@ -36,83 +46,59 @@ export default async function HomePage() {
     .slice(0, 3);
   const topOffers = offersData.offers.slice(0, 3);
 
-  const marqueeItems = [t('city_sh'), t('city_bk'), t('city_tk'), t('f_tag')];
+  const customHighlights = (site?.highlights ?? []).filter((h) => h.title.trim());
+  const highlightCards =
+    customHighlights.length > 0
+      ? customHighlights.map((h, idx) => ({
+          eyebrow: h.eyebrow?.trim() || String(idx + 1).padStart(2, '0'),
+          title: h.title,
+          subtitle: h.subtitle,
+        }))
+      : [
+          { eyebrow: '01', title: t('city_sh'), subtitle: t('city_sh_t') },
+          { eyebrow: '02', title: t('city_bk'), subtitle: t('city_bk_t') },
+          { eyebrow: '03', title: t('city_tk'), subtitle: t('city_tk_t') },
+        ];
+
+  const customMarquee = (site?.marqueeItems ?? []).map((m) => m.trim()).filter(Boolean);
+  const marqueeItems =
+    customMarquee.length > 0
+      ? customMarquee
+      : customHighlights.length > 0
+        ? [...customHighlights.map((h) => h.title), settings.tagline]
+        : [t('city_sh'), t('city_bk'), t('city_tk'), t('f_tag')];
   const marqueeRun = Array.from({ length: 8 }, () => marqueeItems).flat();
 
-  return (
-    <section className="page show">
-      <div className="hero">
-        <ArtworkFrame
-          artKey="hero"
-          label="Hero artwork"
-          className="fill"
-        />
-        <div className="hero-scrim" />
-        <HeroThreeEnhancement
-          enabled={settings.featureFlags.threeHero}
-          tokens={settings.themeTokens}
-        />
-        <div className="wrap" style={{ zIndex: 2 }}>
-          <span className="eyebrow">{t('hero_eyebrow')}</span>
-          <h1>{t('hero_title')}</h1>
-          <p>{settings.tagline === 'A taste of Japan, Thailand and China' ? t('hero_sub') : settings.tagline}</p>
-          <div className="hero-cta">
-            <Link className="btn" href="/menu">
-              {t('cta_order')}
-            </Link>
-            {flags.reservations && (
-              <Link className="btn light" href="/reservations">
-                {t('cta_book')}
-              </Link>
-            )}
-          </div>
-        </div>
-      </div>
+  const highlightCountClass =
+    highlightCards.length === 1
+      ? 'cols-1'
+      : highlightCards.length === 2
+        ? 'cols-2'
+        : highlightCards.length === 4
+          ? 'cols-4'
+          : '';
 
-      <div className="cities">
-        <div className="city">
-          <i>01</i>
-          <h3>{t('city_sh')}</h3>
-          <p>{t('city_sh_t')}</p>
-        </div>
-        <div className="city">
-          <i>02</i>
-          <h3>{t('city_bk')}</h3>
-          <p>{t('city_bk_t')}</p>
-        </div>
-        <div className="city">
-          <i>03</i>
-          <h3>{t('city_tk')}</h3>
-          <p>{t('city_tk_t')}</p>
-        </div>
-      </div>
-
-      <div className="marquee" aria-hidden="true">
-        <div className="mq">
-          {marqueeRun.map((label, idx) => (
-            <span key={idx} className="inline-flex items-center gap-[34px]">
-              <span>{label}</span>
-              <i />
-            </span>
-          ))}
-        </div>
-      </div>
-
+  const specialsSection =
+    (site?.showSpecials ?? true) || (site?.showCategoriesStrip ?? true) ? (
       <div className="sec">
         <div className="wrap">
-          <div className="sec-head">
-            <div>
-              <span className="eyebrow">{t('specials_sub')}</span>
-              <h2 className="h2">{t('h_specials')}</h2>
-            </div>
-            <Link className="link" href="/menu">
-              <span>{t('view_menu')}</span>
-              <Icon name="arrow" />
-            </Link>
-          </div>
-          <HomeSpecials specials={specials} />
+          {(site?.showSpecials ?? true) && (
+            <>
+              <div className="sec-head">
+                <div>
+                  <span className="eyebrow">{t('specials_sub')}</span>
+                  <h2 className="h2">{t('h_specials')}</h2>
+                </div>
+                <Link className="link" href="/menu">
+                  <span>{t('view_menu')}</span>
+                  <Icon name="arrow" />
+                </Link>
+              </div>
+              <HomeSpecials specials={specials} />
+            </>
+          )}
 
-          {menu.categories.length > 0 && (
+          {(site?.showCategoriesStrip ?? true) && menu.categories.length > 0 && (
             <div className="home-cats" aria-label="Browse menu sections">
               {menu.categories.map((cat) => (
                 <Link
@@ -128,6 +114,132 @@ export default async function HomePage() {
           )}
         </div>
       </div>
+    ) : null;
+
+  const highlightsSection =
+    (site?.showHighlights ?? true) && highlightCards.length > 0 ? (
+      <div className={`cities ${highlightCountClass}`.trim()}>
+        {highlightCards.map((card, idx) => (
+          <div className="city" key={`${card.title}-${idx}`}>
+            <i>{card.eyebrow}</i>
+            <h3>{card.title}</h3>
+            {card.subtitle && <p>{card.subtitle}</p>}
+          </div>
+        ))}
+      </div>
+    ) : null;
+
+  const marqueeSection = (site?.showMarquee ?? true) ? (
+    <div className="marquee" aria-hidden="true">
+      <div className="mq">
+        {marqueeRun.map((label, idx) => (
+          <span key={idx} className="inline-flex items-center gap-[34px]">
+            <span>{label}</span>
+            <i />
+          </span>
+        ))}
+      </div>
+    </div>
+  ) : null;
+
+  return (
+    <section className="page show">
+      {layoutMode === 'SPLIT_HERO' ? (
+        <div className="hero-split">
+          <div className="wrap hero-split-grid">
+            <div>
+              <span className="eyebrow">{heroEyebrow}</span>
+              <h1>{heroTitle}</h1>
+              <p className="lead">{heroSubtitle}</p>
+              <div className="hero-cta">
+                <Link className="btn" href="/menu">
+                  {primaryCtaLabel}
+                </Link>
+                {flags.reservations && (
+                  <Link className="btn ghost" href="/reservations">
+                    {secondaryCtaLabel}
+                  </Link>
+                )}
+              </div>
+            </div>
+            <div className="hero-split-media">
+              <ArtworkFrame
+                artKey="hero"
+                label={heroTitle}
+                imageUrl={site?.heroImageUrl}
+                photoStyle="cover"
+                className="hov"
+              />
+            </div>
+          </div>
+        </div>
+      ) : layoutMode === 'EXPRESS_MENU' ? (
+        <div className="hero-express">
+          <div className="wrap">
+            <span className="eyebrow">{heroEyebrow}</span>
+            <div className="hero-express-row">
+              <div>
+                <h1>{heroTitle}</h1>
+                <p>{heroSubtitle}</p>
+              </div>
+              <div className="hero-cta" style={{ marginTop: 0 }}>
+                <Link className="btn" href="/menu">
+                  {primaryCtaLabel}
+                </Link>
+                {flags.reservations && (
+                  <Link className="btn light" href="/reservations">
+                    {secondaryCtaLabel}
+                  </Link>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="hero">
+          <ArtworkFrame
+            artKey="hero"
+            label="Hero artwork"
+            imageUrl={site?.heroImageUrl}
+            photoStyle="cover"
+            className="fill"
+          />
+          <div className="hero-scrim" />
+          <HeroThreeEnhancement
+            enabled={settings.featureFlags.threeHero}
+            tokens={settings.themeTokens}
+          />
+          <div className="wrap" style={{ zIndex: 2 }}>
+            <span className="eyebrow">{heroEyebrow}</span>
+            <h1>{heroTitle}</h1>
+            <p>{heroSubtitle}</p>
+            <div className="hero-cta">
+              <Link className="btn" href="/menu">
+                {primaryCtaLabel}
+              </Link>
+              {flags.reservations && (
+                <Link className="btn light" href="/reservations">
+                  {secondaryCtaLabel}
+                </Link>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {layoutMode === 'EXPRESS_MENU' ? (
+        <>
+          {specialsSection}
+          {highlightsSection}
+          {marqueeSection}
+        </>
+      ) : (
+        <>
+          {highlightsSection}
+          {marqueeSection}
+          {specialsSection}
+        </>
+      )}
 
       {flags.offers && (
         <div className="sec alt">
@@ -160,6 +272,8 @@ export default async function HomePage() {
                   <ArtworkFrame
                     artKey="story-home"
                     label="Kitchen illustration"
+                    imageUrl={site?.storyImage1Url}
+                    photoStyle="cover"
                     className="tall hov"
                   />
                 </div>
@@ -167,27 +281,31 @@ export default async function HomePage() {
                   <ArtworkFrame
                     artKey="story-home2"
                     label="Dish illustration"
+                    imageUrl={site?.storyImage2Url}
+                    photoStyle="cover"
                     className="sq hov"
                   />
                 </div>
               </div>
-              <HomeStoryAccordion />
+              <HomeStoryAccordion site={site} />
             </div>
 
-            <div className="statrow">
-              <div>
-                <b className="num">3</b>
-                <span>{t('stat_cities')}</span>
+            {(site?.showStatsRow ?? true) && (
+              <div className="statrow">
+                <div>
+                  <b className="num">{customHighlights.length > 0 ? customHighlights.length : 3}</b>
+                  <span>{t('stat_cities')}</span>
+                </div>
+                <div>
+                  <b className="num">{menu.stats.dishCount}</b>
+                  <span>{t('stat_dishes')}</span>
+                </div>
+                <div>
+                  <b className="num">{menu.stats.tableCount}</b>
+                  <span>{t('stat_tables')}</span>
+                </div>
               </div>
-              <div>
-                <b className="num">{menu.stats.dishCount}</b>
-                <span>{t('stat_dishes')}</span>
-              </div>
-              <div>
-                <b className="num">{menu.stats.tableCount}</b>
-                <span>{t('stat_tables')}</span>
-              </div>
-            </div>
+            )}
           </div>
         </div>
       )}
@@ -208,7 +326,7 @@ export default async function HomePage() {
               </span>
             </div>
             <Link className="btn light" href="/reservations">
-              {t('cta_book')}
+              {secondaryCtaLabel}
             </Link>
           </div>
         </div>

@@ -23,13 +23,15 @@ export function StaffBar({ user, featureFlags: propFlags, rightSlot }: StaffBarP
   const pathname = usePathname();
   const router = useRouter();
   const [fetchedFlags, setFetchedFlags] = useState<Partial<FeatureFlags> | null>(null);
+  const [logoUrl, setLogoUrl] = useState<string | null>(null);
 
   useEffect(() => {
-    if (propFlags) return;
     let active = true;
     apiFetch('/api/v1/settings/public', { schema: PublicSettingsResponseSchema })
       .then((res) => {
-        if (active) setFetchedFlags(res.featureFlags);
+        if (!active) return;
+        if (!propFlags) setFetchedFlags(res.featureFlags);
+        setLogoUrl(res.siteConfig?.logoUrl ?? null);
       })
       .catch(() => null);
     return () => {
@@ -69,7 +71,7 @@ export function StaffBar({ user, featureFlags: propFlags, rightSlot }: StaffBarP
 
   return (
     <header className="staffbar">
-      <BrandLogo className="w-8 h-8" inverted />
+      <BrandLogo className="w-8 h-8" inverted logoUrl={logoUrl} alt={user.tenantName} />
       <b className="uppercase">{user.tenantName} STAFF</b>
       <nav>
         {links.map(([href, label]) => (

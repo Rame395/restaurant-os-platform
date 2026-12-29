@@ -46,7 +46,11 @@ export function PublicNavbar() {
       <header className="nav">
         <div className="wrap">
           <Link className="brand" href="/" aria-label={`${settings.name} home`}>
-            <BrandLogo className="w-10 h-10" />
+            <BrandLogo
+              className="w-10 h-10"
+              logoUrl={settings.siteConfig?.logoUrl}
+              alt={settings.name}
+            />
             <span>
               <b className="uppercase">{settings.name}</b>
               <small className="uppercase">{settings.tagline}</small>

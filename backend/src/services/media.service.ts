@@ -98,7 +98,7 @@ function getSharedS3Client(cfg: S3MediaConfig): S3Client {
 
 export function isAllowedMediaKey(key: string): boolean {
   if (key.includes('..') || key.includes('\\')) return false;
-  return /^tenants\/[a-z0-9-]+\/(dishes|floors|panoramas|hub)\/[a-zA-Z0-9._-]+$/.test(key);
+  return /^tenants\/[a-z0-9-]+\/(dishes|floors|panoramas|hub|brand)\/[a-zA-Z0-9._-]+$/.test(key);
 }
 
 /**

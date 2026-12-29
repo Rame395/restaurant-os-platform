@@ -19,6 +19,9 @@ export default async function PublicLayout({
     fetchServerPublicMenu(),
   ]);
 
+  const cuisineTags = settings.siteConfig?.cuisineTags ?? [];
+  const primaryImage = settings.siteConfig?.heroImageUrl || settings.siteConfig?.logoUrl;
+
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Restaurant',
@@ -26,13 +29,14 @@ export default async function PublicLayout({
     description: settings.tagline,
     telephone: settings.phone,
     email: settings.email,
+    ...(primaryImage && /^https?:\/\//i.test(primaryImage) ? { image: primaryImage } : {}),
     address: {
       '@type': 'PostalAddress',
       streetAddress: settings.addressLine1,
       addressLocality: settings.cityPostcode,
       addressCountry: settings.country,
     },
-    servesCuisine: ['Japanese', 'Thai', 'Chinese'],
+    servesCuisine: cuisineTags.length > 0 ? cuisineTags : ['Japanese', 'Thai', 'Chinese'],
     acceptsReservations: settings.featureFlags.reservations,
     openingHoursSpecification: settings.openingHours
       .filter((h) => !h.isClosed)

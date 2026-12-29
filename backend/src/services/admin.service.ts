@@ -22,6 +22,8 @@ import {
   PanoramaSpotSchema,
   PrintConfigSchema,
   resolveEffectivePermissions,
+  SiteConfigSchema,
+  SocialLinksSchema,
   TableQrLinkResponseSchema,
   ThemeTokensSchema,
   type AdminCombinableGroupInput,
@@ -2109,6 +2111,8 @@ export async function getAdminSettings(ctx: RequestContext): Promise<AdminSettin
   ]);
   if (!settings || !flags) throw new NotFoundError('Tenant settings have not been seeded');
 
+  const rawSocial = (settings.socialLinks ?? {}) as Record<string, unknown>;
+
   return AdminSettingsResponseSchema.parse({
     name: settings.name,
     tagline: settings.tagline,
@@ -2154,6 +2158,14 @@ export async function getAdminSettings(ctx: RequestContext): Promise<AdminSettin
     }),
     guestHubConfig: GuestHubConfigSchema.parse(settings.guestHubConfig ?? {}),
     printConfig: PrintConfigSchema.parse(settings.printConfig ?? {}),
+    siteConfig: SiteConfigSchema.parse(
+      (settings as { siteConfig?: unknown }).siteConfig ?? {},
+    ),
+    socialLinks: SocialLinksSchema.parse({
+      instagram: typeof rawSocial.instagram === 'string' ? rawSocial.instagram : null,
+      facebook: typeof rawSocial.facebook === 'string' ? rawSocial.facebook : null,
+      tiktok: typeof rawSocial.tiktok === 'string' ? rawSocial.tiktok : null,
+    }),
   });
 }
 
@@ -2172,7 +2184,15 @@ export async function updateAdminSettings(
   input: UpdateAdminSettingsRequest,
 ): Promise<AdminSettingsResponse> {
   await ctx.db.$transaction(async (tx) => {
-    const { featureFlags, themeTokens, guestHubConfig, printConfig, ...rest } = input;
+    const {
+      featureFlags,
+      themeTokens,
+      guestHubConfig,
+      printConfig,
+      siteConfig,
+      socialLinks,
+      ...rest
+    } = input;
     const cleanGuestHubConfig = guestHubConfig
       ? {
           ...guestHubConfig,
@@ -2197,6 +2217,42 @@ export async function updateAdminSettings(
           ),
         }
       : undefined;
+    const cleanSiteConfig = siteConfig
+      ? {
+          ...siteConfig,
+          logoUrl: sanitizeMediaImageUrl(siteConfig.logoUrl, 350_000, 'Brand logo image'),
+          heroImageUrl: sanitizeMediaImageUrl(
+            siteConfig.heroImageUrl,
+            350_000,
+            'Hero banner image',
+          ),
+          storyImage1Url: sanitizeMediaImageUrl(
+            siteConfig.storyImage1Url,
+            350_000,
+            'Story photo 1',
+          ),
+          storyImage2Url: sanitizeMediaImageUrl(
+            siteConfig.storyImage2Url,
+            350_000,
+            'Story photo 2',
+          ),
+          highlights: (siteConfig.highlights ?? []).map((h, idx) => ({
+            ...h,
+            imageUrl: sanitizeMediaImageUrl(
+              h.imageUrl,
+              350_000,
+              `Highlight #${idx + 1} image`,
+            ),
+          })),
+        }
+      : undefined;
+    const cleanSocialLinks = socialLinks
+      ? {
+          instagram: sanitizeOptionalHttpUrl(socialLinks.instagram, 'Instagram URL'),
+          facebook: sanitizeOptionalHttpUrl(socialLinks.facebook, 'Facebook URL'),
+          tiktok: sanitizeOptionalHttpUrl(socialLinks.tiktok, 'TikTok URL'),
+        }
+      : undefined;
     await tx.settings.update({
       where: { id: 'default' },
       data: {
@@ -2204,6 +2260,8 @@ export async function updateAdminSettings(
         ...(themeTokens ? { themeTokens: themeTokens as object } : {}),
         ...(cleanGuestHubConfig ? { guestHubConfig: cleanGuestHubConfig as object } : {}),
         ...(cleanPrintConfig ? { printConfig: cleanPrintConfig as object } : {}),
+        ...(cleanSiteConfig ? { siteConfig: cleanSiteConfig as object } : {}),
+        ...(cleanSocialLinks ? { socialLinks: cleanSocialLinks as object } : {}),
       },
     });
     if (featureFlags) {

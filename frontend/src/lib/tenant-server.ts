@@ -3,6 +3,7 @@ import {
   OffersListResponseSchema,
   PublicMenuResponseSchema,
   PublicSettingsResponseSchema,
+  SiteConfigSchema,
   type OffersListResponse,
   type PublicMenuResponse,
   type PublicSettingsResponse,
@@ -55,6 +56,7 @@ export const DEFAULT_PUBLIC_SETTINGS: PublicSettingsResponse = {
     guestHub: true,
     serviceCalls: true,
   },
+  siteConfig: SiteConfigSchema.parse({}),
   openingHours: [],
   socialLinks: {},
 };

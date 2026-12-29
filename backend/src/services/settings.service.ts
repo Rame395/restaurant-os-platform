@@ -1,6 +1,7 @@
 import {
   FeatureFlagsSchema,
   PublicSettingsResponseSchema,
+  SiteConfigSchema,
   ThemeTokensSchema,
   type PublicSettingsResponse,
 } from '@shabankyo/shared';
@@ -36,6 +37,9 @@ export async function getPublicSettings(ctx: RequestContext): Promise<PublicSett
     serviceCalls: flags.serviceCalls ?? true,
   });
 
+  const siteConfig = SiteConfigSchema.parse(
+    (settings as { siteConfig?: unknown }).siteConfig ?? {},
+  );
   const socialLinksRaw = (settings.socialLinks ?? {}) as Record<string, unknown>;
   const printCfgRaw = ((settings as { printConfig?: unknown }).printConfig ?? {}) as Record<
     string,
@@ -72,6 +76,7 @@ export async function getPublicSettings(ctx: RequestContext): Promise<PublicSett
     supportedLocales: settings.supportedLocales,
     themeTokens,
     featureFlags,
+    siteConfig,
     openingHours: hours.map((h) => ({
       weekday: h.weekday,
       openTime: h.openTime,

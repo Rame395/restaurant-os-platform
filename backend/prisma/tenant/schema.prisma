@@ -230,6 +230,7 @@ model Settings {
   socialLinks            Json
   guestHubConfig         Json     @default("{}")
   printConfig            Json     @default("{}")
+  siteConfig             Json     @default("{}")
   createdAt              DateTime @default(now())
   updatedAt              DateTime @updatedAt
 }
