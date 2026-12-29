@@ -16,6 +16,7 @@ import { registerContactRoutes } from './routes/contact.routes.js';
 import { registerDisplayRoutes } from './routes/display.routes.js';
 import { registerFloorRoutes } from './routes/floor.routes.js';
 import { registerHealthRoutes } from './routes/health.routes.js';
+import { registerMediaRoutes } from './routes/media.routes.js';
 import { registerMenuRoutes } from './routes/menu.routes.js';
 import { registerMetricsRoutes } from './routes/metrics.routes.js';
 import { registerOffersRoutes } from './routes/offers.routes.js';
@@ -81,7 +82,8 @@ export async function buildApp(): Promise<FastifyInstance> {
     assertSameOriginCsrf(request, allowedOrigins);
     if (
       request.url.startsWith('/api/v1/metrics') ||
-      request.url.startsWith('/api/v1/platform/')
+      request.url.startsWith('/api/v1/platform/') ||
+      request.url.startsWith('/api/v1/media/')
     ) {
       return;
     }
@@ -141,6 +143,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   });
 
   await registerHealthRoutes(app);
+  await registerMediaRoutes(app);
   await registerSettingsRoutes(app);
   await registerAuthRoutes(app);
   await registerMenuRoutes(app);

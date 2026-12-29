@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import {
   MediaStorageStatusResponseSchema,
   MediaUploadResponseSchema,
@@ -8,7 +8,7 @@ import {
   type MediaUploadResponse,
 } from '@shabankyo/shared';
 import { loadEnv } from '../config/env.js';
-import { AppError, ValidationError } from '../lib/errors.js';
+import { AppError, NotFoundError, ValidationError } from '../lib/errors.js';
 import type { RequestContext } from '../tenant/context.js';
 
 export const MAX_DISH_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -20,7 +20,8 @@ export interface S3MediaConfig {
   bucket: string;
   accessKeyId: string;
   secretAccessKey: string;
-  publicBaseUrl: string;
+  publicBaseUrl?: string;
+  serveMode: 'proxy' | 'direct';
 }
 
 export interface DetectedImageType {
@@ -38,9 +39,12 @@ export function getS3MediaConfig(): S3MediaConfig | null {
     !env.S3_REGION ||
     !env.S3_BUCKET ||
     !env.S3_ACCESS_KEY_ID ||
-    !env.S3_SECRET_ACCESS_KEY ||
-    !env.S3_PUBLIC_BASE_URL
+    !env.S3_SECRET_ACCESS_KEY
   ) {
+    return null;
+  }
+  const serveMode = env.S3_SERVE_MODE ?? 'proxy';
+  if (serveMode === 'direct' && !env.S3_PUBLIC_BASE_URL) {
     return null;
   }
   return {
@@ -49,7 +53,8 @@ export function getS3MediaConfig(): S3MediaConfig | null {
     bucket: env.S3_BUCKET,
     accessKeyId: env.S3_ACCESS_KEY_ID,
     secretAccessKey: env.S3_SECRET_ACCESS_KEY,
-    publicBaseUrl: env.S3_PUBLIC_BASE_URL,
+    ...(env.S3_PUBLIC_BASE_URL ? { publicBaseUrl: env.S3_PUBLIC_BASE_URL } : {}),
+    serveMode,
   };
 }
 
@@ -89,6 +94,11 @@ function getSharedS3Client(cfg: S3MediaConfig): S3Client {
   cachedClient = createS3MediaClient(cfg);
   cachedClientKey = key;
   return cachedClient;
+}
+
+export function isAllowedMediaKey(key: string): boolean {
+  if (key.includes('..') || key.includes('\\')) return false;
+  return /^tenants\/[a-z0-9-]+\/(dishes|floors|panoramas)\/[a-zA-Z0-9._-]+$/.test(key);
 }
 
 /**
@@ -135,8 +145,16 @@ export function detectImageType(buffer: Buffer): DetectedImageType | null {
 
 export async function uploadTenantMedia(
   ctx: RequestContext,
-  input: { folder: MediaFolder; buffer: Buffer; originalFilename?: string },
-  deps?: { s3Client?: { send: (cmd: PutObjectCommand) => Promise<unknown> }; config?: S3MediaConfig | null },
+  input: {
+    folder: MediaFolder;
+    buffer: Buffer;
+    originalFilename?: string;
+    publicOrigin?: string;
+  },
+  deps?: {
+    s3Client?: { send: (cmd: PutObjectCommand) => Promise<unknown> };
+    config?: S3MediaConfig | null;
+  },
 ): Promise<MediaUploadResponse> {
   const cfg = deps?.config !== undefined ? deps.config : getS3MediaConfig();
   if (!cfg) {
@@ -198,12 +216,73 @@ export async function uploadTenantMedia(
     },
   });
 
-  const publicUrl = `${cfg.publicBaseUrl.replace(/\/$/, '')}/${key}`;
+  const url =
+    cfg.serveMode === 'direct' && cfg.publicBaseUrl
+      ? `${cfg.publicBaseUrl.replace(/\/$/, '')}/${key}`
+      : `${(input.publicOrigin || 'http://localhost:4000').replace(/\/$/, '')}/api/v1/media/${key}`;
+
   return MediaUploadResponseSchema.parse({
-    url: publicUrl,
+    url,
     key,
     contentType: detected.contentType,
     sizeBytes: input.buffer.length,
     folder: safeFolder,
   });
+}
+
+export async function getTenantMediaObject(
+  key: string,
+  deps?: {
+    s3Client?: {
+      send: (cmd: GetObjectCommand) => Promise<{
+        Body?: { transformToByteArray: () => Promise<Uint8Array> };
+        ContentType?: string;
+        ETag?: string;
+      }>;
+    };
+    config?: S3MediaConfig | null;
+  },
+): Promise<{ buffer: Buffer; contentType: string; etag: string | null }> {
+  if (!isAllowedMediaKey(key)) {
+    throw new ValidationError('Invalid media key');
+  }
+
+  const cfg = deps?.config !== undefined ? deps.config : getS3MediaConfig();
+  if (!cfg) {
+    throw new AppError(
+      503,
+      'MEDIA_STORAGE_NOT_CONFIGURED',
+      'Cloud media storage (S3_*) is not configured on this server',
+    );
+  }
+
+  const client = deps?.s3Client ?? getSharedS3Client(cfg);
+  try {
+    const out = await client.send(
+      new GetObjectCommand({
+        Bucket: cfg.bucket,
+        Key: key,
+      }),
+    );
+    if (!out.Body) {
+      throw new NotFoundError('Media file not found');
+    }
+    const bytes = await out.Body.transformToByteArray();
+    return {
+      buffer: Buffer.from(bytes),
+      contentType: out.ContentType || 'application/octet-stream',
+      etag: out.ETag ?? null,
+    };
+  } catch (err) {
+    if (err instanceof AppError) throw err;
+    const errObj = err as { name?: string; Code?: string; $metadata?: { httpStatusCode?: number } };
+    if (
+      errObj?.name === 'NoSuchKey' ||
+      errObj?.Code === 'NoSuchKey' ||
+      errObj?.$metadata?.httpStatusCode === 404
+    ) {
+      throw new NotFoundError('Media file not found');
+    }
+    throw err;
+  }
 }

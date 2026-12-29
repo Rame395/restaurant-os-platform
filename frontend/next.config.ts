@@ -31,7 +31,7 @@ const nextConfig: NextConfig = {
               "default-src 'self'",
               scriptSrc,
               "style-src 'self' 'unsafe-inline'",
-              "img-src 'self' data: blob: https:",
+              `img-src 'self' data: blob: https: ${apiUrl}`,
               "font-src 'self' data:",
               `connect-src 'self' ${apiUrl}`,
               "worker-src 'self'",

@@ -41,6 +41,7 @@ const EnvSchema = z.object({
   S3_ACCESS_KEY_ID: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   S3_SECRET_ACCESS_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   S3_PUBLIC_BASE_URL: z.preprocess(emptyToUndefined, z.string().url().optional()),
+  S3_SERVE_MODE: z.enum(['proxy', 'direct']).default('proxy'),
   TENANT_DB_MAX_CLIENTS: z.coerce.number().int().min(1).max(500).default(50),
   TENANT_DB_IDLE_TTL_MS: z.coerce.number().int().min(10_000).default(900_000),
 });

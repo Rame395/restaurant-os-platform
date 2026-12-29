@@ -378,10 +378,20 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
         throw new ValidationError('No image file provided in multipart field');
       }
       const buffer = await file.toBuffer();
+      const hostHeader = Array.isArray(request.headers.host)
+        ? request.headers.host[0]
+        : request.headers.host;
+      const protoHeader = request.headers['x-forwarded-proto'];
+      const proto =
+        (Array.isArray(protoHeader) ? protoHeader[0] : protoHeader)?.split(',')[0]?.trim() ||
+        request.protocol ||
+        'http';
+      const publicOrigin = hostHeader ? `${proto}://${hostHeader}` : 'http://localhost:4000';
       const uploaded = await uploadTenantMedia(request.ctx, {
         folder,
         buffer,
         originalFilename: file.filename,
+        publicOrigin,
       });
       return reply.status(201).send(uploaded);
     },

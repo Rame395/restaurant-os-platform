@@ -4,6 +4,8 @@ import { resetEnvCacheForTest } from '../config/env.js';
 import type { RequestContext } from '../tenant/context.js';
 import {
   detectImageType,
+  getTenantMediaObject,
+  isAllowedMediaKey,
   MAX_DISH_IMAGE_BYTES,
   MAX_PANORAMA_IMAGE_BYTES,
   uploadTenantMedia,
@@ -57,6 +59,16 @@ const SAMPLE_S3: S3MediaConfig = {
   accessKeyId: 'test-key-id',
   secretAccessKey: 'test-secret',
   publicBaseUrl: 'https://restaurant-os-media.s3.us-east-005.backblazeb2.com',
+  serveMode: 'direct',
+};
+
+const SAMPLE_S3_PROXY: S3MediaConfig = {
+  endpoint: 'https://s3.us-east-005.backblazeb2.com',
+  region: 'us-east-005',
+  bucket: 'restaurant-os-media',
+  accessKeyId: 'test-key-id',
+  secretAccessKey: 'test-secret',
+  serveMode: 'proxy',
 };
 
 describe('media.service', () => {
@@ -162,5 +174,44 @@ describe('media.service', () => {
         }),
       }),
     );
+  });
+
+  it('supports proxy serve mode for private buckets and validates/streams getTenantMediaObject cleanly', async () => {
+    expect(isAllowedMediaKey('tenants/shabankyo/dishes/1700000000-abcdef.webp')).toBe(true);
+    expect(isAllowedMediaKey('tenants/shabankyo/panoramas/room_1.jpg')).toBe(true);
+    expect(isAllowedMediaKey('tenants/shabankyo/../secret.png')).toBe(false);
+    expect(isAllowedMediaKey('tenants/shabankyo/other/file.png')).toBe(false);
+    expect(isAllowedMediaKey('secret.png')).toBe(false);
+
+    const sendPut = vi.fn().mockResolvedValue({});
+    const proxyRes = await uploadTenantMedia(
+      makeCtx(),
+      { folder: 'dishes', buffer: PNG_BYTES, publicOrigin: 'https://api.shabankyo.co.uk' },
+      { config: SAMPLE_S3_PROXY, s3Client: { send: sendPut } },
+    );
+    expect(proxyRes.url).toBe(`https://api.shabankyo.co.uk/api/v1/media/${proxyRes.key}`);
+
+    const getRes = await getTenantMediaObject(proxyRes.key, {
+      config: SAMPLE_S3_PROXY,
+      s3Client: {
+        send: vi.fn().mockResolvedValue({
+          Body: { transformToByteArray: async () => new Uint8Array(PNG_BYTES) },
+          ContentType: 'image/png',
+          ETag: '"etag-123"',
+        }),
+      },
+    });
+    expect(getRes.contentType).toBe('image/png');
+    expect(getRes.etag).toBe('"etag-123"');
+    expect(getRes.buffer.equals(PNG_BYTES)).toBe(true);
+
+    await expect(
+      getTenantMediaObject(proxyRes.key, {
+        config: SAMPLE_S3_PROXY,
+        s3Client: {
+          send: vi.fn().mockRejectedValue(Object.assign(new Error('Not found'), { name: 'NoSuchKey' })),
+        },
+      }),
+    ).rejects.toMatchObject({ statusCode: 404 });
   });
 });
