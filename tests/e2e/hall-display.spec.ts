@@ -1,6 +1,5 @@
 import { expect, test } from '@playwright/test';
 
-const API_URL = process.env.E2E_API_URL || 'http://127.0.0.1:4001';
 const DEV_DISPLAY_TOKEN = 'sbk_disp_dev_shabankyo_hall_0001';
 
 test.describe('Customer Hall Display (/display)', () => {
@@ -66,8 +65,8 @@ test.describe('Customer Hall Display (/display)', () => {
 
     // 7. Simulate flaky network drop on /display SSE + board fetches
     const abortHandler = (route: import('@playwright/test').Route) => route.abort('failed');
-    await dispPage.route(`${API_URL}/api/v1/realtime/display*`, abortHandler);
-    await dispPage.route(`${API_URL}/api/v1/display/board*`, abortHandler);
+    await dispPage.route('**/api/v1/realtime/display*', abortHandler);
+    await dispPage.route('**/api/v1/display/board*', abortHandler);
 
     // Trigger immediate offline signal + verify "Reconnecting..." state shows while existing board stays visible
     await dispPage.evaluate(() => window.dispatchEvent(new Event('offline')));
@@ -98,8 +97,8 @@ test.describe('Customer Hall Display (/display)', () => {
     await kt2Prep.getByRole('button', { name: 'Mark ready' }).click();
 
     // 8. Restore network -> verify automatic reconnect and fresh state with zero manual reload
-    await dispPage.unroute(`${API_URL}/api/v1/realtime/display*`, abortHandler);
-    await dispPage.unroute(`${API_URL}/api/v1/display/board*`, abortHandler);
+    await dispPage.unroute('**/api/v1/realtime/display*', abortHandler);
+    await dispPage.unroute('**/api/v1/display/board*', abortHandler);
     await dispPage.evaluate(() => window.dispatchEvent(new Event('online')));
 
     await expect(dispPage.getByTestId('display-status')).toBeHidden({ timeout: 10_000 });

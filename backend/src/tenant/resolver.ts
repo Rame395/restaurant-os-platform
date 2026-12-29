@@ -60,6 +60,10 @@ export async function resolveTenantForRequest(request: FastifyRequest): Promise<
       typeof request.headers['x-tenant-host'] === 'string'
         ? request.headers['x-tenant-host']
         : undefined;
+    const xForwardedHost =
+      typeof request.headers['x-forwarded-host'] === 'string'
+        ? request.headers['x-forwarded-host']
+        : undefined;
     const queryHost =
       request.query &&
       typeof request.query === 'object' &&
@@ -77,6 +81,7 @@ export async function resolveTenantForRequest(request: FastifyRequest): Promise<
       new Set(
         [
           normalizeHost(forwardedHost),
+          normalizeHost(xForwardedHost),
           normalizeHost(queryHost),
           normalizeHost(hostHeader),
           extractUrlHostname(originHeader),

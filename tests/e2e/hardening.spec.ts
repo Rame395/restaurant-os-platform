@@ -30,7 +30,7 @@ test.describe('Phase 8 Hardening (Security, PWA, A11y, threeHero Flag)', () => {
 
     const swRes = await request.get('/sw.js');
     expect(swRes.status()).toBe(200);
-    expect(await swRes.text()).toContain('shabankyo-shell-v2');
+    expect(await swRes.text()).toContain('shabankyo-shell-v3');
   });
 
   test('enforces WCAG 2.2 AA structural landmarks, skip link, and accessible controls on public pages', async ({

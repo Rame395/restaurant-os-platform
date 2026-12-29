@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ChangeEvent,
   type DragEvent,
@@ -424,6 +425,9 @@ export function AdminClient() {
     [reportPeriod, reportDate, auditActionFilter],
   );
 
+  const loadTabRef = useRef(loadTab);
+  loadTabRef.current = loadTab;
+
   useEffect(() => {
     if (typeof window !== 'undefined') {
       setTentOrigin(window.location.origin);
@@ -460,7 +464,7 @@ export function AdminClient() {
               : (tabPermOrder.find(([, p]) => perms.includes(p))?.[0] ?? 'menu');
           setTab(firstTab);
           await Promise.all([
-            loadTab(firstTab),
+            loadTabRef.current(firstTab),
             auth.user.role === 'OWNER' || perms.includes('ADMIN_REPORTS_FEEDBACK')
               ? apiFetch('/api/v1/admin/feedback', { schema: AdminFeedbackListResponseSchema })
                   .then((fb) => setFeedbackData(fb))
@@ -475,7 +479,7 @@ export function AdminClient() {
     return () => {
       active = false;
     };
-  }, [router, loadTab]);
+  }, [router]);
 
   const switchTab = (next: AdminTab) => {
     setTab(next);

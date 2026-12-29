@@ -3,6 +3,7 @@ import createNextIntlPlugin from 'next-intl/plugin';
 
 const withNextIntl = createNextIntlPlugin('./src/i18n/request.ts');
 const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+const backendOrigin = (process.env.INTERNAL_API_URL || apiUrl).replace(/\/$/, '');
 const isProd = process.env.NODE_ENV === 'production';
 
 const scriptSrc = isProd
@@ -12,6 +13,14 @@ const scriptSrc = isProd
 const nextConfig: NextConfig = {
   distDir: process.env.NEXT_DIST_DIR || '.next',
   transpilePackages: ['@shabankyo/shared'],
+  async rewrites() {
+    return [
+      {
+        source: '/api/v1/:path*',
+        destination: `${backendOrigin}/api/v1/:path*`,
+      },
+    ];
+  },
   async headers() {
     return [
       {

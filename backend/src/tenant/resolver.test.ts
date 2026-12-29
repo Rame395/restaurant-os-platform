@@ -87,6 +87,19 @@ describe('resolveTenantForRequest', () => {
     expect(tenant.slug).toBe('sakura-kitchen');
   });
 
+  it('resolves tenant from X-Forwarded-Host when Host is backend localhost:4000', async () => {
+    const req = {
+      headers: {
+        host: 'localhost:4000',
+        'x-forwarded-host': 'sakura-kitchen.localhost:3001',
+      },
+      query: {},
+    } as unknown as FastifyRequest;
+
+    const tenant = await resolveTenantForRequest(req);
+    expect(tenant.slug).toBe('sakura-kitchen');
+  });
+
   it('resolves tenant from Origin header when X-Tenant-Host is absent (EventSource/browser)', async () => {
     const req = {
       headers: {

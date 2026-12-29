@@ -59,6 +59,28 @@ async function resetTransientE2eState() {
       data: { status: 'CANCELLED', cancelledAt: now },
     });
     await db.diningTable.updateMany({ data: { status: 'AVAILABLE' } });
+    await db.featureFlags.upsert({
+      where: { id: 'default' },
+      update: {
+        kds: true,
+        hallScreen: true,
+        onlineOrdering: true,
+        reservations: true,
+        floor360: true,
+        guestHub: true,
+      },
+      create: {
+        id: 'default',
+        kds: true,
+        hallScreen: true,
+        onlineOrdering: true,
+        reservations: true,
+        stripe: false,
+        threeHero: false,
+        floor360: true,
+        guestHub: true,
+      },
+    });
   } finally {
     await db.$disconnect();
   }
