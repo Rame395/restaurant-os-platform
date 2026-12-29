@@ -14,6 +14,7 @@ import {
   AdminZoneInputSchema,
   CreateSpecialDayRequestSchema,
   CreateStaffRequestSchema,
+  MediaFolderSchema,
   ReportPeriodSchema,
   SaveFloor360CalibrationSchema,
   ToggleMenuAvailabilityRequestSchema,
@@ -22,6 +23,11 @@ import {
   UpdateStaffRequestSchema,
 } from '@shabankyo/shared';
 import { requireRole } from '../middleware/auth.js';
+import { ValidationError } from '../lib/errors.js';
+import {
+  getMediaStorageStatus,
+  uploadTenantMedia,
+} from '../services/media.service.js';
 import {
   createCombinableGroup,
   createDiningTable,
@@ -84,6 +90,9 @@ const AuditQuerySchema = z.object({
 });
 const GdprEmailSchema = z.object({
   email: z.string().trim().email(),
+});
+const MediaUploadQuerySchema = z.object({
+  folder: MediaFolderSchema.default('dishes'),
 });
 
 export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
@@ -346,6 +355,37 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
     const query = AuditQuerySchema.parse(request.query);
     return listAuditLogs(request.ctx, query);
   });
+
+  /* Media Uploads (S3-compatible Backblaze B2 / Cloudflare R2 / AWS S3) */
+  app.get('/api/v1/admin/media/status', { preHandler: [adminGuard] }, async () => {
+    return getMediaStorageStatus();
+  });
+  app.post(
+    '/api/v1/admin/media/upload',
+    {
+      preHandler: [adminGuard],
+      config: {
+        rateLimit: {
+          max: 30,
+          timeWindow: '1 minute',
+        },
+      },
+    },
+    async (request, reply) => {
+      const { folder } = MediaUploadQuerySchema.parse(request.query);
+      const file = await request.file();
+      if (!file) {
+        throw new ValidationError('No image file provided in multipart field');
+      }
+      const buffer = await file.toBuffer();
+      const uploaded = await uploadTenantMedia(request.ctx, {
+        folder,
+        buffer,
+        originalFilename: file.filename,
+      });
+      return reply.status(201).send(uploaded);
+    },
+  );
 
   /* UK GDPR */
   app.get('/api/v1/admin/gdpr/export', { preHandler: [adminGuard] }, async (request) => {

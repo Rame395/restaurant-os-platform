@@ -1,6 +1,9 @@
 import 'dotenv/config';
 import { z } from 'zod';
 
+const emptyToUndefined = (v: unknown) =>
+  typeof v === 'string' && v.trim() === '' ? undefined : v;
+
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(4000),
@@ -19,19 +22,25 @@ const EnvSchema = z.object({
     .regex(/^[0-9a-fA-F]{64}$/, 'TENANT_ENCRYPTION_KEY must be a 64-character hex string (32 bytes)'),
   CORS_ORIGIN: z.string().min(1).default('http://localhost:3000'),
   COOKIE_SAMESITE: z.enum(['lax', 'strict', 'none']).default('lax'),
-  COOKIE_DOMAIN: z.string().trim().min(1).optional(),
+  COOKIE_DOMAIN: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
   ALLOW_TENANT_SLUG_HEADER: z
     .enum(['true', 'false'])
     .optional()
     .transform((v) => (v === undefined ? undefined : v === 'true')),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
-  RESEND_API_KEY: z.string().min(1).optional(),
+  RESEND_API_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   EMAIL_FROM: z.string().email().default('bookings@shabankyo.local'),
-  STRIPE_SECRET_KEY: z.string().min(1).optional(),
-  STRIPE_WEBHOOK_SECRET: z.string().min(1).optional(),
-  SENTRY_DSN: z.string().url().optional(),
-  REDIS_URL: z.string().min(1).optional(),
-  METRICS_TOKEN: z.string().min(8).optional(),
+  STRIPE_SECRET_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  STRIPE_WEBHOOK_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  SENTRY_DSN: z.preprocess(emptyToUndefined, z.string().url().optional()),
+  REDIS_URL: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  METRICS_TOKEN: z.preprocess(emptyToUndefined, z.string().min(8).optional()),
+  S3_ENDPOINT: z.preprocess(emptyToUndefined, z.string().url().optional()),
+  S3_REGION: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  S3_BUCKET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  S3_ACCESS_KEY_ID: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  S3_SECRET_ACCESS_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  S3_PUBLIC_BASE_URL: z.preprocess(emptyToUndefined, z.string().url().optional()),
   TENANT_DB_MAX_CLIENTS: z.coerce.number().int().min(1).max(500).default(50),
   TENANT_DB_IDLE_TTL_MS: z.coerce.number().int().min(10_000).default(900_000),
 });

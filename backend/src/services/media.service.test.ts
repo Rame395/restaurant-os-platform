@@ -1,0 +1,166 @@
+import { PutObjectCommand } from '@aws-sdk/client-s3';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resetEnvCacheForTest } from '../config/env.js';
+import type { RequestContext } from '../tenant/context.js';
+import {
+  detectImageType,
+  MAX_DISH_IMAGE_BYTES,
+  MAX_PANORAMA_IMAGE_BYTES,
+  uploadTenantMedia,
+  type S3MediaConfig,
+} from './media.service.js';
+
+const ORIGINAL_ENV = { ...process.env };
+
+function makeCtx(auditCreate = vi.fn().mockResolvedValue({})): RequestContext {
+  return {
+    tenant: {
+      id: 't1',
+      name: 'Shabankyo',
+      slug: 'shabankyo',
+      domain: null,
+      plan: 'PRO',
+      status: 'ACTIVE',
+      databaseUrlEncrypted: 'unused',
+    },
+    db: {
+      auditLog: { create: auditCreate },
+    } as unknown as RequestContext['db'],
+    user: {
+      id: 'mgr-1',
+      name: 'Owner',
+      email: 'owner@shabankyo.local',
+      role: 'OWNER',
+      tenantId: 't1',
+      tenantSlug: 'shabankyo',
+      tenantName: 'Shabankyo',
+    },
+    requestId: 'req-media-1',
+    ip: '127.0.0.1',
+  };
+}
+
+const PNG_BYTES = Buffer.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+]);
+const JPEG_BYTES = Buffer.from([
+  0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,
+]);
+const WEBP_BYTES = Buffer.from([
+  0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
+]);
+
+const SAMPLE_S3: S3MediaConfig = {
+  endpoint: 'https://s3.us-east-005.backblazeb2.com',
+  region: 'us-east-005',
+  bucket: 'restaurant-os-media',
+  accessKeyId: 'test-key-id',
+  secretAccessKey: 'test-secret',
+  publicBaseUrl: 'https://restaurant-os-media.s3.us-east-005.backblazeb2.com',
+};
+
+describe('media.service', () => {
+  beforeEach(() => {
+    process.env.CONTROL_DATABASE_URL = 'postgresql://u:p@localhost:5432/restaurant_control';
+    process.env.DEFAULT_TENANT_DATABASE_URL = 'postgresql://u:p@localhost:5432/restaurant_shabankyo';
+    process.env.JWT_SECRET = 'test-secret-that-is-at-least-32-characters-long';
+    process.env.TENANT_ENCRYPTION_KEY =
+      '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+    delete process.env.S3_ENDPOINT;
+    delete process.env.S3_REGION;
+    delete process.env.S3_BUCKET;
+    delete process.env.S3_ACCESS_KEY_ID;
+    delete process.env.S3_SECRET_ACCESS_KEY;
+    delete process.env.S3_PUBLIC_BASE_URL;
+    resetEnvCacheForTest();
+  });
+
+  afterEach(() => {
+    for (const k of Object.keys(process.env)) {
+      if (!(k in ORIGINAL_ENV)) delete process.env[k];
+    }
+    Object.assign(process.env, ORIGINAL_ENV);
+    resetEnvCacheForTest();
+  });
+
+  it('validates image magic bytes and rejects non-image payloads like SVG/HTML', () => {
+    expect(detectImageType(PNG_BYTES)).toEqual({ contentType: 'image/png', ext: 'png' });
+    expect(detectImageType(JPEG_BYTES)).toEqual({ contentType: 'image/jpeg', ext: 'jpg' });
+    expect(detectImageType(WEBP_BYTES)).toEqual({ contentType: 'image/webp', ext: 'webp' });
+    expect(detectImageType(Buffer.from('<svg onload="alert(1)"></svg>'))).toBeNull();
+    expect(detectImageType(Buffer.from('<html>not an image</html>'))).toBeNull();
+  });
+
+  it('returns 503 MEDIA_STORAGE_NOT_CONFIGURED when S3 env vars are missing', async () => {
+    await expect(
+      uploadTenantMedia(makeCtx(), { folder: 'dishes', buffer: PNG_BYTES }),
+    ).rejects.toMatchObject({
+      statusCode: 503,
+      code: 'MEDIA_STORAGE_NOT_CONFIGURED',
+    });
+  });
+
+  it('enforces per-folder size limits (5MB dishes vs 15MB panoramas)', async () => {
+    const tooLargeDish = Buffer.alloc(MAX_DISH_IMAGE_BYTES + 1);
+    PNG_BYTES.copy(tooLargeDish);
+    await expect(
+      uploadTenantMedia(
+        makeCtx(),
+        { folder: 'dishes', buffer: tooLargeDish },
+        { config: SAMPLE_S3, s3Client: { send: vi.fn() } },
+      ),
+    ).rejects.toMatchObject({ statusCode: 400 });
+
+    const validPano = Buffer.alloc(MAX_DISH_IMAGE_BYTES + 1024);
+    JPEG_BYTES.copy(validPano);
+    const send = vi.fn().mockResolvedValue({});
+    const res = await uploadTenantMedia(
+      makeCtx(),
+      { folder: 'panoramas', buffer: validPano, originalFilename: 'room.jpg' },
+      { config: SAMPLE_S3, s3Client: { send } },
+    );
+    expect(res.key).toMatch(/^tenants\/shabankyo\/panoramas\/\d+-[0-9a-f]+\.jpg$/);
+
+    const tooLargePano = Buffer.alloc(MAX_PANORAMA_IMAGE_BYTES + 1);
+    JPEG_BYTES.copy(tooLargePano);
+    await expect(
+      uploadTenantMedia(
+        makeCtx(),
+        { folder: 'panoramas', buffer: tooLargePano },
+        { config: SAMPLE_S3, s3Client: { send: vi.fn() } },
+      ),
+    ).rejects.toMatchObject({ statusCode: 400 });
+  });
+
+  it('uploads tenant-prefixed image with immutable CacheControl and logs AuditLog', async () => {
+    const auditCreate = vi.fn().mockResolvedValue({});
+    const send = vi.fn().mockResolvedValue({});
+
+    const res = await uploadTenantMedia(
+      makeCtx(auditCreate),
+      { folder: 'dishes', buffer: WEBP_BYTES, originalFilename: 'pad-thai.webp' },
+      { config: SAMPLE_S3, s3Client: { send } },
+    );
+
+    expect(res.folder).toBe('dishes');
+    expect(res.contentType).toBe('image/webp');
+    expect(res.key).toMatch(/^tenants\/shabankyo\/dishes\/\d+-[0-9a-f]+\.webp$/);
+    expect(res.url).toBe(`https://restaurant-os-media.s3.us-east-005.backblazeb2.com/${res.key}`);
+
+    expect(send).toHaveBeenCalledTimes(1);
+    const cmd = send.mock.calls[0]![0] as PutObjectCommand;
+    expect(cmd.input.Bucket).toBe('restaurant-os-media');
+    expect(cmd.input.ContentType).toBe('image/webp');
+    expect(cmd.input.CacheControl).toBe('public, max-age=31536000, immutable');
+
+    expect(auditCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          action: 'MEDIA_UPLOADED',
+          entityType: 'Media',
+          entityId: res.key,
+        }),
+      }),
+    );
+  });
+});

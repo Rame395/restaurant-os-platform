@@ -2,6 +2,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
+import multipart from '@fastify/multipart';
 import rateLimit from '@fastify/rate-limit';
 import { ZodError } from 'zod';
 import { loadEnv } from './config/env.js';
@@ -62,6 +63,13 @@ export async function buildApp(): Promise<FastifyInstance> {
   });
 
   await app.register(cookie);
+
+  await app.register(multipart, {
+    limits: {
+      fileSize: 16 * 1024 * 1024,
+      files: 1,
+    },
+  });
 
   await app.register(rateLimit, {
     max: 1200,

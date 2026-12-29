@@ -575,3 +575,25 @@ export const AdminAuditLogResponseSchema = z.object({
   total: z.number().int(),
 });
 export type AdminAuditLogResponse = z.infer<typeof AdminAuditLogResponseSchema>;
+
+/* ---------- Media Storage Uploads (S3-compatible) ---------- */
+
+export const MediaFolderSchema = z.enum(['dishes', 'floors', 'panoramas']);
+export type MediaFolder = z.infer<typeof MediaFolderSchema>;
+
+export const MediaUploadResponseSchema = z.object({
+  url: z.string().url(),
+  key: z.string(),
+  contentType: z.string(),
+  sizeBytes: z.number().int().positive(),
+  folder: MediaFolderSchema,
+});
+export type MediaUploadResponse = z.infer<typeof MediaUploadResponseSchema>;
+
+export const MediaStorageStatusResponseSchema = z.object({
+  configured: z.boolean(),
+  provider: z.enum(['s3', 'inline']),
+  maxDishBytes: z.number().int(),
+  maxPanoramaBytes: z.number().int(),
+});
+export type MediaStorageStatusResponse = z.infer<typeof MediaStorageStatusResponseSchema>;

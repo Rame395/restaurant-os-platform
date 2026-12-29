@@ -27,6 +27,7 @@ import {
   CreateDeviceTokenResponseSchema,
   DeviceTokenListResponseSchema,
   formatMoney,
+  MediaStorageStatusResponseSchema,
   TableQrLinkResponseSchema,
   type AdminAuditLogResponse,
   type AdminHoursResponse,
@@ -41,6 +42,7 @@ import {
   type Allergen,
   type AuthUser,
   type DeviceTokenView,
+  type MediaStorageStatusResponse,
   type OfferType,
   type PrepStation,
   type ReportPeriod,
@@ -51,6 +53,7 @@ import { ArtworkFrame } from '@/components/ArtworkFrame';
 import { StaffBar } from '@/components/StaffBar';
 import { apiFetch, ApiClientError } from '@/lib/api-client';
 import { getPublicApiUrl } from '@/lib/env';
+import { uploadAdminMedia } from '@/lib/media-upload';
 
 type AdminTab =
   | 'menu'
@@ -155,6 +158,8 @@ export function AdminClient() {
   const [editingDishId, setEditingDishId] = useState<string | null>(null);
   const [dishForm, setDishForm] = useState(() => createEmptyDishForm());
   const [photoDragging, setPhotoDragging] = useState(false);
+  const [photoUploading, setPhotoUploading] = useState(false);
+  const [mediaStatus, setMediaStatus] = useState<MediaStorageStatusResponse | null>(null);
 
   const [showNewCat, setShowNewCat] = useState(false);
   const [catForm, setCatForm] = useState({ name: '', key: '', sortOrder: '20' });
@@ -223,8 +228,14 @@ export function AdminClient() {
   const loadTab = useCallback(
     async (target: AdminTab, period = reportPeriod, date = reportDate, action = auditActionFilter) => {
       if (target === 'menu') {
-        const res = await apiFetch('/api/v1/admin/menu', { schema: AdminMenuResponseSchema });
+        const [res, ms] = await Promise.all([
+          apiFetch('/api/v1/admin/menu', { schema: AdminMenuResponseSchema }),
+          apiFetch('/api/v1/admin/media/status', { schema: MediaStorageStatusResponseSchema }).catch(
+            () => null,
+          ),
+        ]);
         setMenuData(res);
+        if (ms) setMediaStatus(ms);
         setDishForm((f) => ({ ...f, categoryId: f.categoryId || (res.categories[0]?.id ?? '') }));
       } else if (target === 'tables') {
         const res = await apiFetch('/api/v1/admin/tables', { schema: AdminTablesResponseSchema });
@@ -376,12 +387,21 @@ export function AdminClient() {
       fail(new Error('Please select an image file (PNG, JPG, WebP, GIF)'));
       return;
     }
+    setPhotoUploading(true);
     try {
+      const uploaded = await uploadAdminMedia(file, 'dishes');
+      if (uploaded) {
+        setDishForm((f) => ({ ...f, imageUrl: uploaded.url }));
+        flash(`Uploaded "${file.name}" to cloud media storage`);
+        return;
+      }
       const dataUrl = await compressDishImageFile(file);
       setDishForm((f) => ({ ...f, imageUrl: dataUrl }));
       flash(`Loaded photo "${file.name}"`);
     } catch (err) {
       fail(err);
+    } finally {
+      setPhotoUploading(false);
     }
   };
 
@@ -780,19 +800,32 @@ export function AdminClient() {
               </div>
 
               <div className="admin-subpanel">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
                   <span className="text-[11px] font-bold tracking-[0.12em] uppercase text-stone">
                     Dish Photo (URL, Drag &amp; Drop, or Upload)
                   </span>
-                  {dishForm.imageUrl && (
-                    <button
-                      type="button"
-                      className="mini"
-                      onClick={() => setDishForm((f) => ({ ...f, imageUrl: '' }))}
-                    >
-                      Clear
-                    </button>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {mediaStatus && (
+                      <span
+                        className={`text-[10.5px] font-bold px-2 py-0.5 rounded-[3px] border ${
+                          mediaStatus.configured
+                            ? 'border-ok text-ok bg-white'
+                            : 'border-line text-stone bg-white'
+                        }`}
+                      >
+                        {mediaStatus.configured ? 'Cloud S3 CDN' : 'Local inline'}
+                      </span>
+                    )}
+                    {dishForm.imageUrl && (
+                      <button
+                        type="button"
+                        className="mini"
+                        onClick={() => setDishForm((f) => ({ ...f, imageUrl: '' }))}
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <input
                   className="inp"
@@ -811,13 +844,16 @@ export function AdminClient() {
                 >
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <span className="text-[12px] text-stone">
-                      Drop an image here or browse from device
+                      {photoUploading
+                        ? 'Uploading to cloud storage…'
+                        : 'Drop an image here or browse from device'}
                     </span>
                     <label className="mini inline-flex items-center cursor-pointer">
-                      <span>Upload Photo</span>
+                      <span>{photoUploading ? 'Uploading…' : 'Upload Photo'}</span>
                       <input
                         type="file"
                         accept="image/*"
+                        disabled={photoUploading}
                         className="hidden"
                         onChange={(e) => void handlePhotoUpload(e)}
                       />

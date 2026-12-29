@@ -12,6 +12,7 @@ import {
   type TableShape,
 } from '@shabankyo/shared';
 import { apiFetch } from '@/lib/api-client';
+import { uploadAdminMedia } from '@/lib/media-upload';
 import type { Floor360PinNode } from './Floor360Canvas';
 import { Floor360Viewer } from './Floor360Viewer';
 import { FloorMapCanvas, type FloorMapTableNode } from './FloorMapCanvas';
@@ -506,10 +507,57 @@ export function AdminFloorDesigner({
     e.target.value = '';
     if (!file) return;
     try {
+      const uploaded = await uploadAdminMedia(file, 'panoramas');
+      if (uploaded) {
+        setDraftPanoramaUrl(uploaded.url);
+        setDirty360(true);
+        onFlash('Uploaded 360° panorama to cloud storage — click Save 360° Calibration to publish');
+        return;
+      }
       const dataUrl = await compressPanoramaFile(file);
       setDraftPanoramaUrl(dataUrl);
       setDirty360(true);
       onFlash('Panorama compressed & loaded — click Save 360° Calibration to publish');
+    } catch (err) {
+      onFail(err);
+    }
+  };
+
+  const handleBlueprintUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const uploaded = await uploadAdminMedia(file, 'floors');
+      if (uploaded) {
+        setDraftBlueprintUrl(uploaded.url);
+        setDirtyLayout(true);
+        onFlash('Uploaded floor blueprint to cloud storage — click Save Layout to publish');
+        return;
+      }
+      const dataUrl = await compressPanoramaFile(file);
+      setDraftBlueprintUrl(dataUrl);
+      setDirtyLayout(true);
+      onFlash('Loaded floor blueprint — click Save Layout to publish');
+    } catch (err) {
+      onFail(err);
+    }
+  };
+
+  const handleSpotPanoramaUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const uploaded = await uploadAdminMedia(file, 'panoramas');
+      if (uploaded) {
+        setNewSpotForm((f) => ({ ...f, panorama360Url: uploaded.url }));
+        onFlash('Uploaded spot 360° photo to cloud storage');
+        return;
+      }
+      const dataUrl = await compressPanoramaFile(file);
+      setNewSpotForm((f) => ({ ...f, panorama360Url: dataUrl }));
+      onFlash('Compressed & loaded spot 360° photo');
     } catch (err) {
       onFail(err);
     }
@@ -764,14 +812,26 @@ export function AdminFloorDesigner({
 
                 <label className="field mt-3">
                   <span>Blueprint Underlay URL (25% trace guide, optional)</span>
-                  <input
-                    placeholder="https://... or /panoramas/blueprint.png"
-                    value={draftBlueprintUrl}
-                    onChange={(e) => {
-                      setDraftBlueprintUrl(e.target.value);
-                      setDirtyLayout(true);
-                    }}
-                  />
+                  <div className="flex flex-wrap gap-2 items-center">
+                    <input
+                      className="flex-1 min-w-[220px]"
+                      placeholder="https://... or /panoramas/blueprint.png"
+                      value={draftBlueprintUrl}
+                      onChange={(e) => {
+                        setDraftBlueprintUrl(e.target.value);
+                        setDirtyLayout(true);
+                      }}
+                    />
+                    <label className="mini inline-flex items-center cursor-pointer">
+                      Upload Blueprint
+                      <input
+                        type="file"
+                        accept="image/*"
+                        style={{ display: 'none' }}
+                        onChange={(e) => void handleBlueprintUpload(e)}
+                      />
+                    </label>
+                  </div>
                 </label>
 
                 <div className="grid grid-cols-4 gap-2 mt-3">
@@ -1413,12 +1473,24 @@ export function AdminFloorDesigner({
                     </label>
                     <label className="field">
                       <span>Panorama URL</span>
-                      <input
-                        value={newSpotForm.panorama360Url}
-                        onChange={(e) =>
-                          setNewSpotForm((f) => ({ ...f, panorama360Url: e.target.value }))
-                        }
-                      />
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          className="flex-1 min-w-0"
+                          value={newSpotForm.panorama360Url}
+                          onChange={(e) =>
+                            setNewSpotForm((f) => ({ ...f, panorama360Url: e.target.value }))
+                          }
+                        />
+                        <label className="mini inline-flex items-center cursor-pointer whitespace-nowrap">
+                          Upload
+                          <input
+                            type="file"
+                            accept="image/*"
+                            style={{ display: 'none' }}
+                            onChange={(e) => void handleSpotPanoramaUpload(e)}
+                          />
+                        </label>
+                      </div>
                     </label>
                     <label className="field">
                       <span>Map X</span>
