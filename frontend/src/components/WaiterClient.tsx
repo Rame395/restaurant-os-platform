@@ -19,6 +19,7 @@ import {
   type StaffOrderView,
 } from '@shabankyo/shared';
 import { Icon } from '@/components/Icon';
+import { ServiceCallsBanner } from '@/components/ServiceCallsBanner';
 import { StaffBar } from '@/components/StaffBar';
 import { apiFetch, ApiClientError } from '@/lib/api-client';
 import { connectRealtimeStream } from '@/lib/realtime';
@@ -432,6 +433,8 @@ export function WaiterClient() {
           </span>
         }
       />
+
+      <ServiceCallsBanner />
 
       {/* Mobile Step Switcher */}
       <div className="bg-white border-b border-line px-3 py-2 sticky top-[56px] z-30">

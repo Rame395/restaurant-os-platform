@@ -34,6 +34,7 @@ import {
   type StaffOrderView,
 } from '@shabankyo/shared';
 import { Icon } from '@/components/Icon';
+import { ServiceCallsBanner } from '@/components/ServiceCallsBanner';
 import { StaffBar } from '@/components/StaffBar';
 import { apiFetch, ApiClientError } from '@/lib/api-client';
 import { getPublicApiUrl } from '@/lib/env';
@@ -948,6 +949,8 @@ export function PosClient() {
           </>
         }
       />
+
+      <ServiceCallsBanner />
 
       {(isOffline || pendingSyncCount > 0) && (
         <div

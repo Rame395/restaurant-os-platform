@@ -59,6 +59,10 @@ async function resetTransientE2eState() {
       data: { status: 'CANCELLED', cancelledAt: now },
     });
     await db.diningTable.updateMany({ data: { status: 'AVAILABLE' } });
+    await db.serviceCall.updateMany({
+      where: { status: { in: ['OPEN', 'ACKNOWLEDGED'] } },
+      data: { status: 'RESOLVED', resolvedAt: now },
+    });
     await db.featureFlags.upsert({
       where: { id: 'default' },
       update: {

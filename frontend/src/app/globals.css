@@ -2051,3 +2051,151 @@ article.dish {
 @media(prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Call Staff / Service Bell UI (flat-colour palette) */
+.mcall-btn {
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--crimson);
+  border-radius: 4px;
+  background: var(--crimson);
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  flex: none;
+}
+.mcall-btn:hover { background: var(--crimson-d); border-color: var(--crimson-d); }
+
+.call-reasons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+@media(max-width: 520px) { .call-reasons { grid-template-columns: 1fr; } }
+.call-reason-btn {
+  text-align: left;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--canvas);
+  display: grid;
+  gap: 2px;
+  transition: border-color .15s var(--ease), background .15s var(--ease);
+}
+.call-reason-btn:hover { border-color: var(--ink); }
+.call-reason-btn b { font-size: 14px; color: var(--ink); }
+.call-reason-btn small { font-size: 12px; color: var(--stone); line-height: 1.3; }
+.call-reason-btn.active { background: var(--ink); border-color: var(--ink); }
+.call-reason-btn.active b { color: #fff; }
+.call-reason-btn.active small { color: #D9D3C8; }
+
+.call-status-card {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--crimson);
+  border-radius: 4px;
+  background: var(--canvas);
+}
+.call-status-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.svc-banner {
+  background: #FFF8EE;
+  border-bottom: 1px solid var(--res);
+  padding: 8px 14px;
+}
+.svc-banner-inner {
+  max-width: 1400px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.svc-banner-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  color: var(--ink);
+  flex: none;
+}
+.svc-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 1;
+}
+.svc-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--res);
+  border-radius: 4px;
+  background: var(--white);
+  font-size: 13px;
+}
+.svc-chip.is-urgent {
+  border-color: var(--crimson);
+  border-left-color: var(--crimson);
+  background: #FDF4F4;
+}
+.svc-chip.is-ack {
+  border-left-color: var(--ok);
+}
+.svc-chip-info {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.svc-tbl {
+  padding: 2px 7px;
+  border-radius: 3px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+}
+.svc-chip.is-urgent .svc-tbl { background: var(--crimson); }
+.svc-tag { font-weight: 700; color: var(--ink); }
+.svc-time { font-size: 12px; font-weight: 700; color: var(--stone); }
+.svc-note { font-size: 12.5px; color: var(--stone); font-style: italic; }
+.svc-ack-by { font-size: 12px; font-weight: 600; color: var(--ok); }
+.svc-chip-actions { display: inline-flex; gap: 6px; }
+.svc-btn {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  color: var(--ink);
+}
+.svc-btn:hover { border-color: var(--ink); }
+.svc-btn.ack {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+}
+.svc-btn.done {
+  background: var(--ok);
+  border-color: var(--ok);
+  color: #fff;
+}
+.svc-btn:disabled { opacity: .5; cursor: not-allowed; }

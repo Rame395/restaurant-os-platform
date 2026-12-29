@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { formatMoney, type MenuCategoryPublic, type MenuItemPublic } from '@shabankyo/shared';
 import { ArtworkFrame } from './ArtworkFrame';
 import { useBasket } from './BasketProvider';
+import { CallStaffSheet } from './CallStaffSheet';
 import { Icon } from './Icon';
 
 export function MenuBrowser({
@@ -16,13 +17,14 @@ export function MenuBrowser({
 }) {
   const t = useTranslations();
   const locale = useLocale();
-  const { basket, openDish, quickAddDish, settings } = useBasket();
+  const { basket, tables, openDish, quickAddDish, settings } = useBasket();
   const validInitialCat =
     initialCategory && categories.some((c) => c.key === initialCategory) ? initialCategory : 'all';
   const [activeCat, setActiveCat] = useState<string>(validInitialCat);
   const [query, setQuery] = useState('');
   const [specialsOnly, setSpecialsOnly] = useState(false);
   const [sectionsOpen, setSectionsOpen] = useState(false);
+  const [callStaffOpen, setCallStaffOpen] = useState(false);
   const tabBarRef = useRef<HTMLDivElement | null>(null);
   const [inkStyle, setInkStyle] = useState<{ left: number; width: number }>({
     left: 0,
@@ -264,6 +266,14 @@ export function MenuBrowser({
               <span>Sections</span>
               <em className="num">{categories.length}</em>
             </button>
+
+            <button
+              type="button"
+              className="mcall-btn"
+              onClick={() => setCallStaffOpen(true)}
+            >
+              Call Staff
+            </button>
           </div>
         </div>
       </div>
@@ -376,6 +386,13 @@ export function MenuBrowser({
           </div>
         </div>
       </div>
+      <CallStaffSheet
+        open={callStaffOpen}
+        onClose={() => setCallStaffOpen(false)}
+        tableNumber={basket.tableNumber}
+        qrSig={basket.qrSig}
+        tables={tables}
+      />
     </>
   );
 }

@@ -46,6 +46,8 @@ export function connectRealtimeStream(
     'TABLE_CLEARED',
     'TABLE_AUTO_FREED',
     'TABLE_MOVED',
+    'SERVICE_CALL_CREATED',
+    'SERVICE_CALL_UPDATED',
   ];
 
   const connect = () => {

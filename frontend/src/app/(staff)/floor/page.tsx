@@ -10,6 +10,7 @@ import {
   type StaffFloorTable,
 } from '@shabankyo/shared';
 import { FloorMapCanvas, type FloorMapTableNode } from '@/components/FloorMapCanvas';
+import { ServiceCallsBanner } from '@/components/ServiceCallsBanner';
 import { StaffBar } from '@/components/StaffBar';
 import { apiFetch, ApiClientError } from '@/lib/api-client';
 import { connectRealtimeStream } from '@/lib/realtime';
@@ -212,6 +213,8 @@ export default function StaffFloorPage() {
   return (
     <div className="min-h-screen bg-linen flex flex-col">
       <StaffBar user={user} />
+
+      <ServiceCallsBanner />
 
       <main className="flex-1 p-6 max-w-[1320px] w-full mx-auto grid gap-6">
         {error && (

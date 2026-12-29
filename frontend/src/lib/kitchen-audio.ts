@@ -5,7 +5,8 @@ export type KitchenSoundKind =
   | 'line_tick'
   | 'mark_ready'
   | 'complete'
-  | 'undo_void';
+  | 'undo_void'
+  | 'service_call';
 
 let sharedAudioCtx: AudioContext | null = null;
 let unlockBound = false;
@@ -131,6 +132,11 @@ export function playKitchenSound(kind: KitchenSoundKind): void {
         // Soft descending double-tone
         scheduleTone(ctx, 440, 0, 0.11, 0.09, 'triangle');
         scheduleTone(ctx, 329.63, 0.11, 0.18, 0.09, 'triangle');
+        break;
+      case 'service_call':
+        // Gentle 2-tone hospitality service bell for table calls
+        scheduleTone(ctx, 783.99, 0, 0.16, 0.11, 'sine');
+        scheduleTone(ctx, 1046.5, 0.14, 0.28, 0.12, 'sine');
         break;
     }
   } catch {

@@ -29,6 +29,7 @@ import { registerPosRoutes } from './routes/pos.routes.js';
 import { registerPrintRoutes } from './routes/print.routes.js';
 import { registerRealtimeRoutes } from './routes/realtime.routes.js';
 import { registerReservationRoutes } from './routes/reservation.routes.js';
+import { registerServiceCallRoutes } from './routes/service-call.routes.js';
 import { registerSettingsRoutes } from './routes/settings.routes.js';
 import { getTenantDb } from './tenant/db-factory.js';
 import { resolveTenantForRequest } from './tenant/resolver.js';
@@ -157,6 +158,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await registerOrderRoutes(app);
   await registerContactRoutes(app);
   await registerReservationRoutes(app);
+  await registerServiceCallRoutes(app);
   await registerFloorRoutes(app);
   await registerPosRoutes(app);
   await registerPrintRoutes(app);

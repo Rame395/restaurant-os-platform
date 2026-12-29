@@ -20,6 +20,7 @@ import {
   type PublicHubResponse,
 } from '@shabankyo/shared';
 import { BrandLogo } from '@/components/BrandLogo';
+import { CallStaffSheet } from '@/components/CallStaffSheet';
 import { QrCodeSvg } from '@/components/QrCodeSvg';
 import { SudokuMiniGame } from '@/components/SudokuMiniGame';
 import { apiFetch, ApiClientError } from '@/lib/api-client';
@@ -72,6 +73,7 @@ export function GuestHubClient() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [sheet, setSheet] = useState<HubSheet>('none');
+  const [callStaffOpen, setCallStaffOpen] = useState(false);
 
   // Welcome / Enrollment form state
   const [nameInput, setNameInput] = useState('');
@@ -440,6 +442,29 @@ export function GuestHubClient() {
             </div>
             <span className="text-stone font-bold">→</span>
           </Link>
+
+          <button
+            type="button"
+            onClick={() => setCallStaffOpen(true)}
+            className="bg-white text-ink border border-line rounded-[6px] px-4 py-3.5 min-h-[58px] flex items-center justify-between gap-3 hover:bg-linen transition-colors text-left"
+          >
+            <div className="flex items-center gap-3">
+              <span className="w-9 h-9 rounded-[4px] bg-crimson text-white flex items-center justify-center font-bold text-[13px]">
+                Bell
+              </span>
+              <div>
+                <div className="font-bold text-[15px] leading-tight">
+                  Call Staff / Ask for Bill
+                </div>
+                <div className="text-[12px] text-stone">
+                  {tableNumber
+                    ? `Alert our team to Table ${tableNumber}`
+                    : 'Request waiter, water, cutlery or bill'}
+                </div>
+              </div>
+            </div>
+            <span className="text-stone font-bold">→</span>
+          </button>
 
           {hub.wifiConfigured && (
             <button
@@ -949,6 +974,12 @@ export function GuestHubClient() {
           </div>
         </div>
       )}
+      <CallStaffSheet
+        open={callStaffOpen}
+        onClose={() => setCallStaffOpen(false)}
+        tableNumber={tableNumber}
+        qrSig={sigParam}
+      />
     </div>
   );
 }

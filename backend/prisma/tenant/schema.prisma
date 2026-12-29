@@ -184,6 +184,20 @@ enum PrintJobStatus {
   CANCELLED
 }
 
+enum ServiceCallReason {
+  BILL
+  WAITER
+  WATER
+  CUTLERY
+  ALLERGY_QUESTION
+}
+
+enum ServiceCallStatus {
+  OPEN
+  ACKNOWLEDGED
+  RESOLVED
+}
+
 model Settings {
   id                     String   @id @default("default")
   name                   String
@@ -408,6 +422,7 @@ model DiningTable {
   reservations  Reservation[]
   sessions      TableSession[]
   orders        Order[]
+  serviceCalls  ServiceCall[]
 
   @@index([floorId])
   @@index([zoneId])
@@ -907,4 +922,25 @@ model PrintJob {
 
   @@index([status, createdAt])
   @@index([orderId])
+}
+
+model ServiceCall {
+  id                 String            @id @default(cuid())
+  tableId            String?
+  tableNumber        Int
+  reason             ServiceCallReason
+  note               String?
+  status             ServiceCallStatus @default(OPEN)
+  acknowledgedById   String?
+  acknowledgedByName String?
+  acknowledgedAt     DateTime?
+  resolvedById       String?
+  resolvedAt         DateTime?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  table DiningTable? @relation(fields: [tableId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([tableNumber, status])
 }
