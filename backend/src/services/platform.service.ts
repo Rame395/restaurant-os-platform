@@ -1,7 +1,20 @@
+import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { promisify } from 'node:util';
 import { SignJWT, jwtVerify } from 'jose';
+import { Client } from 'pg';
 import type { PrismaClient as ControlPrismaClient } from '../generated/control-client/index.js';
+import { PrismaClient as TenantPrismaClient } from '../generated/tenant-client/index.js';
+import { seedTenantDatabase } from '../../prisma/tenant/seed.js';
 import { loadEnv } from '../config/env.js';
-import { NotFoundError, UnauthorizedError } from '../lib/errors.js';
+import { encryptSecret } from '../lib/crypto.js';
+import {
+  ConflictError,
+  NotFoundError,
+  UnauthorizedError,
+  ValidationError,
+} from '../lib/errors.js';
 import { getHttpMetricsSummary } from '../lib/metrics.js';
 import { realtimeBus } from '../realtime/hub.js';
 import { getControlDb } from '../tenant/control-db.js';
@@ -12,6 +25,8 @@ import {
   type ResolvedTenant,
 } from '../tenant/db-factory.js';
 import { verifySecret } from './auth.service.js';
+
+const execFileAsync = promisify(execFile);
 
 export const PLATFORM_COOKIE_NAME = 'shabankyo_platform';
 export const PLATFORM_JWT_AUD = 'platform-admin';
@@ -141,26 +156,358 @@ export async function listPlatformTenants(controlDb: ControlPrismaClient = getCo
   });
 
   return {
-    tenants: tenants.map((t) => ({
-      id: t.id,
-      name: t.name,
-      slug: t.slug,
-      domain: t.domain,
-      plan: t.plan as PlatformPlan,
-      status: t.status as PlatformTenantStatus | 'PROVISIONING',
-      createdAt: t.createdAt.toISOString(),
-      domains: t.domains.map((d) => ({
-        id: d.id,
-        hostname: d.hostname,
-        isPrimary: d.isPrimary,
-      })),
-    })),
+    tenants: tenants.map((t) => serializeTenantRow(t)),
+    planFeaturePresets: PLAN_FEATURE_PRESETS,
     metrics: {
       pool: getTenantPoolStats(),
       realtime: realtimeBus.getHubStats(),
       http: getHttpMetricsSummary(),
     },
   };
+}
+
+function serializeTenantRow(t: {
+  id: string;
+  name: string;
+  slug: string;
+  domain: string | null;
+  plan: string;
+  status: string;
+  createdAt: Date;
+  domains: Array<{ id: string; hostname: string; isPrimary: boolean }>;
+}) {
+  return {
+    id: t.id,
+    name: t.name,
+    slug: t.slug,
+    domain: t.domain,
+    plan: t.plan as PlatformPlan,
+    status: t.status as PlatformTenantStatus | 'PROVISIONING',
+    createdAt: t.createdAt.toISOString(),
+    domains: t.domains.map((d) => ({
+      id: d.id,
+      hostname: d.hostname,
+      isPrimary: d.isPrimary,
+    })),
+  };
+}
+
+export function normalizePlatformHostname(raw: string): string {
+  const stripped = raw
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .split('/')[0]!
+    .split(':')[0]!
+    .trim();
+  if (
+    !stripped ||
+    stripped.length < 3 ||
+    stripped.length > 253 ||
+    !/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(stripped) ||
+    stripped.includes('..')
+  ) {
+    throw new ValidationError(
+      'Hostname must be a valid domain (e.g. sakura.localhost or order.sakura.co.uk)',
+    );
+  }
+  return stripped;
+}
+
+function resolveBackendRoot(): string {
+  const candidates = [
+    resolve(import.meta.dirname, '../..'),
+    resolve(import.meta.dirname, '../../..'),
+    process.cwd(),
+  ];
+  for (const dir of candidates) {
+    if (existsSync(resolve(dir, 'prisma/tenant/schema.prisma'))) {
+      return dir;
+    }
+  }
+  throw new Error('Could not locate prisma/tenant/schema.prisma in backend directory');
+}
+
+export interface CreatePlatformTenantInput {
+  name: string;
+  slug: string;
+  domain?: string;
+  plan: PlatformPlan;
+  minimal?: boolean;
+  ownerName?: string;
+  ownerEmail?: string;
+  ownerPassword?: string;
+  ownerPin?: string;
+}
+
+export async function createPlatformTenant(
+  input: CreatePlatformTenantInput,
+  deps?: {
+    controlDb?: ControlPrismaClient;
+    provisionDatabase?: (opts: {
+      tenantName: string;
+      slug: string;
+      plan: PlatformPlan;
+      minimal: boolean;
+      ownerCredentials?: { name: string; email: string; password: string; pin: string };
+    }) => Promise<string>;
+  },
+) {
+  const env = loadEnv();
+  const controlDb = deps?.controlDb ?? getControlDb();
+  const name = input.name.trim();
+  const slug = input.slug.trim().toLowerCase();
+
+  if (!/^[a-z0-9][a-z0-9-]{1,40}$/.test(slug)) {
+    throw new ValidationError('Slug must be 2–41 lowercase letters, numbers, or hyphens.');
+  }
+
+  const normalizedDomain = input.domain?.trim()
+    ? normalizePlatformHostname(input.domain)
+    : undefined;
+
+  let ownerCredentials:
+    | { name: string; email: string; password: string; pin: string }
+    | undefined;
+  const hasAnyOwnerField = Boolean(
+    input.ownerEmail?.trim() || input.ownerPassword?.trim() || input.ownerPin?.trim(),
+  );
+
+  if (hasAnyOwnerField) {
+    if (!input.ownerEmail?.trim() || !input.ownerPassword || !input.ownerPin?.trim()) {
+      throw new ValidationError(
+        'Provide owner email, password (min 10 chars), and PIN (4–8 digits), or leave all blank in dev.',
+      );
+    }
+    if (input.ownerPassword.length < 10) {
+      throw new ValidationError('Owner password must be at least 10 characters.');
+    }
+    if (!/^\d{4,8}$/.test(input.ownerPin.trim())) {
+      throw new ValidationError('Owner PIN must be 4 to 8 numeric digits.');
+    }
+    ownerCredentials = {
+      name: input.ownerName?.trim() || `${name} Owner`,
+      email: input.ownerEmail.trim().toLowerCase(),
+      password: input.ownerPassword,
+      pin: input.ownerPin.trim(),
+    };
+  } else if (env.NODE_ENV === 'production') {
+    throw new ValidationError(
+      'In production, initial Owner credentials (email, password, PIN) are required.',
+    );
+  }
+
+  const existingSlug = await controlDb.tenant.findUnique({ where: { slug } });
+  if (existingSlug) {
+    throw new ConflictError(`A restaurant with slug "${slug}" already exists.`);
+  }
+
+  if (normalizedDomain) {
+    const existingDomain = await controlDb.tenantDomain.findUnique({
+      where: { hostname: normalizedDomain },
+    });
+    if (existingDomain) {
+      throw new ConflictError(`Domain "${normalizedDomain}" is already assigned.`);
+    }
+  }
+
+  const tenantUrl = deps?.provisionDatabase
+    ? await deps.provisionDatabase({
+        tenantName: name,
+        slug,
+        plan: input.plan,
+        minimal: Boolean(input.minimal),
+        ownerCredentials,
+      })
+    : await provisionDedicatedTenantPostgres({
+        tenantName: name,
+        slug,
+        plan: input.plan,
+        minimal: Boolean(input.minimal),
+        ownerCredentials,
+      });
+
+  const encryptedUrl = encryptSecret(tenantUrl, env.TENANT_ENCRYPTION_KEY);
+  const created = await controlDb.tenant.create({
+    data: {
+      name,
+      slug,
+      domain: normalizedDomain ?? null,
+      databaseUrlEncrypted: encryptedUrl,
+      plan: input.plan,
+      status: 'ACTIVE',
+      ...(normalizedDomain
+        ? {
+            domains: {
+              create: {
+                hostname: normalizedDomain,
+                isPrimary: true,
+                verifiedAt: new Date(),
+              },
+            },
+          }
+        : {}),
+    },
+    include: { domains: true },
+  });
+
+  return serializeTenantRow(created);
+}
+
+async function provisionDedicatedTenantPostgres(opts: {
+  tenantName: string;
+  slug: string;
+  plan: PlatformPlan;
+  minimal: boolean;
+  ownerCredentials?: { name: string; email: string; password: string; pin: string };
+}): Promise<string> {
+  const env = loadEnv();
+  const dbName = `restaurant_${opts.slug.replace(/-/g, '_')}`;
+  if (!/^[a-z][a-z0-9_]*$/.test(dbName)) {
+    throw new ValidationError(`Unsafe PostgreSQL database name "${dbName}"`);
+  }
+
+  const adminParsed = new URL(env.DEFAULT_TENANT_DATABASE_URL);
+  adminParsed.pathname = '/postgres';
+  const tenantParsed = new URL(env.DEFAULT_TENANT_DATABASE_URL);
+  tenantParsed.pathname = `/${dbName}`;
+  const tenantUrl = tenantParsed.toString();
+
+  const pg = new Client({ connectionString: adminParsed.toString() });
+  await pg.connect();
+  try {
+    const res = await pg.query('SELECT 1 FROM pg_database WHERE datname = $1', [dbName]);
+    if (res.rowCount === 0) {
+      await pg.query(`CREATE DATABASE ${dbName}`);
+    }
+  } finally {
+    await pg.end();
+  }
+
+  const backendDir = resolveBackendRoot();
+  const bin = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
+  await execFileAsync(
+    bin,
+    ['exec', 'prisma', 'migrate', 'deploy', '--schema=prisma/tenant/schema.prisma'],
+    {
+      cwd: backendDir,
+      shell: process.platform === 'win32',
+      env: {
+        ...process.env,
+        DEFAULT_TENANT_DATABASE_URL: tenantUrl,
+      },
+    },
+  );
+
+  const tenantDb = new TenantPrismaClient({
+    datasources: { db: { url: tenantUrl } },
+  });
+  try {
+    await seedTenantDatabase(tenantDb, {
+      name: opts.tenantName,
+      minimal: opts.minimal,
+      force: true,
+      databaseUrl: tenantUrl,
+      skipDemoStaff: env.NODE_ENV === 'production' || Boolean(opts.ownerCredentials),
+      ownerCredentials: opts.ownerCredentials,
+    });
+    const preset = PLAN_FEATURE_PRESETS[opts.plan];
+    await tenantDb.featureFlags.upsert({
+      where: { id: 'default' },
+      update: preset,
+      create: { id: 'default', ...preset },
+    });
+  } finally {
+    await tenantDb.$disconnect();
+  }
+
+  return tenantUrl;
+}
+
+export async function addPlatformTenantDomain(
+  tenantId: string,
+  rawHostname: string,
+  isPrimary = false,
+  controlDb: ControlPrismaClient = getControlDb(),
+) {
+  const hostname = normalizePlatformHostname(rawHostname);
+  const existingTenant = await controlDb.tenant.findUnique({
+    where: { id: tenantId },
+    include: { domains: true },
+  });
+  if (!existingTenant) throw new NotFoundError('Tenant not found');
+
+  const duplicate = await controlDb.tenantDomain.findUnique({ where: { hostname } });
+  if (duplicate) {
+    throw new ConflictError(`Hostname "${hostname}" is already mapped.`);
+  }
+
+  const makePrimary = isPrimary || existingTenant.domains.length === 0;
+  await controlDb.$transaction(async (tx) => {
+    if (makePrimary) {
+      await tx.tenantDomain.updateMany({
+        where: { tenantId },
+        data: { isPrimary: false },
+      });
+      await tx.tenant.update({
+        where: { id: tenantId },
+        data: { domain: hostname },
+      });
+    }
+    await tx.tenantDomain.create({
+      data: {
+        tenantId,
+        hostname,
+        isPrimary: makePrimary,
+        verifiedAt: new Date(),
+      },
+    });
+  });
+
+  const refreshed = await controlDb.tenant.findUnique({
+    where: { id: tenantId },
+    include: { domains: true },
+  });
+  if (!refreshed) throw new NotFoundError('Tenant not found');
+  return serializeTenantRow(refreshed);
+}
+
+export async function removePlatformTenantDomain(
+  tenantId: string,
+  domainId: string,
+  controlDb: ControlPrismaClient = getControlDb(),
+) {
+  const domain = await controlDb.tenantDomain.findUnique({ where: { id: domainId } });
+  if (!domain || domain.tenantId !== tenantId) {
+    throw new NotFoundError('Domain mapping not found for this tenant');
+  }
+
+  await controlDb.$transaction(async (tx) => {
+    await tx.tenantDomain.delete({ where: { id: domainId } });
+    if (domain.isPrimary) {
+      const next = await tx.tenantDomain.findFirst({
+        where: { tenantId },
+        orderBy: { createdAt: 'asc' },
+      });
+      await tx.tenant.update({
+        where: { id: tenantId },
+        data: { domain: next ? next.hostname : null },
+      });
+      if (next) {
+        await tx.tenantDomain.update({
+          where: { id: next.id },
+          data: { isPrimary: true },
+        });
+      }
+    }
+  });
+
+  const refreshed = await controlDb.tenant.findUnique({
+    where: { id: tenantId },
+    include: { domains: true },
+  });
+  if (!refreshed) throw new NotFoundError('Tenant not found');
+  return serializeTenantRow(refreshed);
 }
 
 export async function updatePlatformTenant(

@@ -3,9 +3,12 @@ import type { PrismaClient as ControlPrismaClient } from '../generated/control-c
 import { resetEnvCacheForTest } from '../config/env.js';
 import { hashSecret } from './auth.service.js';
 import {
+  addPlatformTenantDomain,
+  createPlatformTenant,
   listPlatformTenants,
   loginPlatformAdmin,
   PLAN_FEATURE_PRESETS,
+  removePlatformTenantDomain,
   updatePlatformTenant,
   verifyPlatformSession,
 } from './platform.service.js';
@@ -124,5 +127,139 @@ describe('platform.service', () => {
         update: PLAN_FEATURE_PRESETS.ENTERPRISE,
       }),
     );
+  });
+
+  it('provisions a new tenant with normalized domain and rejects duplicate slug', async () => {
+    const createMock = vi.fn().mockResolvedValue({
+      id: 't-new',
+      name: 'Sakura Kitchen',
+      slug: 'sakura',
+      domain: 'sakura.localhost',
+      plan: 'PRO',
+      status: 'ACTIVE',
+      createdAt: new Date('2026-12-29T00:00:00Z'),
+      domains: [{ id: 'dom-1', hostname: 'sakura.localhost', isPrimary: true }],
+    });
+
+    const controlDb = {
+      tenant: {
+        findUnique: vi
+          .fn()
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce({ id: 't-existing', slug: 'sakura' }),
+        create: createMock,
+      },
+      tenantDomain: {
+        findUnique: vi.fn().mockResolvedValue(null),
+      },
+    } as unknown as ControlPrismaClient;
+
+    const provisionDatabase = vi
+      .fn()
+      .mockResolvedValue('postgresql://u:p@localhost:5432/restaurant_sakura');
+
+    const created = await createPlatformTenant(
+      {
+        name: 'Sakura Kitchen',
+        slug: 'sakura',
+        domain: 'https://SAKURA.localhost:3000/',
+        plan: 'PRO',
+      },
+      { controlDb, provisionDatabase },
+    );
+
+    expect(created.slug).toBe('sakura');
+    expect(created.domain).toBe('sakura.localhost');
+    expect(provisionDatabase).toHaveBeenCalledTimes(1);
+    expect(createMock).toHaveBeenCalledTimes(1);
+
+    await expect(
+      createPlatformTenant(
+        { name: 'Sakura Dup', slug: 'sakura', plan: 'PRO' },
+        { controlDb, provisionDatabase },
+      ),
+    ).rejects.toMatchObject({ statusCode: 409 });
+  });
+
+  it('adds and removes tenant domain mappings and keeps primary domain synced', async () => {
+    const txDomainCreate = vi.fn().mockResolvedValue({});
+    const txDomainUpdateMany = vi.fn().mockResolvedValue({});
+    const txDomainDelete = vi.fn().mockResolvedValue({});
+    const txTenantUpdate = vi.fn().mockResolvedValue({});
+
+    const controlDb = {
+      tenant: {
+        findUnique: vi
+          .fn()
+          .mockResolvedValueOnce({
+            id: 't-1',
+            name: 'Shabankyo',
+            slug: 'shabankyo',
+            domain: null,
+            plan: 'PRO',
+            status: 'ACTIVE',
+            createdAt: new Date('2026-12-24T00:00:00Z'),
+            domains: [],
+          })
+          .mockResolvedValueOnce({
+            id: 't-1',
+            name: 'Shabankyo',
+            slug: 'shabankyo',
+            domain: 'order.shabankyo.co.uk',
+            plan: 'PRO',
+            status: 'ACTIVE',
+            createdAt: new Date('2026-12-24T00:00:00Z'),
+            domains: [
+              { id: 'd-1', hostname: 'order.shabankyo.co.uk', isPrimary: true },
+            ],
+          })
+          .mockResolvedValueOnce({
+            id: 't-1',
+            name: 'Shabankyo',
+            slug: 'shabankyo',
+            domain: null,
+            plan: 'PRO',
+            status: 'ACTIVE',
+            createdAt: new Date('2026-12-24T00:00:00Z'),
+            domains: [],
+          }),
+      },
+      tenantDomain: {
+        findUnique: vi
+          .fn()
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce({
+            id: 'd-1',
+            tenantId: 't-1',
+            hostname: 'order.shabankyo.co.uk',
+            isPrimary: true,
+          }),
+      },
+      $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
+        fn({
+          tenant: { update: txTenantUpdate },
+          tenantDomain: {
+            updateMany: txDomainUpdateMany,
+            create: txDomainCreate,
+            delete: txDomainDelete,
+            findFirst: vi.fn().mockResolvedValue(null),
+            update: vi.fn(),
+          },
+        }),
+      ),
+    } as unknown as ControlPrismaClient;
+
+    const added = await addPlatformTenantDomain(
+      't-1',
+      'Order.Shabankyo.co.uk',
+      false,
+      controlDb,
+    );
+    expect(added.domain).toBe('order.shabankyo.co.uk');
+    expect(txDomainCreate).toHaveBeenCalledTimes(1);
+
+    const removed = await removePlatformTenantDomain('t-1', 'd-1', controlDb);
+    expect(removed.domain).toBeNull();
+    expect(txDomainDelete).toHaveBeenCalledWith({ where: { id: 'd-1' } });
   });
 });
