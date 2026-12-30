@@ -418,6 +418,25 @@ export function PlatformAdminClient() {
     }
   };
 
+  const handleQuickMapLocalDomain = async (tenant: PlatformTenantRow) => {
+    const hostname = `${tenant.slug}.localhost`;
+    setBusyId(tenant.id);
+    setError(null);
+    setFlash(null);
+    try {
+      await apiFetch<PlatformTenantRow>(`/api/v1/platform/tenants/${tenant.id}/domains`, {
+        method: 'POST',
+        body: { hostname, isPrimary: true },
+      });
+      setFlash(`Mapped ${hostname} to ${tenant.name}`);
+      await loadTenants();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : `Could not map ${hostname}`);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handleRemoveDomain = async (tenantId: string, domainId: string) => {
     setDomainError(null);
     setDomainBusy(true);
@@ -885,15 +904,35 @@ export function PlatformAdminClient() {
                       null;
                     const extraDomainsCount = Math.max(0, t.domains.length - 1);
 
+                    const publicQuickLinks: Array<readonly [string, string]> = [
+                      ...(effectiveFlags.publicSite ? ([['Site', '/']] as const) : []),
+                      ['Menu', '/menu'],
+                      ...(effectiveFlags.reservations
+                        ? ([['Bookings', '/reservations']] as const)
+                        : []),
+                      ...(effectiveFlags.guestHub ? ([['Hub', '/hub']] as const) : []),
+                    ];
+                    const staffQuickLinks: Array<readonly [string, string]> = [
+                      ['POS', '/pos'],
+                      ...(effectiveFlags.waiterPad ? ([['Waiter', '/waiter']] as const) : []),
+                      ...(effectiveFlags.kds ? ([['Kitchen', '/kitchen']] as const) : []),
+                      ['Floor', '/floor'],
+                      ...(effectiveFlags.printStation
+                        ? ([['Print', '/print-station']] as const)
+                        : []),
+                      ['Sales', '/sales'],
+                      ['Admin', '/admin'],
+                    ];
+
                     return (
                       <article
                         key={t.id}
                         className="bg-white border border-line rounded-[6px] overflow-hidden"
                       >
-                        {/* Top Row: Identity · Module Summary · Controls */}
+                        {/* Top Row: Identity · Module Summary · Single-Line Controls */}
                         <div className="px-5 py-4 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
                           {/* Identity */}
-                          <div className="flex items-start gap-3.5 min-w-0 xl:w-[32%]">
+                          <div className="flex items-start gap-3.5 min-w-0 xl:w-[28%] shrink-0">
                             <div
                               className="w-10 h-10 rounded-[6px] bg-canvas border border-line flex items-center justify-center font-serif font-bold text-[14px] text-ink shrink-0"
                               title={t.id}
@@ -939,7 +978,7 @@ export function PlatformAdminClient() {
                           <button
                             type="button"
                             onClick={() => void openModulesModal(t)}
-                            className="text-left grid gap-1.5 xl:w-[24%] group"
+                            className="text-left grid gap-1.5 xl:w-[20%] shrink-0 group"
                             title="Click to customize website pages & staff modules"
                           >
                             <div className="flex items-center justify-between gap-2 text-[12.5px]">
@@ -965,13 +1004,13 @@ export function PlatformAdminClient() {
                           </button>
 
                           {/* Action Controls */}
-                          <div className="flex flex-wrap items-center gap-2 xl:justify-end">
+                          <div className="flex flex-wrap xl:flex-nowrap items-center gap-1.5 xl:justify-end shrink-0">
                             <select
                               className="inp"
                               aria-label={`Plan for ${t.slug}`}
                               disabled={busyId === t.id}
                               value={t.plan}
-                              style={{ height: 34, width: 126, fontSize: 13 }}
+                              style={{ height: 34, width: 112, fontSize: 13 }}
                               onChange={(e) =>
                                 void handleUpdateTenant(t.id, {
                                   plan: e.target.value as PlanTier,
@@ -985,7 +1024,7 @@ export function PlatformAdminClient() {
 
                             <button
                               type="button"
-                              className="h-[34px] px-3 rounded-[4px] border border-line bg-white hover:border-ink text-[12.5px] font-medium text-ink transition-colors"
+                              className="h-[34px] px-2.5 rounded-[4px] border border-line bg-white hover:border-ink text-[12.5px] font-medium text-ink transition-colors whitespace-nowrap"
                               onClick={() => void openModulesModal(t)}
                             >
                               Modules
@@ -993,7 +1032,7 @@ export function PlatformAdminClient() {
 
                             <button
                               type="button"
-                              className="h-[34px] px-3 rounded-[4px] border border-line bg-white hover:border-ink text-[12.5px] font-medium text-ink transition-colors num"
+                              className="h-[34px] px-2.5 rounded-[4px] border border-line bg-white hover:border-ink text-[12.5px] font-medium text-ink transition-colors num whitespace-nowrap"
                               onClick={() => {
                                 setDomainError(null);
                                 setNewHostname('');
@@ -1006,7 +1045,7 @@ export function PlatformAdminClient() {
 
                             <button
                               type="button"
-                              className="h-[34px] px-3 rounded-[4px] border border-line bg-white hover:border-ink text-[12.5px] font-medium text-ink transition-colors"
+                              className="h-[34px] px-2.5 rounded-[4px] border border-line bg-white hover:border-ink text-[12.5px] font-medium text-ink transition-colors whitespace-nowrap"
                               onClick={() => void openResetOwnerModal(t)}
                             >
                               Reset owner
@@ -1015,7 +1054,7 @@ export function PlatformAdminClient() {
                             {t.status === 'ACTIVE' ? (
                               <button
                                 type="button"
-                                className="h-[34px] px-3 rounded-[4px] border border-crimson/50 bg-white hover:border-crimson text-[12.5px] font-medium text-crimson transition-colors"
+                                className="h-[34px] px-2.5 rounded-[4px] border border-crimson/50 bg-white hover:border-crimson text-[12.5px] font-medium text-crimson transition-colors whitespace-nowrap"
                                 disabled={busyId === t.id}
                                 onClick={() => setSuspendTarget(t)}
                               >
@@ -1024,7 +1063,7 @@ export function PlatformAdminClient() {
                             ) : (
                               <button
                                 type="button"
-                                className="h-[34px] px-3.5 rounded-[4px] bg-crimson hover:bg-crimson-d text-white text-[12.5px] font-medium transition-colors"
+                                className="h-[34px] px-3 rounded-[4px] bg-crimson hover:bg-crimson-d text-white text-[12.5px] font-medium transition-colors whitespace-nowrap"
                                 disabled={busyId === t.id}
                                 onClick={() =>
                                   void handleUpdateTenant(t.id, { status: 'ACTIVE' })
@@ -1036,9 +1075,9 @@ export function PlatformAdminClient() {
                           </div>
                         </div>
 
-                        {/* Bottom Bar: Domain Routing + Clean Quick-Open Links */}
-                        <div className="px-5 py-2.5 bg-canvas border-t border-line flex flex-wrap items-center justify-between gap-3 text-[12.5px]">
-                          <div className="flex items-center gap-2 min-w-0">
+                        {/* Bottom Bar: Domain Routing + Grouped Public & Staff Quick Links */}
+                        <div className="px-5 py-3 bg-canvas border-t border-line flex flex-col gap-2.5 text-[12.5px]">
+                          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
                             {primaryDomain ? (
                               <>
                                 <span
@@ -1059,7 +1098,15 @@ export function PlatformAdminClient() {
                                 <span className="text-stone">No domain mapped</span>
                                 <button
                                   type="button"
-                                  className="text-crimson font-medium underline"
+                                  disabled={busyId === t.id}
+                                  className="px-2.5 py-0.5 rounded-[4px] border border-crimson/50 bg-white hover:border-crimson text-[12px] font-medium text-crimson transition-colors disabled:opacity-50"
+                                  onClick={() => void handleQuickMapLocalDomain(t)}
+                                >
+                                  Map {t.slug}.localhost
+                                </button>
+                                <button
+                                  type="button"
+                                  className="text-stone hover:text-ink font-medium underline"
                                   onClick={() => {
                                     setDomainError(null);
                                     setNewHostname('');
@@ -1067,32 +1114,54 @@ export function PlatformAdminClient() {
                                     setDomainModalTenantId(t.id);
                                   }}
                                 >
-                                  Map domain
+                                  Custom domain…
                                 </button>
                               </>
                             )}
                           </div>
 
                           {launchOrigin && (
-                            <div className="flex items-center gap-4">
-                              {(
-                                [
-                                  ['Site', '/'],
-                                  ['Admin', '/admin'],
-                                  ['POS', '/pos'],
-                                  ['Guest Hub', '/hub'],
-                                ] as const
-                              ).map(([label, path]) => (
-                                <a
-                                  key={label}
-                                  href={`${launchOrigin}${path}`}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="text-stone hover:text-ink font-medium transition-colors whitespace-nowrap"
-                                >
-                                  {label} ↗
-                                </a>
-                              ))}
+                            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-2 border-t border-line/70">
+                              {publicQuickLinks.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-[11px] font-medium text-stone mr-1">
+                                    Public
+                                  </span>
+                                  {publicQuickLinks.map(([label, path]) => (
+                                    <a
+                                      key={path}
+                                      href={`${launchOrigin}${path}`}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="px-2.5 py-1 rounded-[4px] bg-white border border-line hover:border-ink text-[12px] font-medium text-ink transition-colors whitespace-nowrap"
+                                    >
+                                      {label} ↗
+                                    </a>
+                                  ))}
+                                </div>
+                              )}
+                              {publicQuickLinks.length > 0 && (
+                                <span
+                                  className="hidden sm:inline-block w-px h-4 bg-line"
+                                  aria-hidden="true"
+                                />
+                              )}
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-[11px] font-medium text-stone mr-1">
+                                  Staff
+                                </span>
+                                {staffQuickLinks.map(([label, path]) => (
+                                  <a
+                                    key={path}
+                                    href={`${launchOrigin}${path}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="px-2.5 py-1 rounded-[4px] bg-white border border-line hover:border-ink text-[12px] font-medium text-ink transition-colors whitespace-nowrap"
+                                  >
+                                    {label} ↗
+                                  </a>
+                                ))}
+                              </div>
                             </div>
                           )}
                         </div>
