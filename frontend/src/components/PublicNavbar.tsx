@@ -39,16 +39,50 @@ export function PublicNavbar() {
     ['/contact', t('nav_contact')],
   ];
 
+  const site = settings.siteConfig;
+  const ann = site?.announcement;
+  const isDarkNav = site?.headerStyle === 'DARK';
+  const showAnnouncement = Boolean(ann?.enabled && ann.text.trim());
+  const safeAnnHref =
+    ann?.linkHref &&
+    ((ann.linkHref.startsWith('/') && !ann.linkHref.startsWith('//')) ||
+      /^https?:\/\//i.test(ann.linkHref))
+      ? ann.linkHref
+      : '/menu';
+
   const isActive = (href: string) => (href === '/' ? pathname === '/' : pathname.startsWith(href));
 
   return (
     <>
-      <header className="nav">
+      {showAnnouncement && ann && (
+        <div
+          className={`ann-bar ${
+            ann.tone === 'DARK'
+              ? 'tone-dark'
+              : ann.tone === 'LIGHT'
+                ? 'tone-light'
+                : 'tone-accent'
+          }`}
+          role="region"
+          aria-label="Announcement"
+        >
+          <div className="wrap ann-bar-inner">
+            <span>{ann.text}</span>
+            {ann.linkLabel.trim() && (
+              <Link href={safeAnnHref} className="ann-bar-link">
+                {ann.linkLabel} →
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
+      <header className={`nav${isDarkNav ? ' nav-dark' : ''}`}>
         <div className="wrap">
           <Link className="brand" href="/" aria-label={`${settings.name} home`}>
             <BrandLogo
               className="w-10 h-10"
-              logoUrl={settings.siteConfig?.logoUrl}
+              inverted={isDarkNav}
+              logoUrl={site?.logoUrl}
               alt={settings.name}
             />
             <span>

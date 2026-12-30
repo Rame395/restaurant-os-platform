@@ -142,6 +142,85 @@ export const THEME_PRESETS: Array<{
 export const HomeLayoutModeSchema = z.enum(['EDITORIAL', 'SPLIT_HERO', 'EXPRESS_MENU']);
 export type HomeLayoutMode = z.infer<typeof HomeLayoutModeSchema>;
 
+export const SiteFontPairingSchema = z.enum([
+  'EDITORIAL_SERIF',
+  'MODERN_SANS',
+  'WARM_BISTRO',
+  'BOLD_STREET',
+]);
+export type SiteFontPairing = z.infer<typeof SiteFontPairingSchema>;
+
+export const SiteCornerRadiusSchema = z.enum(['SHARP', 'SOFT', 'ROUNDED']);
+export type SiteCornerRadius = z.infer<typeof SiteCornerRadiusSchema>;
+
+export const SiteHeaderStyleSchema = z.enum(['LIGHT', 'DARK']);
+export type SiteHeaderStyle = z.infer<typeof SiteHeaderStyleSchema>;
+
+export const SiteSurfaceToneSchema = z.enum(['LIGHT', 'DARK', 'ACCENT']);
+export type SiteSurfaceTone = z.infer<typeof SiteSurfaceToneSchema>;
+
+export const AnnouncementBarSchema = z.object({
+  enabled: z.boolean().default(false),
+  text: z.string().trim().max(160).default(''),
+  linkLabel: z.string().trim().max(40).default(''),
+  linkHref: z.string().trim().max(300).default('/menu'),
+  tone: SiteSurfaceToneSchema.default('ACCENT'),
+});
+export type AnnouncementBarConfig = z.infer<typeof AnnouncementBarSchema>;
+
+export const SiteGalleryPhotoSchema = z.object({
+  imageUrl: z.string().max(350_000),
+  caption: z.string().trim().max(120).default(''),
+});
+export type SiteGalleryPhoto = z.infer<typeof SiteGalleryPhotoSchema>;
+
+export const SiteTestimonialItemSchema = z.object({
+  author: z.string().trim().min(1).max(60),
+  quote: z.string().trim().min(1).max(360),
+  rating: z.number().int().min(1).max(5).default(5),
+  source: z.string().trim().max(40).default('Google'),
+});
+export type SiteTestimonialItem = z.infer<typeof SiteTestimonialItemSchema>;
+
+export const SiteFaqItemSchema = z.object({
+  question: z.string().trim().min(1).max(160),
+  answer: z.string().trim().min(1).max(500),
+});
+export type SiteFaqItem = z.infer<typeof SiteFaqItemSchema>;
+
+export const HomeSectionTypeSchema = z.enum([
+  'HERO',
+  'HIGHLIGHTS',
+  'MARQUEE',
+  'SPECIALS',
+  'OFFERS',
+  'STORY',
+  'BOOKING_CALLOUT',
+  'GALLERY',
+  'TESTIMONIALS',
+  'FAQ',
+  'CTA_BANNER',
+  'LOCATION_HOURS',
+]);
+export type HomeSectionType = z.infer<typeof HomeSectionTypeSchema>;
+
+export const HomeSectionBlockSchema = z.object({
+  id: z.string().min(1).max(64),
+  type: HomeSectionTypeSchema,
+  visible: z.boolean().default(true),
+  eyebrow: z.string().trim().max(80).default(''),
+  title: z.string().trim().max(120).default(''),
+  subtitle: z.string().trim().max(320).default(''),
+  ctaLabel: z.string().trim().max(40).default(''),
+  ctaHref: z.string().trim().max(300).default(''),
+  tone: SiteSurfaceToneSchema.default('DARK'),
+  columns: z.number().int().min(2).max(4).default(3),
+  photos: z.array(SiteGalleryPhotoSchema).max(6).default([]),
+  testimonials: z.array(SiteTestimonialItemSchema).max(6).default([]),
+  faqs: z.array(SiteFaqItemSchema).max(8).default([]),
+});
+export type HomeSectionBlock = z.infer<typeof HomeSectionBlockSchema>;
+
 export const SiteHighlightCardSchema = z.object({
   eyebrow: z.string().trim().max(24).default(''),
   title: z.string().trim().min(1).max(60),
@@ -159,6 +238,11 @@ export type SitePrinciple = z.infer<typeof SitePrincipleSchema>;
 
 export const SiteConfigSchema = z.object({
   layoutMode: HomeLayoutModeSchema.default('EDITORIAL'),
+  fontPairing: SiteFontPairingSchema.default('EDITORIAL_SERIF'),
+  cornerRadius: SiteCornerRadiusSchema.default('SOFT'),
+  headerStyle: SiteHeaderStyleSchema.default('LIGHT'),
+  announcement: AnnouncementBarSchema.default({}),
+  homeSections: z.array(HomeSectionBlockSchema).max(20).default([]),
   logoUrl: z.string().max(350_000).nullable().default(null),
   cuisineTags: z.array(z.string().trim().min(1).max(40)).max(6).default([]),
   heroEyebrow: z.string().trim().max(80).default(''),
@@ -185,6 +269,43 @@ export const SiteConfigSchema = z.object({
   footerBlurb: z.string().trim().max(240).default(''),
 });
 export type SiteConfig = z.infer<typeof SiteConfigSchema>;
+
+function makeCoreBlock(type: HomeSectionType, visible = true): HomeSectionBlock {
+  return HomeSectionBlockSchema.parse({
+    id: `core-${type.toLowerCase()}`,
+    type,
+    visible,
+  });
+}
+
+export function getDefaultHomeSections(site: Partial<SiteConfig> = {}): HomeSectionBlock[] {
+  const mode = site.layoutMode ?? 'EDITORIAL';
+  const showHighlights = site.showHighlights ?? true;
+  const showMarquee = site.showMarquee ?? true;
+  const showSpecials = (site.showSpecials ?? true) || (site.showCategoriesStrip ?? true);
+
+  if (mode === 'EXPRESS_MENU') {
+    return [
+      makeCoreBlock('HERO', true),
+      makeCoreBlock('SPECIALS', showSpecials),
+      makeCoreBlock('HIGHLIGHTS', showHighlights),
+      makeCoreBlock('MARQUEE', showMarquee),
+      makeCoreBlock('OFFERS', true),
+      makeCoreBlock('STORY', true),
+      makeCoreBlock('BOOKING_CALLOUT', true),
+    ];
+  }
+
+  return [
+    makeCoreBlock('HERO', true),
+    makeCoreBlock('HIGHLIGHTS', showHighlights),
+    makeCoreBlock('MARQUEE', showMarquee),
+    makeCoreBlock('SPECIALS', showSpecials),
+    makeCoreBlock('OFFERS', true),
+    makeCoreBlock('STORY', true),
+    makeCoreBlock('BOOKING_CALLOUT', true),
+  ];
+}
 
 export const SocialLinksSchema = z.object({
   instagram: z.string().nullable().optional(),

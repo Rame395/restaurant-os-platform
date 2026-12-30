@@ -95,6 +95,8 @@ export default async function RootLayout({
     <html
       lang={locale}
       data-scroll-behavior="smooth"
+      data-font={settings.siteConfig?.fontPairing ?? 'EDITORIAL_SERIF'}
+      data-radius={settings.siteConfig?.cornerRadius ?? 'SOFT'}
       style={themeVars}
       className={`${fraunces.variable} ${jakarta.variable} ${notoJp.variable} ${notoSc.variable} ${notoTh.variable}`}
     >

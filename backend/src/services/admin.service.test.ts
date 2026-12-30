@@ -730,6 +730,215 @@ describe('admin.service', () => {
     expect(saved.socialLinks.instagram).toBe('https://instagram.com/saffronmomo');
   });
 
+  it('persists WordPress-style builder fontPairing, radius, announcement, and custom homeSections while blocking javascript: URLs', async () => {
+    let persistedSiteConfig: Record<string, unknown> | null = null;
+    const txMock = {
+      settings: {
+        update: vi.fn().mockImplementation(async ({ data }) => {
+          persistedSiteConfig = data.siteConfig as Record<string, unknown>;
+          return {};
+        }),
+      },
+      auditLog: { create: vi.fn().mockResolvedValue({}) },
+    };
+
+    const ctx = makeCtx({
+      settings: {
+        findUnique: vi.fn().mockImplementation(async () => ({
+          id: 'default',
+          name: 'Sakura Kitchen',
+          tagline: 'Fresh',
+          phone: '01234567890',
+          email: 'hello@sakura.local',
+          addressLine1: '10 High St',
+          cityPostcode: 'SW1A 1AA',
+          country: 'UK',
+          vatNumber: null,
+          vatRateBp: 2000,
+          currency: 'GBP',
+          currencySymbol: '£',
+          pricesIncludeVat: true,
+          bookingMinutes: 120,
+          bookingSlotIntervalMin: 30,
+          bookingCutoffMin: 30,
+          noShowGraceMin: 20,
+          autoAcceptOnlineOrders: true,
+          requireTableCleaning: false,
+          allowGuestTablePick: true,
+          kdsWarnMinutes: 15,
+          kdsLateMinutes: 25,
+          kdsCompletedHideMinutes: 10,
+          displayFadeMinutes: 5,
+          retentionDays: 365,
+          timezone: 'Europe/London',
+          themeTokens: {
+            canvas: '#F9F6F0',
+            linen: '#F1ECE1',
+            white: '#FFFFFF',
+            crimson: '#9E1B1B',
+            crimsonDark: '#7F1515',
+            ink: '#1A1918',
+            stone: '#66615A',
+            line: '#DDD6C9',
+            ok: '#2E6F40',
+            reserved: '#B4690E',
+            occupied: '#9E1B1B',
+            ready: '#1D4ED8',
+          },
+          guestHubConfig: {},
+          printConfig: {},
+          siteConfig: persistedSiteConfig ?? {},
+          qrOrderGuardConfig: {},
+          socialLinks: {},
+        })),
+      },
+      featureFlags: {
+        findUnique: vi.fn().mockResolvedValue({
+          publicSite: true,
+          onlineOrdering: true,
+          reservations: true,
+          offers: true,
+          story: true,
+          guestHub: true,
+          serviceCalls: true,
+          threeHero: false,
+          floor360: true,
+          kds: true,
+          waiterPad: true,
+          printStation: true,
+          hallScreen: true,
+          stripe: false,
+        }),
+      },
+      $transaction: vi.fn(async (cb: (tx: typeof txMock) => Promise<unknown>) => cb(txMock)),
+    });
+
+    await expect(
+      updateAdminSettings(ctx, {
+        siteConfig: {
+          layoutMode: 'EDITORIAL',
+          fontPairing: 'MODERN_SANS',
+          cornerRadius: 'ROUNDED',
+          headerStyle: 'DARK',
+          announcement: {
+            enabled: true,
+            text: 'Free delivery over £25',
+            linkLabel: 'Order',
+            linkHref: 'javascript:alert(1)',
+            tone: 'ACCENT',
+          },
+          homeSections: [],
+          logoUrl: null,
+          cuisineTags: [],
+          heroEyebrow: '',
+          heroTitle: '',
+          heroSubtitle: '',
+          heroImageUrl: null,
+          primaryCtaLabel: '',
+          secondaryCtaLabel: '',
+          showHighlights: true,
+          showMarquee: true,
+          showSpecials: true,
+          showCategoriesStrip: true,
+          showStatsRow: true,
+          highlights: [],
+          marqueeItems: [],
+          storyEyebrow: '',
+          storyTitle: '',
+          storyParagraphs: [],
+          storyImage1Url: null,
+          storyImage2Url: null,
+          principlesTitle: '',
+          principlesLead: '',
+          principles: [],
+          footerBlurb: '',
+        },
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+
+    const saved = await updateAdminSettings(ctx, {
+      siteConfig: {
+        layoutMode: 'EDITORIAL',
+        fontPairing: 'WARM_BISTRO',
+        cornerRadius: 'ROUNDED',
+        headerStyle: 'DARK',
+        announcement: {
+          enabled: true,
+          text: 'Free prawn crackers over £25',
+          linkLabel: 'See menu',
+          linkHref: '/menu',
+          tone: 'ACCENT',
+        },
+        homeSections: [
+          {
+            id: 'blk-gal',
+            type: 'GALLERY',
+            visible: true,
+            eyebrow: 'INSIDE',
+            title: 'From the dining room',
+            subtitle: '',
+            ctaLabel: '',
+            ctaHref: '',
+            tone: 'LIGHT',
+            columns: 3,
+            photos: [
+              { imageUrl: 'https://cdn.example.com/room.jpg', caption: 'Main hall' },
+            ],
+            testimonials: [],
+            faqs: [],
+          },
+          {
+            id: 'blk-faq',
+            type: 'FAQ',
+            visible: true,
+            eyebrow: '',
+            title: 'Frequently asked questions',
+            subtitle: '',
+            ctaLabel: '',
+            ctaHref: '',
+            tone: 'LIGHT',
+            columns: 3,
+            photos: [],
+            testimonials: [],
+            faqs: [{ question: 'Are dishes Halal?', answer: 'Yes, chicken is certified Halal.' }],
+          },
+        ],
+        logoUrl: null,
+        cuisineTags: [],
+        heroEyebrow: '',
+        heroTitle: '',
+        heroSubtitle: '',
+        heroImageUrl: null,
+        primaryCtaLabel: '',
+        secondaryCtaLabel: '',
+        showHighlights: true,
+        showMarquee: true,
+        showSpecials: true,
+        showCategoriesStrip: true,
+        showStatsRow: true,
+        highlights: [],
+        marqueeItems: [],
+        storyEyebrow: '',
+        storyTitle: '',
+        storyParagraphs: [],
+        storyImage1Url: null,
+        storyImage2Url: null,
+        principlesTitle: '',
+        principlesLead: '',
+        principles: [],
+        footerBlurb: '',
+      },
+    });
+
+    expect(saved.siteConfig.fontPairing).toBe('WARM_BISTRO');
+    expect(saved.siteConfig.cornerRadius).toBe('ROUNDED');
+    expect(saved.siteConfig.headerStyle).toBe('DARK');
+    expect(saved.siteConfig.announcement.enabled).toBe(true);
+    expect(saved.siteConfig.homeSections).toHaveLength(2);
+    expect(saved.siteConfig.homeSections[0]?.type).toBe('GALLERY');
+    expect(saved.siteConfig.homeSections[1]?.faqs[0]?.question).toBe('Are dishes Halal?');
+  });
+
   it('generates HMAC-signed bulk QR links for any table range and destination', async () => {
     process.env.CONTROL_DATABASE_URL = 'postgresql://u:p@localhost:5432/restaurant_control';
     process.env.DEFAULT_TENANT_DATABASE_URL = 'postgresql://u:p@localhost:5432/restaurant_shabankyo';

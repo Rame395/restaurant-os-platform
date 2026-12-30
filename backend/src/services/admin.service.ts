@@ -2260,6 +2260,15 @@ function sanitizeOptionalHttpUrl(raw: string | null | undefined, label: string):
   throw new ValidationError(`${label} must start with https:// or http://`);
 }
 
+function sanitizeSafeNavLink(raw: string | null | undefined, fallback = ''): string {
+  if (raw == null) return fallback;
+  const trimmed = raw.trim();
+  if (!trimmed) return fallback;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed;
+  if (/^https?:\/\/\S+$/i.test(trimmed)) return trimmed;
+  throw new ValidationError('Link must be a relative path (starting with /) or an http(s) URL');
+}
+
 export async function updateAdminSettings(
   ctx: RequestContext,
   input: UpdateAdminSettingsRequest,
@@ -2325,6 +2334,27 @@ export async function updateAdminSettings(
               350_000,
               `Highlight #${idx + 1} image`,
             ),
+          })),
+          announcement: siteConfig.announcement
+            ? {
+                ...siteConfig.announcement,
+                linkHref: sanitizeSafeNavLink(siteConfig.announcement.linkHref, '/menu'),
+              }
+            : undefined,
+          homeSections: (siteConfig.homeSections ?? []).map((sec) => ({
+            ...sec,
+            ctaHref: sanitizeSafeNavLink(sec.ctaHref, ''),
+            photos: (sec.photos ?? [])
+              .map((photo, idx) => ({
+                ...photo,
+                imageUrl:
+                  sanitizeMediaImageUrl(
+                    photo.imageUrl,
+                    350_000,
+                    `Gallery photo #${idx + 1}`,
+                  ) ?? '',
+              }))
+              .filter((photo) => photo.imageUrl.length > 0),
           })),
         }
       : undefined;
