@@ -85,6 +85,9 @@ function hasCustomModules(flags: FeatureFlags | undefined, plan: PlanTier): bool
   return TENANT_MODULE_META.some((m) => flags[m.key] !== preset[m.key]);
 }
 
+const PUBLIC_MOD_TOTAL = TENANT_MODULE_META.filter((m) => m.group === 'PUBLIC').length;
+const OPS_MOD_TOTAL = TENANT_MODULE_META.filter((m) => m.group === 'OPERATIONS').length;
+
 function getMonogram(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
   if (words.length === 0) return 'RS';
@@ -644,15 +647,6 @@ export function PlatformAdminClient() {
     );
   }
 
-  const publicModTotal = useMemo(
-    () => TENANT_MODULE_META.filter((m) => m.group === 'PUBLIC').length,
-    [],
-  );
-  const opsModTotal = useMemo(
-    () => TENANT_MODULE_META.filter((m) => m.group === 'OPERATIONS').length,
-    [],
-  );
-
   return (
     <div className="min-h-screen bg-linen flex flex-col">
       {/* Top control bar */}
@@ -953,8 +947,8 @@ export function PlatformAdminClient() {
                               />
                             </div>
                             <div className="text-[11.5px] text-stone num">
-                              Site {enabledPublic}/{publicModTotal} · Staff {enabledOps}/
-                              {opsModTotal}
+                              Site {enabledPublic}/{PUBLIC_MOD_TOTAL} · Staff {enabledOps}/
+                              {OPS_MOD_TOTAL}
                             </div>
                           </button>
 
