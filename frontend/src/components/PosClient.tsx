@@ -137,6 +137,7 @@ export function PosClient() {
   const [qrProviderRef, setQrProviderRef] = useState('');
   const [adjustmentsOpen, setAdjustmentsOpen] = useState(false);
   const [loyaltyOpen, setLoyaltyOpen] = useState(false);
+  const [partialOpen, setPartialOpen] = useState(false);
   const [loyaltyQuery, setLoyaltyQuery] = useState('');
   const [loyaltySearching, setLoyaltySearching] = useState(false);
   const [loyaltyResults, setLoyaltyResults] = useState<PosLoyaltyMember[]>([]);
@@ -158,9 +159,7 @@ export function PosClient() {
   const [toastMsg, setToastMsg] = useState('');
   const [toastOn, setToastOn] = useState(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const tabBarRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
-  const [ink, setInk] = useState({ left: 0, width: 0 });
 
   const toast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -306,12 +305,6 @@ export function PosClient() {
       },
     });
   }, [user, refreshLive]);
-
-  useEffect(() => {
-    const bar = tabBarRef.current;
-    const active = bar?.querySelector<HTMLButtonElement>('button.active');
-    if (active) setInk({ left: active.offsetLeft, width: active.offsetWidth });
-  }, [posCat, categories]);
 
   const allItems = useMemo(() => categories.flatMap((c) => c.items), [categories]);
 
@@ -551,6 +544,9 @@ export function PosClient() {
       );
       setTicket(emptyTicket());
       setPromoInput('');
+      setAdjustmentsOpen(false);
+      setLoyaltyOpen(false);
+      setPartialOpen(false);
       await refreshLive();
     } catch (err) {
       if (!(err instanceof ApiClientError) && !ticket.orderId) {
@@ -566,6 +562,9 @@ export function PosClient() {
           setPendingSyncCount(q.length);
           setTicket(emptyTicket());
           setPromoInput('');
+          setAdjustmentsOpen(false);
+          setLoyaltyOpen(false);
+          setPartialOpen(false);
           toast('Offline — ticket queued locally in IndexedDB for automatic sync');
           return;
         } catch {
@@ -736,6 +735,9 @@ export function PosClient() {
 
         setTicket(emptyTicket());
         setPromoInput('');
+        setAdjustmentsOpen(false);
+        setLoyaltyOpen(false);
+        setPartialOpen(false);
         await Promise.all([refreshLive(), openOrderReceipt(payRes.order.id)]);
       }
     } catch (err) {
@@ -766,6 +768,9 @@ export function PosClient() {
     });
     setTicket(emptyTicket());
     setPromoInput('');
+    setAdjustmentsOpen(false);
+    setLoyaltyOpen(false);
+    setPartialOpen(false);
     toast('Order held');
     await refreshLive();
   };
@@ -932,28 +937,7 @@ export function PosClient() {
 
   return (
     <div className="min-h-screen flex flex-col">
-      <StaffBar
-        user={user}
-        rightSlot={
-          <>
-            <button type="button" className="sbtn" onClick={() => void openShiftModal()}>
-              <span>Drawer / Z-Read</span>
-            </button>
-            <button type="button" className="sbtn" onClick={() => router.push('/sales')}>
-              <Icon name="chart" />
-              <span>Sales</span>
-            </button>
-            <button type="button" className="sbtn" onClick={() => setHeldOpen(true)}>
-              <span>Held</span>
-              <i>{held.length}</i>
-            </button>
-            <button type="button" className="sbtn" onClick={() => setOrdersOpen(true)}>
-              <span>Open Orders</span>
-              <i>{openActiveOrders.length}</i>
-            </button>
-          </>
-        }
-      />
+      <StaffBar user={user} featureFlags={settings.featureFlags} />
 
       <ServiceCallsBanner />
       <PendingOrdersBanner
@@ -987,54 +971,8 @@ export function PosClient() {
 
       <div className="pos">
         <div className="pos-left">
-          <div className="pos-top">
-            <div className="pos-tabs-wrap">
-              <button
-                type="button"
-                className="pos-tab-nav"
-                aria-label="Scroll categories left"
-                onClick={() => tabBarRef.current?.scrollBy({ left: -220, behavior: 'smooth' })}
-              >
-                ‹
-              </button>
-              <div className="tabs" ref={tabBarRef}>
-                <button
-                  type="button"
-                  className={posCat === 'all' ? 'active' : ''}
-                  onClick={() => setPosCat('all')}
-                >
-                  All<span className="pos-tab-cnt">{allItems.filter((i) => i.isAvailable).length}</span>
-                </button>
-                {categories.map((c) => {
-                  const availCount = c.items.filter((i) => i.isAvailable).length;
-                  return (
-                    <button
-                      key={c.key}
-                      type="button"
-                      className={posCat === c.key ? 'active' : ''}
-                      onClick={() => setPosCat(c.key)}
-                    >
-                      {c.name}
-                      <span className="pos-tab-cnt">{availCount}</span>
-                    </button>
-                  );
-                })}
-                <span
-                  className="ink"
-                  style={{ width: `${ink.width}px`, transform: `translateX(${ink.left}px)` }}
-                />
-              </div>
-              <button
-                type="button"
-                className="pos-tab-nav"
-                aria-label="Scroll categories right"
-                onClick={() => tabBarRef.current?.scrollBy({ left: 220, behavior: 'smooth' })}
-              >
-                ›
-              </button>
-            </div>
-
-            <div className="search">
+          <div className="pos-toolbar">
+            <div className="search pos-search">
               <Icon name="search" />
               <input
                 ref={searchInputRef}
@@ -1048,10 +986,14 @@ export function PosClient() {
                     setPosSearch('');
                   }
                 }}
-                placeholder="Search (/ key)"
+                placeholder="Search dishes…"
                 aria-label="Search dishes"
               />
-              {posSearch && (
+              {!posSearch ? (
+                <kbd className="pos-kbd" aria-hidden="true">
+                  /
+                </kbd>
+              ) : (
                 <button
                   type="button"
                   className="pos-search-clear"
@@ -1062,69 +1004,147 @@ export function PosClient() {
                 </button>
               )}
             </div>
+
+            <div className="pos-tools">
+              <button
+                type="button"
+                className="pos-tool-btn"
+                onClick={() => setOrdersOpen(true)}
+              >
+                <span>Open Orders</span>
+                <span
+                  className={
+                    openActiveOrders.length > 0 ? 'pos-tool-cnt has-items' : 'pos-tool-cnt'
+                  }
+                >
+                  {openActiveOrders.length}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="pos-tool-btn"
+                onClick={() => setHeldOpen(true)}
+              >
+                <span>Held</span>
+                <span className={held.length > 0 ? 'pos-tool-cnt has-items' : 'pos-tool-cnt'}>
+                  {held.length}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="pos-tool-btn"
+                onClick={() => void openShiftModal()}
+              >
+                <span>Drawer</span>
+              </button>
+            </div>
           </div>
 
-          <div className="pos-grid">
-            {gridItems.length === 0 && soldOutSearchMatches.length === 0 ? (
-              <p className="tk-empty">No dishes found.</p>
-            ) : (
-              <>
-                {gridItems.map((m) => {
-                  const catIdx = categoryColorIndex.get(m.categoryKey) ?? 7;
-                  const ticketQty = inTicketQtyByItemId.get(m.id) ?? 0;
-                  const hasOptions = m.modifierGroups.length > 0 || m.priceMinor === null;
-                  return (
+          <div className="pos-body">
+            <nav className="pos-cats" aria-label="Menu categories">
+              <button
+                type="button"
+                className={`pos-cat-btn${posCat === 'all' ? ' active' : ''}`}
+                onClick={() => setPosCat('all')}
+              >
+                <span className="pos-cat-name">
+                  <span className="pos-cat-dot pdot-all" aria-hidden="true" />
+                  <span>All</span>
+                </span>
+                <span className="pos-cat-cnt">
+                  {allItems.filter((i) => i.isAvailable).length}
+                </span>
+              </button>
+              {categories.map((c) => {
+                const availCount = c.items.filter((i) => i.isAvailable).length;
+                const catIdx = categoryColorIndex.get(c.key) ?? 7;
+                return (
+                  <button
+                    key={c.key}
+                    type="button"
+                    className={`pos-cat-btn${posCat === c.key ? ' active' : ''}`}
+                    onClick={() => setPosCat(c.key)}
+                  >
+                    <span className="pos-cat-name">
+                      <span className={`pos-cat-dot pdot-${catIdx}`} aria-hidden="true" />
+                      <span className="truncate">{c.name}</span>
+                    </span>
+                    <span className="pos-cat-cnt">{availCount}</span>
+                  </button>
+                );
+              })}
+            </nav>
+
+            <div className="pos-grid">
+              {gridItems.length === 0 && soldOutSearchMatches.length === 0 ? (
+                <p className="tk-empty">No dishes match your search.</p>
+              ) : (
+                <>
+                  {gridItems.map((m) => {
+                    const catIdx = categoryColorIndex.get(m.categoryKey) ?? 7;
+                    const ticketQty = inTicketQtyByItemId.get(m.id) ?? 0;
+                    const hasOptions = m.modifierGroups.length > 0 || m.priceMinor === null;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        className={`pbtn ${ticketQty > 0 ? 'is-in-ticket' : ''}`}
+                        onClick={() => handleDishTap(m)}
+                      >
+                        <div className="pbtn-head">
+                          <b>{m.name}</b>
+                          {ticketQty > 0 && <span className="pbtn-qty">{ticketQty}</span>}
+                        </div>
+                        <div className="pbtn-foot">
+                          <div className="pbtn-price-wrap">
+                            <span
+                              className={`pos-cat-dot pdot-${catIdx}`}
+                              aria-hidden="true"
+                            />
+                            {m.priceMinor == null ? (
+                              <span className="ask">
+                                {askPricesMinor[m.id]
+                                  ? formatMoney(askPricesMinor[m.id]!, sym)
+                                  : 'Set price'}
+                              </span>
+                            ) : (
+                              <span>{formatMoney(m.priceMinor, sym)}</span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1">
+                            {hasOptions && <small className="pbtn-opts">Options</small>}
+                            {m.stockRemaining != null &&
+                              m.stockRemaining > 0 &&
+                              m.stockRemaining <= 5 && (
+                                <small className="text-[10.5px] font-semibold text-res">
+                                  {m.stockRemaining} left
+                                </small>
+                              )}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                  {soldOutSearchMatches.map((m) => (
                     <button
                       key={m.id}
                       type="button"
-                      className={`pbtn pcat-${catIdx} ${ticketQty > 0 ? 'is-in-ticket' : ''}`}
-                      onClick={() => handleDishTap(m)}
+                      disabled
+                      className="pbtn is-soldout"
+                      title="86'd / Sold Out"
                     >
                       <div className="pbtn-head">
                         <b>{m.name}</b>
-                        {ticketQty > 0 && <span className="pbtn-qty">{ticketQty}</span>}
+                        <small className="pbtn-sold-tag">Sold out</small>
                       </div>
-                      <div className="flex items-center justify-between gap-1.5 w-full">
-                        {m.priceMinor == null ? (
-                          <span className="ask">
-                            {askPricesMinor[m.id]
-                              ? formatMoney(askPricesMinor[m.id]!, sym)
-                              : 'Set price'}
-                          </span>
-                        ) : (
-                          <span>{formatMoney(m.priceMinor, sym)}</span>
-                        )}
-                        <div className="flex items-center gap-1">
-                          {hasOptions && <small className="pbtn-opts">Opts</small>}
-                          {m.stockRemaining != null && m.stockRemaining > 0 && m.stockRemaining <= 5 && (
-                            <small className="text-[10.5px] font-bold text-res">
-                              {m.stockRemaining} left
-                            </small>
-                          )}
-                        </div>
-                      </div>
+                      <span>
+                        {m.priceMinor == null ? 'Ask us' : formatMoney(m.priceMinor, sym)}
+                      </span>
                     </button>
-                  );
-                })}
-                {soldOutSearchMatches.map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    disabled
-                    className="pbtn is-soldout"
-                    title="86'd / Sold Out"
-                  >
-                    <div className="pbtn-head">
-                      <b>{m.name}</b>
-                      <small className="pbtn-sold-tag">86 · Sold Out</small>
-                    </div>
-                    <span>
-                      {m.priceMinor == null ? 'Ask us' : formatMoney(m.priceMinor, sym)}
-                    </span>
-                  </button>
-                ))}
-              </>
-            )}
+                  ))}
+                </>
+              )}
+            </div>
           </div>
         </div>
 
@@ -1132,12 +1152,22 @@ export function PosClient() {
           <div className="tk-head">
             <h2>
               Ticket
-              {ticket.orderNumber ? <span>#{ticket.orderNumber} · editing</span> : null}
+              {ticket.orderNumber ? (
+                <span>#{ticket.orderNumber} · editing</span>
+              ) : ticket.lines.length > 0 ? (
+                <span className="num">
+                  {ticket.lines.reduce((sum, line) => sum + line.qty, 0)} items
+                </span>
+              ) : null}
             </h2>
             <button
               type="button"
               className="mini"
-              style={confirmClear ? { borderColor: 'var(--crimson)', color: 'var(--crimson)' } : undefined}
+              style={
+                confirmClear
+                  ? { borderColor: 'var(--crimson)', color: 'var(--crimson)' }
+                  : undefined
+              }
               disabled={ticket.lines.length === 0 && !ticket.orderId}
               onClick={() => {
                 if (ticket.lines.length > 0 && !confirmClear) {
@@ -1148,6 +1178,9 @@ export function PosClient() {
                 setTicket(emptyTicket());
                 setPromoInput('');
                 setAttachedMember(null);
+                setAdjustmentsOpen(false);
+                setLoyaltyOpen(false);
+                setPartialOpen(false);
               }}
             >
               {confirmClear ? 'Confirm clear?' : 'Clear'}
@@ -1206,7 +1239,7 @@ export function PosClient() {
                     <button
                       type="button"
                       className="mini"
-                      style={{ height: 40, flex: 'none' }}
+                      style={{ height: 38, flex: 'none' }}
                       onClick={() => setTablePickerOpen(true)}
                     >
                       Grid
@@ -1258,7 +1291,45 @@ export function PosClient() {
 
             <div className="tk-lines">
               {ticket.lines.length === 0 ? (
-                <p className="tk-empty">Tap a dish to start a ticket.</p>
+                <div className="tk-empty-guide">
+                  <div className="tk-empty-title">Start a new ticket</div>
+                  <ol className="tk-empty-steps">
+                    <li>
+                      <span className="tk-empty-num">1</span>
+                      <span>Pick Dine-In, Takeaway, or Delivery</span>
+                    </li>
+                    <li>
+                      <span className="tk-empty-num">2</span>
+                      <span>Tap dishes on the left to build the order</span>
+                    </li>
+                    <li>
+                      <span className="tk-empty-num">3</span>
+                      <span>Send to Kitchen or complete payment</span>
+                    </li>
+                  </ol>
+                  {(openActiveOrders.length > 0 || held.length > 0) && (
+                    <div className="tk-empty-quick">
+                      {openActiveOrders.length > 0 && (
+                        <button
+                          type="button"
+                          className="mini"
+                          onClick={() => setOrdersOpen(true)}
+                        >
+                          Open Orders ({openActiveOrders.length})
+                        </button>
+                      )}
+                      {held.length > 0 && (
+                        <button
+                          type="button"
+                          className="mini"
+                          onClick={() => setHeldOpen(true)}
+                        >
+                          Held ({held.length})
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
               ) : (
                 ticket.lines.map((l, idx) => (
                   <div key={l.key} className="tl">
@@ -1344,588 +1415,626 @@ export function PosClient() {
               )}
             </div>
 
-            <div>
-              <button
-                type="button"
-                className="tk-fold-btn"
-                onClick={() => setAdjustmentsOpen((v) => !v)}
-              >
-                <span>Discounts, Promo &amp; Service {adjustmentsOpen ? '▴' : '▾'}</span>
-                <span className="tk-fold-badges">
-                  {ticket.pct > 0 && <span className="tk-fold-badge">{ticket.pct}% off</span>}
-                  {ticket.promoCode && <span className="tk-fold-badge">{ticket.promoCode}</span>}
-                  {fixedOffMinor > 0 && (
-                    <span className="tk-fold-badge">−{formatMoney(fixedOffMinor, sym)}</span>
-                  )}
-                  {ticket.svcBp > 0 && (
-                    <span className="tk-fold-badge">
-                      +{(ticket.svcBp / 100).toFixed(ticket.svcBp % 100 ? 1 : 0)}% svc
+            {ticket.lines.length > 0 && (
+              <>
+                <div className="tk-tools-row">
+                  <button
+                    type="button"
+                    className={`tk-tool-pill${adjustmentsOpen ? ' is-open' : ''}`}
+                    onClick={() => setAdjustmentsOpen((v) => !v)}
+                  >
+                    <span>
+                      {ticket.pct > 0 ||
+                      ticket.promoCode ||
+                      fixedOffMinor > 0 ||
+                      ticket.svcBp > 0
+                        ? 'Discount / Service'
+                        : '+ Discount & Service'}
                     </span>
-                  )}
-                  {ticket.pct === 0 &&
-                    !ticket.promoCode &&
-                    fixedOffMinor === 0 &&
-                    ticket.svcBp === 0 && (
-                      <small style={{ color: 'var(--stone)', fontWeight: 600 }}>None</small>
-                    )}
-                </span>
-              </button>
+                    <span className="tk-fold-badges">
+                      {ticket.pct > 0 && (
+                        <span className="tk-fold-badge">{ticket.pct}% off</span>
+                      )}
+                      {ticket.promoCode && (
+                        <span className="tk-fold-badge">{ticket.promoCode}</span>
+                      )}
+                      {fixedOffMinor > 0 && (
+                        <span className="tk-fold-badge">
+                          −{formatMoney(fixedOffMinor, sym)}
+                        </span>
+                      )}
+                      {ticket.svcBp > 0 && (
+                        <span className="tk-fold-badge">
+                          +{(ticket.svcBp / 100).toFixed(ticket.svcBp % 100 ? 1 : 0)}%
+                        </span>
+                      )}
+                    </span>
+                  </button>
 
-              {adjustmentsOpen && (
-                <div className="grid gap-3 mt-2 p-2.5 border border-line rounded-[4px] bg-canvas">
-                  <div>
-                    <span className="tk-lbl">Discount</span>
-                    <div className="seg sm">
-                      {[0, 5, 10, 20].map((pct) => (
+                  <button
+                    type="button"
+                    className={`tk-tool-pill${loyaltyOpen ? ' is-open' : ''}`}
+                    onClick={() => setLoyaltyOpen((v) => !v)}
+                  >
+                    <span>{attachedMember ? attachedMember.memberCode : '+ Loyalty'}</span>
+                    {attachedMember && (
+                      <span className="tk-fold-badge">
+                        {attachedMember.stamps}/{attachedMember.stampsTarget}
+                      </span>
+                    )}
+                  </button>
+                </div>
+
+                {adjustmentsOpen && (
+                  <div className="grid gap-3 p-3 border border-line rounded-[6px] bg-canvas">
+                    <div>
+                      <span className="tk-lbl">Discount</span>
+                      <div className="seg sm">
+                        {[0, 5, 10, 20].map((pct) => (
+                          <button
+                            key={pct}
+                            type="button"
+                            className={ticket.pct === pct ? 'active' : ''}
+                            onClick={() => setTicket((p) => ({ ...p, pct }))}
+                          >
+                            {pct === 0 ? 'None' : `${pct}%`}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="inline" style={{ marginTop: 8 }}>
+                        <input
+                          className="inp"
+                          placeholder="Promo code"
+                          value={promoInput}
+                          onChange={(e) => setPromoInput(e.target.value)}
+                          autoCapitalize="characters"
+                        />
                         <button
-                          key={pct}
                           type="button"
-                          className={ticket.pct === pct ? 'active' : ''}
-                          onClick={() => setTicket((p) => ({ ...p, pct }))}
+                          className="btn dark sm"
+                          style={{ height: 38 }}
+                          onClick={() => void applyPromo()}
                         >
-                          {pct === 0 ? 'None' : `${pct}%`}
+                          Apply
                         </button>
-                      ))}
+                        <input
+                          className="inp"
+                          type="number"
+                          min="0"
+                          step="0.50"
+                          placeholder={`${sym} off`}
+                          value={ticket.amtPounds}
+                          onChange={(e) =>
+                            setTicket((p) => ({ ...p, amtPounds: e.target.value }))
+                          }
+                          style={{ flex: '0 0 84px' }}
+                        />
+                      </div>
                     </div>
-                    <div className="inline" style={{ marginTop: 8 }}>
+
+                    <div>
+                      <span className="tk-lbl">Service charge / tip</span>
+                      <div className="seg sm">
+                        {[
+                          [0, '0%'],
+                          [1000, '10%'],
+                          [1250, '12.5%'],
+                        ].map(([bp, label]) => (
+                          <button
+                            key={bp}
+                            type="button"
+                            className={ticket.svcBp === bp ? 'active' : ''}
+                            onClick={() => setTicket((p) => ({ ...p, svcBp: Number(bp) }))}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {loyaltyOpen && (
+                  <div className="grid gap-2.5 p-3 border border-line rounded-[6px] bg-canvas">
+                    <div className="inline">
                       <input
                         className="inp"
-                        placeholder="Promo code"
-                        value={promoInput}
-                        onChange={(e) => setPromoInput(e.target.value)}
-                        autoCapitalize="characters"
+                        placeholder="Code (SHA-…), email or name"
+                        value={loyaltyQuery}
+                        onChange={(e) => setLoyaltyQuery(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void (async () => {
+                              if (!loyaltyQuery.trim()) return;
+                              setLoyaltySearching(true);
+                              try {
+                                const res = await apiFetch(
+                                  `/api/v1/pos/loyalty/lookup?q=${encodeURIComponent(loyaltyQuery.trim())}`,
+                                  { schema: PosLoyaltyLookupResponseSchema },
+                                );
+                                setLoyaltyResults(res.members);
+                                if (res.members.length === 1) {
+                                  setAttachedMember(res.members[0]!);
+                                }
+                              } catch (err) {
+                                toast(
+                                  err instanceof ApiClientError
+                                    ? err.message
+                                    : 'Loyalty lookup failed',
+                                );
+                              } finally {
+                                setLoyaltySearching(false);
+                              }
+                            })();
+                          }
+                        }}
                       />
                       <button
                         type="button"
                         className="btn dark sm"
-                        style={{ height: 40 }}
-                        onClick={() => void applyPromo()}
+                        style={{ height: 38 }}
+                        disabled={loyaltySearching}
+                        onClick={async () => {
+                          if (!loyaltyQuery.trim()) return;
+                          setLoyaltySearching(true);
+                          try {
+                            const res = await apiFetch(
+                              `/api/v1/pos/loyalty/lookup?q=${encodeURIComponent(loyaltyQuery.trim())}`,
+                              { schema: PosLoyaltyLookupResponseSchema },
+                            );
+                            setLoyaltyResults(res.members);
+                            if (res.members.length === 1) {
+                              setAttachedMember(res.members[0]!);
+                            } else if (res.members.length === 0) {
+                              toast('No matching loyalty member found');
+                            }
+                          } catch (err) {
+                            toast(
+                              err instanceof ApiClientError
+                                ? err.message
+                                : 'Loyalty lookup failed',
+                            );
+                          } finally {
+                            setLoyaltySearching(false);
+                          }
+                        }}
                       >
-                        Apply
+                        {loyaltySearching ? '…' : 'Find'}
                       </button>
+                    </div>
+
+                    {loyaltyResults.length > 1 && !attachedMember && (
+                      <div className="grid gap-1">
+                        {loyaltyResults.map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => setAttachedMember(m)}
+                            className="p-2 rounded-[4px] border border-line bg-white text-left flex items-center justify-between text-[12.5px] hover:bg-linen"
+                          >
+                            <span>
+                              <b>{m.name}</b> ·{' '}
+                              <span className="font-mono">{m.memberCode}</span>
+                            </span>
+                            <span className="text-stone">
+                              {m.stamps}/{m.stampsTarget}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {attachedMember && (
+                      <div className="p-2.5 rounded-[4px] border border-line bg-white grid gap-2 text-[13px]">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <b>{attachedMember.name}</b>{' '}
+                            <span className="font-mono text-[12px] text-stone">
+                              {attachedMember.memberCode}
+                            </span>
+                            <div className="text-[12px] text-stone">
+                              {attachedMember.emailMasked}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            className="mini"
+                            onClick={() => setAttachedMember(null)}
+                          >
+                            Change
+                          </button>
+                        </div>
+
+                        <div className="flex items-center justify-between">
+                          <span>
+                            Stamps:{' '}
+                            <b className="text-ink">
+                              {attachedMember.stamps} / {attachedMember.stampsTarget}
+                            </b>
+                          </span>
+                          {attachedMember.rewardReady && (
+                            <span className="pill paid">Reward Ready</span>
+                          )}
+                        </div>
+
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            className="btn dark sm flex-1"
+                            disabled={loyaltyBusy}
+                            onClick={async () => {
+                              setLoyaltyBusy(true);
+                              try {
+                                const updated = await apiFetch('/api/v1/pos/loyalty/stamp', {
+                                  method: 'POST',
+                                  body: {
+                                    customerId: attachedMember.id,
+                                    count: 1,
+                                    ...(ticket.orderId ? { orderId: ticket.orderId } : {}),
+                                  },
+                                  schema: PosLoyaltyMemberSchema,
+                                });
+                                setAttachedMember(updated);
+                                setLoyaltyResults((prev) =>
+                                  prev.map((x) => (x.id === updated.id ? updated : x)),
+                                );
+                                toast(
+                                  `+1 stamp for ${updated.name} (${updated.stamps}/${updated.stampsTarget})`,
+                                );
+                              } catch (err) {
+                                toast(
+                                  err instanceof ApiClientError
+                                    ? err.message
+                                    : 'Could not award stamp',
+                                );
+                              } finally {
+                                setLoyaltyBusy(false);
+                              }
+                            }}
+                          >
+                            +1 Stamp
+                          </button>
+                          <button
+                            type="button"
+                            className="btn sm flex-1"
+                            disabled={loyaltyBusy || !attachedMember.rewardReady}
+                            onClick={async () => {
+                              setLoyaltyBusy(true);
+                              try {
+                                const res = await apiFetch('/api/v1/pos/loyalty/redeem', {
+                                  method: 'POST',
+                                  body: {
+                                    customerId: attachedMember.id,
+                                    ...(ticket.orderId ? { orderId: ticket.orderId } : {}),
+                                  },
+                                  schema: PosLoyaltyRedeemResponseSchema,
+                                });
+                                setAttachedMember(res.member);
+                                setLoyaltyResults((prev) =>
+                                  prev.map((x) =>
+                                    x.id === res.member.id ? res.member : x,
+                                  ),
+                                );
+                                if (res.rewardDiscountMinor > 0) {
+                                  setTicket((p) => {
+                                    const existingFixed = parseFloat(p.amtPounds) || 0;
+                                    return {
+                                      ...p,
+                                      amtPounds: (
+                                        existingFixed +
+                                        res.rewardDiscountMinor / 100
+                                      ).toFixed(2),
+                                    };
+                                  });
+                                }
+                                toast(
+                                  `Redeemed "${res.rewardTitle}" for ${res.member.name}!`,
+                                );
+                              } catch (err) {
+                                toast(
+                                  err instanceof ApiClientError
+                                    ? err.message
+                                    : 'Could not redeem reward',
+                                );
+                              } finally {
+                                setLoyaltyBusy(false);
+                              }
+                            }}
+                          >
+                            {attachedMember.rewardDiscountMinor > 0
+                              ? `Redeem (−${formatMoney(attachedMember.rewardDiscountMinor, sym)})`
+                              : 'Redeem Reward'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="sum">
+                  {(totals.discountMinor > 0 || totals.serviceMinor > 0) && (
+                    <div>
+                      <span>Subtotal</span>
+                      <span className="num">{formatMoney(totals.subtotalMinor, sym)}</span>
+                    </div>
+                  )}
+                  {totals.discountMinor > 0 && (
+                    <div style={{ color: 'var(--ok)' }}>
+                      <span>Discount</span>
+                      <span className="num">−{formatMoney(totals.discountMinor, sym)}</span>
+                    </div>
+                  )}
+                  {totals.serviceMinor > 0 && (
+                    <div>
+                      <span>
+                        Service (
+                        {(ticket.svcBp / 100).toFixed(ticket.svcBp % 100 ? 1 : 0)}%)
+                      </span>
+                      <span className="num">{formatMoney(totals.serviceMinor, sym)}</span>
+                    </div>
+                  )}
+                  <div className="tot">
+                    <span>Total</span>
+                    <span className="num">{formatMoney(totals.totalMinor, sym)}</span>
+                  </div>
+                  <small>
+                    VAT ({Math.round(settings.vatRateBp / 100)}% incl.){' '}
+                    {formatMoney(totals.vatMinor, sym)} · Net{' '}
+                    {formatMoney(totals.exVatMinor, sym)}
+                  </small>
+                </div>
+
+                <div>
+                  <span className="tk-lbl">Payment method</span>
+                  {ticket.alreadyPaidMinor > 0 && (
+                    <div className="flex justify-between text-[12.5px] font-semibold text-ok mb-2">
+                      <span>Paid so far: {formatMoney(ticket.alreadyPaidMinor, sym)}</span>
+                      <span>Remaining: {formatMoney(remainingDueMinor, sym)}</span>
+                    </div>
+                  )}
+                  <div className="seg sm">
+                    {paymentMethods.map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        className={ticket.pay === m ? 'active' : ''}
+                        onClick={() => setTicket((p) => ({ ...p, pay: m }))}
+                      >
+                        {m === 'CARD'
+                          ? 'Card'
+                          : m === 'CASH'
+                            ? 'Cash'
+                            : m === 'QR_PAY'
+                              ? 'QR Pay'
+                              : m === 'SPLIT'
+                                ? 'Split'
+                                : 'Stripe'}
+                      </button>
+                    ))}
+                  </div>
+
+                  {ticket.pay === 'QR_PAY' && (
+                    <div className="mt-2.5 p-2.5 border border-line rounded-[6px] bg-canvas grid gap-2">
+                      {settings.qrPayImageUrl && (
+                        <div className="flex items-center gap-3">
+                          <img
+                            src={settings.qrPayImageUrl}
+                            alt={settings.qrPayLabel ?? 'Merchant QR'}
+                            className="w-20 h-20 object-contain bg-white border border-line rounded-[4px] shrink-0"
+                          />
+                          <div className="text-[12px] text-ink font-semibold">
+                            {settings.qrPayLabel ?? 'Scan to Pay (Fonepay / eSewa / QR)'}
+                          </div>
+                        </div>
+                      )}
+                      <input
+                        className="inp"
+                        placeholder="Fonepay / eSewa ref (optional)"
+                        value={qrProviderRef}
+                        onChange={(e) => setQrProviderRef(e.target.value)}
+                      />
+                    </div>
+                  )}
+
+                  {ticket.pay === 'CASH' && (
+                    <div style={{ marginTop: 10 }}>
+                      <div className="cashq">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTicket((p) => ({
+                              ...p,
+                              tenderedPounds: (activeChargeMinor / 100).toFixed(2),
+                            }))
+                          }
+                        >
+                          Exact
+                        </button>
+                        {[5, 10, 20].map((add) => (
+                          <button
+                            key={add}
+                            type="button"
+                            onClick={() =>
+                              setTicket((p) => ({
+                                ...p,
+                                tenderedPounds: (
+                                  (parseFloat(p.tenderedPounds) || 0) + add
+                                ).toFixed(2),
+                              }))
+                            }
+                          >
+                            +{sym}
+                            {add}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          aria-label="Clear cash"
+                          onClick={() => setTicket((p) => ({ ...p, tenderedPounds: '' }))}
+                        >
+                          Clear
+                        </button>
+                      </div>
                       <input
                         className="inp"
                         type="number"
                         min="0"
-                        step="0.50"
-                        placeholder={`${sym} off`}
-                        value={ticket.amtPounds}
-                        onChange={(e) => setTicket((p) => ({ ...p, amtPounds: e.target.value }))}
-                        style={{ flex: '0 0 84px' }}
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <span className="tk-lbl">Service charge / tip</span>
-                    <div className="seg sm">
-                      {[
-                        [0, '0%'],
-                        [1000, '10%'],
-                        [1250, '12.5%'],
-                      ].map(([bp, label]) => (
-                        <button
-                          key={bp}
-                          type="button"
-                          className={ticket.svcBp === bp ? 'active' : ''}
-                          onClick={() => setTicket((p) => ({ ...p, svcBp: Number(bp) }))}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div>
-              <button
-                type="button"
-                className="tk-fold-btn"
-                onClick={() => setLoyaltyOpen((v) => !v)}
-              >
-                <span>Loyalty / Stamps {loyaltyOpen ? '▴' : '▾'}</span>
-                <span className="tk-fold-badges">
-                  {attachedMember ? (
-                    <span className="tk-fold-badge">
-                      {attachedMember.memberCode} · {attachedMember.stamps}/{attachedMember.stampsTarget}
-                    </span>
-                  ) : (
-                    <small style={{ color: 'var(--stone)', fontWeight: 600 }}>Lookup</small>
-                  )}
-                </span>
-              </button>
-
-              {loyaltyOpen && (
-                <div className="grid gap-2.5 mt-2 p-2.5 border border-line rounded-[4px] bg-canvas">
-                  <div className="inline">
-                    <input
-                      className="inp"
-                      placeholder="Code (SHA-…), email or name"
-                      value={loyaltyQuery}
-                      onChange={(e) => setLoyaltyQuery(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          void (async () => {
-                            if (!loyaltyQuery.trim()) return;
-                            setLoyaltySearching(true);
-                            try {
-                              const res = await apiFetch(
-                                `/api/v1/pos/loyalty/lookup?q=${encodeURIComponent(loyaltyQuery.trim())}`,
-                                { schema: PosLoyaltyLookupResponseSchema },
-                              );
-                              setLoyaltyResults(res.members);
-                              if (res.members.length === 1) {
-                                setAttachedMember(res.members[0]!);
-                              }
-                            } catch (err) {
-                              toast(
-                                err instanceof ApiClientError
-                                  ? err.message
-                                  : 'Loyalty lookup failed',
-                              );
-                            } finally {
-                              setLoyaltySearching(false);
-                            }
-                          })();
+                        step="0.01"
+                        inputMode="decimal"
+                        placeholder={`Tendered ${sym}`}
+                        aria-label="Cash tendered"
+                        value={ticket.tenderedPounds}
+                        onChange={(e) =>
+                          setTicket((p) => ({ ...p, tenderedPounds: e.target.value }))
                         }
+                      />
+                      <div className="change">
+                        <span>Change due</span>
+                        <b>{formatMoney(changeDueMinor, sym)}</b>
+                      </div>
+                    </div>
+                  )}
+
+                  {ticket.pay === 'CARD' && (
+                    <p style={{ marginTop: 8, fontSize: 12.5, color: 'var(--stone)' }}>
+                      Take payment on card terminal, then complete below.
+                    </p>
+                  )}
+
+                  {ticket.pay === 'SPLIT' && (
+                    <div
+                      style={{
+                        marginTop: 10,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 10,
                       }}
-                    />
-                    <button
-                      type="button"
-                      className="btn dark sm"
-                      style={{ height: 40 }}
-                      disabled={loyaltySearching}
-                      onClick={async () => {
-                        if (!loyaltyQuery.trim()) return;
-                        setLoyaltySearching(true);
-                        try {
-                          const res = await apiFetch(
-                            `/api/v1/pos/loyalty/lookup?q=${encodeURIComponent(loyaltyQuery.trim())}`,
-                            { schema: PosLoyaltyLookupResponseSchema },
-                          );
-                          setLoyaltyResults(res.members);
-                          if (res.members.length === 1) {
-                            setAttachedMember(res.members[0]!);
-                          } else if (res.members.length === 0) {
-                            toast('No matching loyalty member found');
+                    >
+                      <span className="qty">
+                        <button
+                          type="button"
+                          aria-label="Fewer guests"
+                          onClick={() =>
+                            setTicket((p) => ({ ...p, guests: Math.max(2, p.guests - 1) }))
                           }
-                        } catch (err) {
-                          toast(
-                            err instanceof ApiClientError ? err.message : 'Loyalty lookup failed',
-                          );
-                        } finally {
-                          setLoyaltySearching(false);
-                        }
-                      }}
+                        >
+                          <Icon name="minus" />
+                        </button>
+                        <span>{ticket.guests} guests</span>
+                        <button
+                          type="button"
+                          aria-label="More guests"
+                          onClick={() =>
+                            setTicket((p) => ({ ...p, guests: Math.min(20, p.guests + 1) }))
+                          }
+                        >
+                          <Icon name="plus" />
+                        </button>
+                      </span>
+                      <div style={{ textAlign: 'right' }}>
+                        <small style={{ display: 'block', color: 'var(--stone)', fontSize: 11 }}>
+                          Per guest
+                        </small>
+                        <b className="num" style={{ fontSize: 16 }}>
+                          {formatMoney(perGuestMinor, sym)}
+                        </b>
+                      </div>
+                    </div>
+                  )}
+
+                  {ticket.pay === 'STRIPE' && (
+                    <p style={{ marginTop: 8, fontSize: 12.5, color: 'var(--stone)' }}>
+                      Charge via Stripe Terminal / Checkout integration.
+                    </p>
+                  )}
+
+                  {!partialOpen &&
+                  !ticket.partialPounds.trim() &&
+                  ticket.alreadyPaidMinor === 0 ? (
+                    <button
+                      type="button"
+                      className="tk-partial-toggle mt-2"
+                      onClick={() => setPartialOpen(true)}
                     >
-                      {loyaltySearching ? '…' : 'Find'}
+                      + Partial / mixed payment
                     </button>
-                  </div>
-
-                  {loyaltyResults.length > 1 && !attachedMember && (
-                    <div className="grid gap-1">
-                      {loyaltyResults.map((m) => (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => setAttachedMember(m)}
-                          className="p-2 rounded-[4px] border border-line bg-white text-left flex items-center justify-between text-[12.5px] hover:bg-linen"
-                        >
-                          <span>
-                            <b>{m.name}</b> · <span className="font-mono">{m.memberCode}</span>
-                          </span>
-                          <span className="text-stone">
-                            {m.stamps}/{m.stampsTarget}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  {attachedMember && (
-                    <div className="p-2.5 rounded-[4px] border border-line bg-white grid gap-2 text-[13px]">
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <b>{attachedMember.name}</b>{' '}
-                          <span className="font-mono text-[12px] text-stone">
-                            {attachedMember.memberCode}
-                          </span>
-                          <div className="text-[12px] text-stone">{attachedMember.emailMasked}</div>
-                        </div>
-                        <button
-                          type="button"
-                          className="mini"
-                          onClick={() => setAttachedMember(null)}
-                        >
-                          Change
-                        </button>
-                      </div>
-
-                      <div className="flex items-center justify-between">
-                        <span>
-                          Stamps:{' '}
-                          <b className="text-ink">
-                            {attachedMember.stamps} / {attachedMember.stampsTarget}
-                          </b>
-                        </span>
-                        {attachedMember.rewardReady && (
-                          <span className="pill paid">Reward Ready</span>
-                        )}
-                      </div>
-
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          className="btn dark sm flex-1"
-                          disabled={loyaltyBusy}
-                          onClick={async () => {
-                            setLoyaltyBusy(true);
-                            try {
-                              const updated = await apiFetch('/api/v1/pos/loyalty/stamp', {
-                                method: 'POST',
-                                body: {
-                                  customerId: attachedMember.id,
-                                  count: 1,
-                                  ...(ticket.orderId ? { orderId: ticket.orderId } : {}),
-                                },
-                                schema: PosLoyaltyMemberSchema,
-                              });
-                              setAttachedMember(updated);
-                              setLoyaltyResults((prev) =>
-                                prev.map((x) => (x.id === updated.id ? updated : x)),
-                              );
-                              toast(
-                                `+1 stamp for ${updated.name} (${updated.stamps}/${updated.stampsTarget})`,
-                              );
-                            } catch (err) {
-                              toast(
-                                err instanceof ApiClientError
-                                  ? err.message
-                                  : 'Could not award stamp',
-                              );
-                            } finally {
-                              setLoyaltyBusy(false);
-                            }
-                          }}
-                        >
-                          +1 Stamp
-                        </button>
-                        <button
-                          type="button"
-                          className="btn sm flex-1"
-                          disabled={loyaltyBusy || !attachedMember.rewardReady}
-                          onClick={async () => {
-                            setLoyaltyBusy(true);
-                            try {
-                              const res = await apiFetch('/api/v1/pos/loyalty/redeem', {
-                                method: 'POST',
-                                body: {
-                                  customerId: attachedMember.id,
-                                  ...(ticket.orderId ? { orderId: ticket.orderId } : {}),
-                                },
-                                schema: PosLoyaltyRedeemResponseSchema,
-                              });
-                              setAttachedMember(res.member);
-                              setLoyaltyResults((prev) =>
-                                prev.map((x) => (x.id === res.member.id ? res.member : x)),
-                              );
-                              if (res.rewardDiscountMinor > 0) {
-                                setTicket((p) => {
-                                  const existingFixed = parseFloat(p.amtPounds) || 0;
-                                  return {
-                                    ...p,
-                                    amtPounds: (
-                                      existingFixed +
-                                      res.rewardDiscountMinor / 100
-                                    ).toFixed(2),
-                                  };
-                                });
-                              }
-                              toast(
-                                `Redeemed "${res.rewardTitle}" for ${res.member.name}!`,
-                              );
-                            } catch (err) {
-                              toast(
-                                err instanceof ApiClientError
-                                  ? err.message
-                                  : 'Could not redeem reward',
-                              );
-                            } finally {
-                              setLoyaltyBusy(false);
-                            }
-                          }}
-                        >
-                          {attachedMember.rewardDiscountMinor > 0
-                            ? `Redeem (−${formatMoney(attachedMember.rewardDiscountMinor, sym)})`
-                            : 'Redeem Reward'}
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            <div className="sum">
-              <div>
-                <span>Subtotal</span>
-                <span className="num">{formatMoney(totals.subtotalMinor, sym)}</span>
-              </div>
-              {totals.discountMinor > 0 && (
-                <div style={{ color: 'var(--ok)' }}>
-                  <span>Discount</span>
-                  <span className="num">−{formatMoney(totals.discountMinor, sym)}</span>
-                </div>
-              )}
-              {totals.serviceMinor > 0 && (
-                <div>
-                  <span>Service ({(ticket.svcBp / 100).toFixed(ticket.svcBp % 100 ? 1 : 0)}%)</span>
-                  <span className="num">{formatMoney(totals.serviceMinor, sym)}</span>
-                </div>
-              )}
-              <div className="tot">
-                <span>Total</span>
-                <span className="num">{formatMoney(totals.totalMinor, sym)}</span>
-              </div>
-              <small>
-                VAT ({Math.round(settings.vatRateBp / 100)}% incl.) {formatMoney(totals.vatMinor, sym)}{' '}
-                · Net {formatMoney(totals.exVatMinor, sym)}
-              </small>
-            </div>
-
-            <div>
-              <span className="tk-lbl">Payment</span>
-              {ticket.alreadyPaidMinor > 0 && (
-                <div className="flex justify-between text-[12.5px] font-bold text-ok mb-2">
-                  <span>Paid so far: {formatMoney(ticket.alreadyPaidMinor, sym)}</span>
-                  <span>Remaining: {formatMoney(remainingDueMinor, sym)}</span>
-                </div>
-              )}
-              <div className="seg sm">
-                {paymentMethods.map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    className={ticket.pay === m ? 'active' : ''}
-                    onClick={() => setTicket((p) => ({ ...p, pay: m }))}
-                  >
-                    {m === 'CARD'
-                      ? 'Card'
-                      : m === 'CASH'
-                        ? 'Cash'
-                        : m === 'QR_PAY'
-                          ? 'QR Pay'
-                          : m === 'SPLIT'
-                            ? 'Split'
-                            : 'Stripe'}
-                  </button>
-                ))}
-              </div>
-
-              {ticket.pay === 'QR_PAY' && (
-                <div className="mt-2.5 p-2.5 border border-line rounded-[4px] bg-canvas grid gap-2">
-                  {settings.qrPayImageUrl && (
-                    <div className="flex items-center gap-3">
-                      <img
-                        src={settings.qrPayImageUrl}
-                        alt={settings.qrPayLabel ?? 'Merchant QR'}
-                        className="w-20 h-20 object-contain bg-white border border-line rounded-[4px] shrink-0"
+                  ) : (
+                    <div className="mt-2.5">
+                      <input
+                        className="inp"
+                        type="number"
+                        min="0.01"
+                        step="0.01"
+                        inputMode="decimal"
+                        placeholder={`Partial / mixed tender ${sym} (blank = full)`}
+                        aria-label="Partial payment amount"
+                        value={ticket.partialPounds}
+                        onChange={(e) =>
+                          setTicket((p) => ({ ...p, partialPounds: e.target.value }))
+                        }
                       />
-                      <div className="text-[12px] text-ink font-semibold">
-                        {settings.qrPayLabel ?? 'Scan to Pay (Fonepay / eSewa / QR)'}
-                      </div>
                     </div>
                   )}
-                  <input
-                    className="inp"
-                    placeholder="Fonepay / eSewa ref (optional)"
-                    value={qrProviderRef}
-                    onChange={(e) => setQrProviderRef(e.target.value)}
-                  />
                 </div>
-              )}
-
-              {ticket.pay === 'CASH' && (
-                <div style={{ marginTop: 10 }}>
-                  <div className="cashq">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setTicket((p) => ({
-                          ...p,
-                          tenderedPounds: (activeChargeMinor / 100).toFixed(2),
-                        }))
-                      }
-                    >
-                      Exact
-                    </button>
-                    {[5, 10, 20].map((add) => (
-                      <button
-                        key={add}
-                        type="button"
-                        onClick={() =>
-                          setTicket((p) => ({
-                            ...p,
-                            tenderedPounds: ((parseFloat(p.tenderedPounds) || 0) + add).toFixed(2),
-                          }))
-                        }
-                      >
-                        +{sym}
-                        {add}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      aria-label="Clear cash"
-                      onClick={() => setTicket((p) => ({ ...p, tenderedPounds: '' }))}
-                    >
-                      Clear
-                    </button>
-                  </div>
-                  <input
-                    className="inp"
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    inputMode="decimal"
-                    placeholder={`Tendered ${sym}`}
-                    aria-label="Cash tendered"
-                    value={ticket.tenderedPounds}
-                    onChange={(e) =>
-                      setTicket((p) => ({ ...p, tenderedPounds: e.target.value }))
-                    }
-                  />
-                  <div className="change">
-                    <span>Change due</span>
-                    <b>{formatMoney(changeDueMinor, sym)}</b>
-                  </div>
-                </div>
-              )}
-
-              {ticket.pay === 'CARD' && (
-                <p style={{ marginTop: 8, fontSize: 13, color: 'var(--stone)' }}>
-                  Take payment on card terminal, then complete below.
-                </p>
-              )}
-
-              {ticket.pay === 'SPLIT' && (
-                <div
-                  style={{
-                    marginTop: 10,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 10,
-                  }}
-                >
-                  <span className="qty">
-                    <button
-                      type="button"
-                      aria-label="Fewer guests"
-                      onClick={() =>
-                        setTicket((p) => ({ ...p, guests: Math.max(2, p.guests - 1) }))
-                      }
-                    >
-                      <Icon name="minus" />
-                    </button>
-                    <span>{ticket.guests} guests</span>
-                    <button
-                      type="button"
-                      aria-label="More guests"
-                      onClick={() =>
-                        setTicket((p) => ({ ...p, guests: Math.min(20, p.guests + 1) }))
-                      }
-                    >
-                      <Icon name="plus" />
-                    </button>
-                  </span>
-                  <div style={{ textAlign: 'right' }}>
-                    <small style={{ display: 'block', color: 'var(--stone)', fontSize: 11 }}>
-                      Per guest
-                    </small>
-                    <b className="num" style={{ fontSize: 16 }}>
-                      {formatMoney(perGuestMinor, sym)}
-                    </b>
-                  </div>
-                </div>
-              )}
-
-              {ticket.pay === 'STRIPE' && (
-                <p style={{ marginTop: 8, fontSize: 13, color: 'var(--stone)' }}>
-                  Charge via Stripe Terminal / Checkout integration.
-                </p>
-              )}
-
-              <div className="mt-2.5">
-                <input
-                  className="inp"
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  inputMode="decimal"
-                  placeholder={`Partial / mixed tender ${sym} (blank = full)`}
-                  aria-label="Partial payment amount"
-                  value={ticket.partialPounds}
-                  onChange={(e) =>
-                    setTicket((p) => ({ ...p, partialPounds: e.target.value }))
-                  }
-                />
-              </div>
-            </div>
+              </>
+            )}
           </div>
 
           <div className="tk-actions">
-            <button
-              type="button"
-              className="btn dark"
-              disabled={sending || paying || ticket.lines.length === 0}
-              onClick={() => void sendToKitchen()}
-            >
-              {ticket.orderId ? 'Update Kitchen Order' : 'Send to Kitchen'}
-            </button>
-            <button
-              type="button"
-              className="btn ghost"
-              disabled={sending || paying || ticket.lines.length === 0}
-              onClick={() => void holdCurrentTicket()}
-            >
-              Hold Order
-            </button>
-            <button
-              type="button"
-              className="btn ghost"
-              disabled={sending || paying || ticket.lines.length === 0}
-              onClick={() => void openDraftBill()}
-            >
-              Print bill
-            </button>
-            {ticket.orderId && (
+            <div className={`tk-actions-row${ticket.orderId ? ' has-kot' : ''}`}>
+              <button
+                type="button"
+                className="btn dark"
+                disabled={sending || paying || ticket.lines.length === 0}
+                onClick={() => void sendToKitchen()}
+              >
+                {ticket.orderId ? 'Update Kitchen Order' : 'Send to Kitchen'}
+              </button>
               <button
                 type="button"
                 className="btn ghost"
-                disabled={sending || paying}
-                onClick={async () => {
-                  if (!ticket.orderId) return;
-                  try {
-                    const res = await apiFetch<{ jobs: Array<{ ticketNumber: string }> }>(
-                      `/api/v1/print/orders/${ticket.orderId}/reprint`,
-                      { method: 'POST' },
-                    );
-                    const nums = res.jobs.map((j) => j.ticketNumber).join(', ');
-                    toast(nums ? `Sent ${nums} to Print Station` : 'Queued KOT reprint');
-                  } catch (err) {
-                    toast(
-                      err instanceof ApiClientError ? err.message : 'Failed to queue KOT print',
-                    );
-                  }
-                }}
+                disabled={sending || paying || ticket.lines.length === 0}
+                onClick={() => void holdCurrentTicket()}
               >
-                Print KOT
+                Hold Order
               </button>
-            )}
+              <button
+                type="button"
+                className="btn ghost"
+                disabled={sending || paying || ticket.lines.length === 0}
+                onClick={() => void openDraftBill()}
+              >
+                Print bill
+              </button>
+              {ticket.orderId && (
+                <button
+                  type="button"
+                  className="btn ghost"
+                  disabled={sending || paying}
+                  onClick={async () => {
+                    if (!ticket.orderId) return;
+                    try {
+                      const res = await apiFetch<{ jobs: Array<{ ticketNumber: string }> }>(
+                        `/api/v1/print/orders/${ticket.orderId}/reprint`,
+                        { method: 'POST' },
+                      );
+                      const nums = res.jobs.map((j) => j.ticketNumber).join(', ');
+                      toast(nums ? `Sent ${nums} to Print Station` : 'Queued KOT reprint');
+                    } catch (err) {
+                      toast(
+                        err instanceof ApiClientError
+                          ? err.message
+                          : 'Failed to queue KOT print',
+                      );
+                    }
+                  }}
+                >
+                  Print KOT
+                </button>
+              )}
+            </div>
             <button
               type="button"
               className="btn pay"

@@ -96,7 +96,7 @@ test.describe('POS Payment + Atomic Table Auto-Free', () => {
     });
 
     // 7. Verify dedicated /sales page shows the paid order and Cash totals
-    await posPage.getByRole('button', { name: 'Sales' }).click();
+    await posPage.getByRole('link', { name: 'Sales' }).click();
     await posPage.waitForURL('**/sales');
     const salesPage = posPage.getByTestId('sales-page');
     await expect(salesPage).toBeVisible({ timeout: 10_000 });

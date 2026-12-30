@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -19,11 +19,18 @@ interface StaffBarProps {
   rightSlot?: React.ReactNode;
 }
 
+function formatRoleLabel(role: string): string {
+  const lower = role.toLowerCase();
+  return lower.charAt(0).toUpperCase() + lower.slice(1);
+}
+
 export function StaffBar({ user, featureFlags: propFlags, rightSlot }: StaffBarProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [fetchedFlags, setFetchedFlags] = useState<Partial<FeatureFlags> | null>(null);
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  const [acctOpen, setAcctOpen] = useState(false);
+  const acctWrapRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -38,6 +45,24 @@ export function StaffBar({ user, featureFlags: propFlags, rightSlot }: StaffBarP
       active = false;
     };
   }, [propFlags]);
+
+  useEffect(() => {
+    if (!acctOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (acctWrapRef.current && !acctWrapRef.current.contains(e.target as Node)) {
+        setAcctOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAcctOpen(false);
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [acctOpen]);
 
   const flags = propFlags ?? fetchedFlags ?? {};
 
@@ -71,9 +96,11 @@ export function StaffBar({ user, featureFlags: propFlags, rightSlot }: StaffBarP
 
   return (
     <header className="staffbar">
-      <BrandLogo className="w-8 h-8" inverted logoUrl={logoUrl} alt={user.tenantName} />
-      <b className="uppercase">{user.tenantName} STAFF</b>
-      <nav>
+      <BrandLogo className="w-8 h-8 shrink-0" inverted logoUrl={logoUrl} alt={user.tenantName} />
+      <span className="staffbar-brand" title={user.tenantName}>
+        {user.tenantName}
+      </span>
+      <nav aria-label="Staff workspaces">
         {links.map(([href, label]) => (
           <Link key={href} href={href} className={pathname === href ? 'active' : ''}>
             {label}
@@ -82,15 +109,47 @@ export function StaffBar({ user, featureFlags: propFlags, rightSlot }: StaffBarP
       </nav>
       <div className="sp">
         {rightSlot}
-        <span className="hidden lg:inline-flex items-center text-[12px] text-[#D9D3C8] px-2">
-          {user.name} · {user.role}
-        </span>
-        <button type="button" className="sbtn" onClick={() => void handleLogout()}>
-          <span>Sign out</span>
-        </button>
-        <Link className="sbtn" href="/">
-          <span>Exit to site</span>
-        </Link>
+        <div className="staffbar-acct-wrap" ref={acctWrapRef}>
+          <button
+            type="button"
+            className={`sbtn staffbar-acct-btn${acctOpen ? ' is-open' : ''}`}
+            aria-expanded={acctOpen}
+            aria-haspopup="menu"
+            onClick={() => setAcctOpen((v) => !v)}
+          >
+            <span className="staffbar-acct-name">{user.name}</span>
+            <span className="staffbar-acct-caret" aria-hidden="true">
+              ▾
+            </span>
+          </button>
+          {acctOpen && (
+            <div className="staffbar-acct-menu" role="menu" aria-label="Account menu">
+              <div className="staffbar-acct-meta">
+                <strong>{user.name}</strong>
+                <small>{formatRoleLabel(user.role)}</small>
+              </div>
+              <Link
+                href="/"
+                role="menuitem"
+                className="staffbar-acct-item"
+                onClick={() => setAcctOpen(false)}
+              >
+                Exit to site
+              </Link>
+              <button
+                type="button"
+                role="menuitem"
+                className="staffbar-acct-item is-danger"
+                onClick={() => {
+                  setAcctOpen(false);
+                  void handleLogout();
+                }}
+              >
+                Sign out
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </header>
   );
