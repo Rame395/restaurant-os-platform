@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 import { getLocale, getTranslations } from 'next-intl/server';
 import { getDefaultHomeSections, type HomeSectionBlock } from '@shabankyo/shared';
 import { ArtworkFrame } from '@/components/ArtworkFrame';
-import { HeroThreeEnhancement } from '@/components/HeroThreeEnhancement';
+import { DynamicHero } from '@/components/DynamicHero';
 import { CmsBlockView } from '@/components/HomeCustomBlocks';
 import { HomeSpecials } from '@/components/HomeSpecials';
 import { HomeStoryAccordion } from '@/components/HomeStoryAccordion';
@@ -32,14 +32,6 @@ export default async function HomePage() {
 
   const flags = settings.featureFlags;
   const site = settings.siteConfig;
-  const layoutMode = site?.layoutMode ?? 'EDITORIAL';
-
-  const heroEyebrow = site?.heroEyebrow?.trim() || t('hero_eyebrow');
-  const heroTitle = site?.heroTitle?.trim() || t('hero_title');
-  const heroSubtitle =
-    site?.heroSubtitle?.trim() ||
-    (settings.tagline === 'A taste of Japan, Thailand and China' ? t('hero_sub') : settings.tagline);
-  const primaryCtaLabel = site?.primaryCtaLabel?.trim() || t('cta_order');
   const secondaryCtaLabel = site?.secondaryCtaLabel?.trim() || t('cta_book');
 
   const allDishes = menu.categories.flatMap((c) => c.items);
@@ -83,98 +75,22 @@ export default async function HomePage() {
           ? 'cols-4'
           : '';
 
-  const renderHeroSection = () => {
-    if (layoutMode === 'SPLIT_HERO') {
-      return (
-        <div className="hero-split">
-          <div className="wrap hero-split-grid">
-            <div>
-              <span className="eyebrow">{heroEyebrow}</span>
-              <h1>{heroTitle}</h1>
-              <p className="lead">{heroSubtitle}</p>
-              <div className="hero-cta">
-                <Link className="btn" href="/menu">
-                  {primaryCtaLabel}
-                </Link>
-                {flags.reservations && (
-                  <Link className="btn ghost" href="/reservations">
-                    {secondaryCtaLabel}
-                  </Link>
-                )}
-              </div>
-            </div>
-            <div className="hero-split-media">
-              <ArtworkFrame
-                artKey="hero"
-                label={heroTitle}
-                imageUrl={site?.heroImageUrl}
-                photoStyle="cover"
-                className="hov"
-              />
-            </div>
-          </div>
-        </div>
-      );
-    }
-
-    if (layoutMode === 'EXPRESS_MENU') {
-      return (
-        <div className="hero-express">
-          <div className="wrap">
-            <span className="eyebrow">{heroEyebrow}</span>
-            <div className="hero-express-row">
-              <div>
-                <h1>{heroTitle}</h1>
-                <p>{heroSubtitle}</p>
-              </div>
-              <div className="hero-cta" style={{ marginTop: 0 }}>
-                <Link className="btn" href="/menu">
-                  {primaryCtaLabel}
-                </Link>
-                {flags.reservations && (
-                  <Link className="btn light" href="/reservations">
-                    {secondaryCtaLabel}
-                  </Link>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      );
-    }
-
-    return (
-      <div className="hero">
-        <ArtworkFrame
-          artKey="hero"
-          label="Hero artwork"
-          imageUrl={site?.heroImageUrl}
-          photoStyle="cover"
-          className="fill"
-        />
-        <div className="hero-scrim" />
-        <HeroThreeEnhancement
-          enabled={settings.featureFlags.threeHero}
-          tokens={settings.themeTokens}
-        />
-        <div className="wrap" style={{ zIndex: 2 }}>
-          <span className="eyebrow">{heroEyebrow}</span>
-          <h1>{heroTitle}</h1>
-          <p>{heroSubtitle}</p>
-          <div className="hero-cta">
-            <Link className="btn" href="/menu">
-              {primaryCtaLabel}
-            </Link>
-            {flags.reservations && (
-              <Link className="btn light" href="/reservations">
-                {secondaryCtaLabel}
-              </Link>
-            )}
-          </div>
-        </div>
-      </div>
-    );
-  };
+  const renderHeroSection = () => (
+    <DynamicHero
+      settings={settings}
+      menuStats={menu.stats}
+      categories={menu.categories}
+      defaultEyebrow={t('hero_eyebrow')}
+      defaultTitle={t('hero_title')}
+      defaultSubtitle={
+        settings.tagline === 'A taste of Japan, Thailand and China'
+          ? t('hero_sub')
+          : settings.tagline
+      }
+      defaultPrimaryCta={t('cta_order')}
+      defaultSecondaryCta={t('cta_book')}
+    />
+  );
 
   const renderSpecialsSection = (block: HomeSectionBlock) => {
     const showSp = site?.showSpecials ?? true;

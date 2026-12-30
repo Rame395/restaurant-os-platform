@@ -16,9 +16,9 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function MenuPage({
   searchParams,
 }: {
-  searchParams: Promise<{ cat?: string }>;
+  searchParams: Promise<{ cat?: string; q?: string; deals?: string }>;
 }) {
-  const [t, menu, { cat }] = await Promise.all([
+  const [t, menu, { cat, q, deals }] = await Promise.all([
     getTranslations(),
     fetchServerPublicMenu(),
     searchParams,
@@ -33,7 +33,12 @@ export default async function MenuPage({
           <p className="lead">{t('menu_sub')}</p>
         </div>
       </div>
-      <MenuBrowser categories={menu.categories} initialCategory={cat} />
+      <MenuBrowser
+        categories={menu.categories}
+        initialCategory={cat}
+        initialQuery={q}
+        initialDealsOnly={deals === '1'}
+      />
     </section>
   );
 }

@@ -16,6 +16,12 @@ import type { RequestContext } from '../tenant/context.js';
 
 export const MAX_DISH_IMAGE_BYTES = 5 * 1024 * 1024;
 export const MAX_PANORAMA_IMAGE_BYTES = 15 * 1024 * 1024;
+export const MAX_VIDEO_BYTES = 15 * 1024 * 1024;
+
+export interface DetectedVideoType {
+  contentType: 'video/mp4' | 'video/webm';
+  ext: 'mp4' | 'webm';
+}
 
 export interface S3MediaConfig {
   endpoint: string;
@@ -101,7 +107,28 @@ function getSharedS3Client(cfg: S3MediaConfig): S3Client {
 
 export function isAllowedMediaKey(key: string): boolean {
   if (key.includes('..') || key.includes('\\')) return false;
-  return /^tenants\/[a-z0-9-]+\/(dishes|floors|panoramas|hub|brand)\/[a-zA-Z0-9._-]+$/.test(key);
+  return /^tenants\/[a-z0-9-]+\/(dishes|floors|panoramas|hub|brand|videos)\/[a-zA-Z0-9._-]+$/.test(
+    key,
+  );
+}
+
+/**
+ * Verifies MP4 (`ftyp` box) or WebM (EBML header) binary signatures.
+ */
+export function detectVideoType(buffer: Buffer): DetectedVideoType | null {
+  if (buffer.length >= 12 && buffer.subarray(4, 8).toString('ascii') === 'ftyp') {
+    return { contentType: 'video/mp4', ext: 'mp4' };
+  }
+  if (
+    buffer.length >= 4 &&
+    buffer[0] === 0x1a &&
+    buffer[1] === 0x45 &&
+    buffer[2] === 0xdf &&
+    buffer[3] === 0xa3
+  ) {
+    return { contentType: 'video/webm', ext: 'webm' };
+  }
+  return null;
 }
 
 /**
@@ -169,11 +196,15 @@ export async function uploadTenantMedia(
   }
 
   if (input.buffer.length === 0) {
-    throw new ValidationError('Uploaded image file is empty');
+    throw new ValidationError('Uploaded file is empty');
   }
 
   const maxBytes =
-    input.folder === 'panoramas' ? MAX_PANORAMA_IMAGE_BYTES : MAX_DISH_IMAGE_BYTES;
+    input.folder === 'videos'
+      ? MAX_VIDEO_BYTES
+      : input.folder === 'panoramas'
+        ? MAX_PANORAMA_IMAGE_BYTES
+        : MAX_DISH_IMAGE_BYTES;
   if (input.buffer.length > maxBytes) {
     const maxMb = Math.round(maxBytes / (1024 * 1024));
     throw new ValidationError(
@@ -181,10 +212,15 @@ export async function uploadTenantMedia(
     );
   }
 
-  const detected = detectImageType(input.buffer);
+  const detected =
+    input.folder === 'videos'
+      ? detectVideoType(input.buffer)
+      : detectImageType(input.buffer);
   if (!detected) {
     throw new ValidationError(
-      'Unsupported image format. Please upload JPG, PNG, WebP, or GIF.',
+      input.folder === 'videos'
+        ? 'Unsupported video format. Please upload MP4 or WebM.'
+        : 'Unsupported image format. Please upload JPG, PNG, WebP, or GIF.',
     );
   }
 

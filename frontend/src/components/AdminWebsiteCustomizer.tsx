@@ -1,14 +1,15 @@
 'use client';
 
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from 'react';
 import {
   AdminSettingsResponseSchema,
+  getDefaultHeroElements,
   getDefaultHomeSections,
+  HeroConfigSchema,
   resolveEffectiveFonts,
   THEME_PRESETS,
   type AdminSettingsResponse,
   type CustomPage,
-  type HomeLayoutMode,
   type HomeSectionBlock,
   type HomeSectionType,
   type SiteBodyFont,
@@ -27,6 +28,7 @@ import {
 import { BrandLogo } from '@/components/BrandLogo';
 import { apiFetch } from '@/lib/api-client';
 import { AdminCustomBlockInspector } from './AdminCustomBlockInspector';
+import { AdminHeroBuilder } from './AdminHeroBuilder';
 import { StudioImageField } from './AdminMediaLibraryModal';
 
 interface AdminWebsiteCustomizerProps {
@@ -80,16 +82,6 @@ const CUSTOM_BLOCK_PALETTE: Array<{
   { type: 'FAQ', label: '+ FAQ Accordion', desc: 'Expandable common questions' },
   { type: 'CTA_BANNER', label: '+ Promo CTA Banner', desc: 'Solid accent/dark promotional box' },
   { type: 'LOCATION_HOURS', label: '+ Location & Hours', desc: 'Live address & opening schedule' },
-];
-
-const LAYOUT_OPTIONS: Array<{
-  mode: HomeLayoutMode;
-  title: string;
-  description: string;
-}> = [
-  { mode: 'EDITORIAL', title: 'Editorial Full-Bleed', description: 'Full-width banner with headline overlay' },
-  { mode: 'SPLIT_HERO', title: 'Split Showcase', description: '2-column canvas with framed hero photography' },
-  { mode: 'EXPRESS_MENU', title: 'Express Order-First', description: 'Compact top strip putting food ordering first' },
 ];
 
 const HEADING_FONT_OPTIONS: Array<{ id: SiteHeadingFont; name: string; tag: string; cssVar: string }> = [
@@ -499,6 +491,17 @@ export function AdminWebsiteCustomizer({
   );
   const [uploadingKey, setUploadingKey] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [selectedHeroElId, setSelectedHeroElId] = useState<string | null>(null);
+  const [draggingSectionId, setDraggingSectionId] = useState<string | null>(null);
+  const [dragOverSectionId, setDragOverSectionId] = useState<string | null>(null);
+  const [baselineSignature, setBaselineSignature] = useState(() =>
+    JSON.stringify({
+      themeTokens: settings.themeTokens,
+      siteConfig: settings.siteConfig,
+      sections: resolveSectionsFromConfig(settings.siteConfig),
+      socialLinks: settings.socialLinks ?? {},
+    }),
+  );
 
   // Undo / Redo bounded history stack
   const [undoStack, setUndoStack] = useState<StudioSnapshot[]>([]);
@@ -557,7 +560,27 @@ export function AdminWebsiteCustomizer({
     setStoryText(settings.siteConfig.storyParagraphs.join('\n\n'));
     setUndoStack([]);
     setRedoStack([]);
+    setBaselineSignature(
+      JSON.stringify({
+        themeTokens: settings.themeTokens,
+        siteConfig: settings.siteConfig,
+        sections: resolved,
+        socialLinks: settings.socialLinks ?? {},
+      }),
+    );
   }, [settings]);
+
+  const currentSignature = JSON.stringify({
+    themeTokens,
+    siteConfig,
+    sections,
+    socialLinks,
+  });
+  const isDirty =
+    currentSignature !== baselineSignature ||
+    cuisineTagsText !== settings.siteConfig.cuisineTags.join(', ') ||
+    marqueeText !== settings.siteConfig.marqueeItems.join('\n') ||
+    storyText !== settings.siteConfig.storyParagraphs.join('\n\n');
 
   const customPages = siteConfig.customPages ?? [];
   const activeCustomPage =
@@ -605,6 +628,21 @@ export function AdminWebsiteCustomizer({
       const [item] = next.splice(index, 1);
       if (!item) return prev;
       next.splice(target, 0, item);
+      return next;
+    });
+  };
+
+  const reorderSections = (fromId: string, toId: string) => {
+    if (fromId === toId) return;
+    pushHistory();
+    setCurrentSections((prev) => {
+      const fromIdx = prev.findIndex((s) => s.id === fromId);
+      const toIdx = prev.findIndex((s) => s.id === toId);
+      if (fromIdx === -1 || toIdx === -1) return prev;
+      const next = [...prev];
+      const [item] = next.splice(fromIdx, 1);
+      if (!item) return prev;
+      next.splice(toIdx, 0, item);
       return next;
     });
   };
@@ -981,6 +1019,7 @@ export function AdminWebsiteCustomizer({
             ))}
           </div>
 
+          {isDirty && <span className="studio-dirty-pill">Unsaved changes</span>}
           <a
             href={livePageHref}
             target="_blank"
@@ -998,9 +1037,56 @@ export function AdminWebsiteCustomizer({
             disabled={saving}
             onClick={() => void handleSave()}
           >
-            {saving ? 'Publishing…' : 'Save & Publish'}
+            {saving ? 'Publishing…' : isDirty ? 'Save & Publish *' : 'Save & Publish'}
           </button>
         </div>
+      </div>
+
+      {/* Client-Friendly Quick Jump Strip */}
+      <div className="studio-guide-strip" aria-label="Quick Studio navigation">
+        <button
+          type="button"
+          className={`studio-step-pill${
+            studioTab === 'sections' && selectedSection?.type === 'HERO' ? ' active' : ''
+          }`}
+          onClick={() => {
+            setActivePageId('home');
+            setStudioTab('sections');
+            setSelectedSectionId(sections.find((s) => s.type === 'HERO')?.id ?? 'core-hero');
+          }}
+        >
+          1. Hero, Video &amp; Search
+        </button>
+        <button
+          type="button"
+          className={`studio-step-pill${studioTab === 'pages' ? ' active' : ''}`}
+          onClick={() => setStudioTab('pages')}
+        >
+          2. Custom Pages ({customPages.length})
+        </button>
+        <button
+          type="button"
+          className={`studio-step-pill${
+            studioTab === 'sections' && selectedSection?.type !== 'HERO' ? ' active' : ''
+          }`}
+          onClick={() => setStudioTab('sections')}
+        >
+          3. Drag &amp; Drop Blocks
+        </button>
+        <button
+          type="button"
+          className={`studio-step-pill${studioTab === 'design' ? ' active' : ''}`}
+          onClick={() => setStudioTab('design')}
+        >
+          4. Google Fonts &amp; Colours
+        </button>
+        <button
+          type="button"
+          className={`studio-step-pill${studioTab === 'header' ? ' active' : ''}`}
+          onClick={() => setStudioTab('header')}
+        >
+          5. Top Bar &amp; Menus
+        </button>
       </div>
 
       {/* Main Split-Screen Studio */}
@@ -1288,7 +1374,7 @@ export function AdminWebsiteCustomizer({
                 </div>
               )}
 
-              {/* Ordered Block Stack */}
+              {/* Ordered Drag & Drop Block Stack */}
               <div className="grid gap-1.5">
                 {currentSections.map((sec, idx) => {
                   const meta = SECTION_LABELS[sec.type];
@@ -1297,10 +1383,37 @@ export function AdminWebsiteCustomizer({
                   return (
                     <div
                       key={sec.id}
+                      draggable
+                      onDragStart={(e) => {
+                        setDraggingSectionId(sec.id);
+                        e.dataTransfer.effectAllowed = 'move';
+                      }}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        if (draggingSectionId && draggingSectionId !== sec.id) {
+                          setDragOverSectionId(sec.id);
+                        }
+                      }}
+                      onDragLeave={() => {
+                        if (dragOverSectionId === sec.id) setDragOverSectionId(null);
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        if (draggingSectionId) reorderSections(draggingSectionId, sec.id);
+                        setDraggingSectionId(null);
+                        setDragOverSectionId(null);
+                      }}
+                      onDragEnd={() => {
+                        setDraggingSectionId(null);
+                        setDragOverSectionId(null);
+                      }}
                       className={`studio-sec-row${isSelected ? ' active' : ''}${
                         !sec.visible ? ' is-hidden' : ''
-                      }`}
+                      }${dragOverSectionId === sec.id ? ' studio-drop-over' : ''}`}
                     >
+                      <span className="studio-drag-handle" title="Drag block to reorder">
+                        ⋮⋮
+                      </span>
                       <button
                         type="button"
                         onClick={() => setSelectedSectionId(sec.id)}
@@ -1392,110 +1505,22 @@ export function AdminWebsiteCustomizer({
                     </button>
                   </div>
 
-                  {/* Built-in Home Hero Inspector */}
+                  {/* Built-in Dynamic Home Hero Studio */}
                   {selectedSection.type === 'HERO' && (
-                    <div className="grid gap-3">
-                      <div>
-                        <span className="tk-lbl">Hero layout style</span>
-                        <div className="grid gap-1.5">
-                          {LAYOUT_OPTIONS.map((opt) => (
-                            <button
-                              key={opt.mode}
-                              type="button"
-                              onClick={() =>
-                                setSiteConfig((prev) => ({ ...prev, layoutMode: opt.mode }))
-                              }
-                              className={`p-2.5 rounded-[4px] border text-left transition-colors ${
-                                siteConfig.layoutMode === opt.mode
-                                  ? 'border-crimson bg-canvas'
-                                  : 'border-line bg-white hover:border-ink'
-                              }`}
-                            >
-                              <div className="text-[13px] font-semibold text-ink">{opt.title}</div>
-                              <div className="text-[11.5px] text-stone">{opt.description}</div>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <StudioImageField
-                        label="Hero Banner Photo"
-                        hint="Shown full-bleed in Editorial or framed in Split Showcase"
-                        value={siteConfig.heroImageUrl}
-                        uploading={uploadingKey === 'hero'}
-                        mediaConfigured={mediaConfigured}
-                        maxDim={1600}
-                        onChange={(next) =>
-                          setSiteConfig((prev) => ({ ...prev, heroImageUrl: next }))
-                        }
-                        onUploadStart={() => setUploadingKey('hero')}
-                        onUploadEnd={() => setUploadingKey(null)}
-                        onFlash={onFlash}
-                        onError={onError}
-                      />
-
-                      <label className="field">
-                        <span>Hero Eyebrow</span>
-                        <input
-                          maxLength={80}
-                          value={siteConfig.heroEyebrow}
-                          onChange={(e) =>
-                            setSiteConfig((prev) => ({ ...prev, heroEyebrow: e.target.value }))
-                          }
-                          placeholder="Default: East Asian Kitchen · Dine-in & Takeaway"
-                        />
-                      </label>
-                      <label className="field">
-                        <span>Main Hero Headline</span>
-                        <input
-                          maxLength={120}
-                          value={siteConfig.heroTitle}
-                          onChange={(e) =>
-                            setSiteConfig((prev) => ({ ...prev, heroTitle: e.target.value }))
-                          }
-                          placeholder={`Default: ${settings.name}`}
-                        />
-                      </label>
-                      <label className="field">
-                        <span>Hero Subtitle</span>
-                        <textarea
-                          rows={2}
-                          maxLength={260}
-                          value={siteConfig.heroSubtitle}
-                          onChange={(e) =>
-                            setSiteConfig((prev) => ({ ...prev, heroSubtitle: e.target.value }))
-                          }
-                          placeholder={settings.tagline}
-                        />
-                      </label>
-                      <div className="grid2">
-                        <label className="field">
-                          <span>Primary Button</span>
-                          <input
-                            maxLength={40}
-                            value={siteConfig.primaryCtaLabel}
-                            onChange={(e) =>
-                              setSiteConfig((prev) => ({ ...prev, primaryCtaLabel: e.target.value }))
-                            }
-                            placeholder="Order Online"
-                          />
-                        </label>
-                        <label className="field">
-                          <span>Booking Button</span>
-                          <input
-                            maxLength={40}
-                            value={siteConfig.secondaryCtaLabel}
-                            onChange={(e) =>
-                              setSiteConfig((prev) => ({
-                                ...prev,
-                                secondaryCtaLabel: e.target.value,
-                              }))
-                            }
-                            placeholder="Book a Table"
-                          />
-                        </label>
-                      </div>
-                    </div>
+                    <AdminHeroBuilder
+                      restaurantName={settings.name}
+                      tagline={settings.tagline}
+                      siteConfig={siteConfig}
+                      mediaConfigured={mediaConfigured}
+                      uploadingKey={uploadingKey}
+                      setUploadingKey={setUploadingKey}
+                      selectedElementId={selectedHeroElId}
+                      onSelectElement={setSelectedHeroElId}
+                      onChangeSiteConfig={setSiteConfig}
+                      onPushHistory={pushHistory}
+                      onFlash={onFlash}
+                      onError={onError}
+                    />
                   )}
 
                   {selectedSection.type === 'HIGHLIGHTS' && (
@@ -2585,40 +2610,62 @@ export function AdminWebsiteCustomizer({
                       }}
                       className={`studio-prev-block${isSel ? ' is-selected' : ''}`}
                     >
-                      {sec.type === 'HERO' && (
-                        <div
-                          className="p-6 border-b"
-                          style={{
-                            borderColor: themeTokens.line,
-                            background:
-                              siteConfig.layoutMode === 'SPLIT_HERO'
-                                ? themeTokens.canvas
-                                : themeTokens.ink,
-                            color:
-                              siteConfig.layoutMode === 'SPLIT_HERO' ? themeTokens.ink : '#fff',
-                          }}
-                        >
-                          <div
-                            className={`grid gap-4 items-center ${
-                              siteConfig.layoutMode === 'SPLIT_HERO' && viewport !== 'mobile'
-                                ? 'grid-cols-2'
-                                : 'grid-cols-1'
-                            }`}
-                          >
-                            <div>
-                              <div
-                                className="text-[10px] font-bold tracking-[0.12em] uppercase"
+                      {sec.type === 'HERO' && (() => {
+                        const hc = HeroConfigSchema.parse(siteConfig.heroConfig ?? {});
+                        const heroEls =
+                          hc.elements.length > 0
+                            ? hc.elements
+                            : getDefaultHeroElements(siteConfig.layoutMode);
+                        const isLightHero =
+                          siteConfig.layoutMode === 'SPLIT_HERO' ||
+                          siteConfig.layoutMode === 'BENTO_COLLAGE' ||
+                          siteConfig.layoutMode === 'CENTERED_LUXURY';
+                        const isTwoCol =
+                          (siteConfig.layoutMode === 'SPLIT_HERO' ||
+                            siteConfig.layoutMode === 'BENTO_COLLAGE') &&
+                          viewport !== 'mobile';
+                        const isCentered =
+                          hc.align === 'CENTER' ||
+                          siteConfig.layoutMode === 'CENTERED_LUXURY';
+                        const previewFrameRadius =
+                          hc.frameStyle === 'ARCH'
+                            ? '90px 90px 6px 6px'
+                            : hc.frameStyle === 'RECTANGLE'
+                              ? '2px'
+                              : previewRadiusPx;
+                        const scrimOp = (hc.scrimOpacity ?? 58) / 100;
+
+                        const renderPrevEl = (elId: string, type: string) => {
+                          const pickEl = (ev: ReactMouseEvent) => {
+                            ev.stopPropagation();
+                            setStudioTab('sections');
+                            setSelectedSectionId(sec.id);
+                            setSelectedHeroElId(elId);
+                          };
+                          if (type === 'STATUS_PILL') {
+                            return (
+                              <span
+                                key={elId}
+                                onClick={pickEl}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold tracking-[0.08em] uppercase border"
                                 style={{
-                                  color:
-                                    siteConfig.layoutMode === 'SPLIT_HERO'
-                                      ? themeTokens.crimson
-                                      : '#E9E4DA',
+                                  borderColor: isLightHero ? themeTokens.line : 'rgba(255,255,255,.3)',
+                                  background: isLightHero ? themeTokens.white : 'rgba(255,255,255,.12)',
                                 }}
                               >
-                                {siteConfig.heroEyebrow.trim() || 'Featured Kitchen'}
-                              </div>
+                                <span className="w-1.5 h-1.5 rounded-full bg-ok" />
+                                {hc.statusPillText.trim() ||
+                                  siteConfig.heroEyebrow.trim() ||
+                                  'Featured Kitchen · Live tables'}
+                              </span>
+                            );
+                          }
+                          if (type === 'HEADLINE') {
+                            return (
                               <div
-                                className="mt-1.5 leading-tight font-semibold"
+                                key={elId}
+                                onClick={pickEl}
+                                className="leading-tight font-semibold"
                                 style={{
                                   fontFamily: previewHeadingCss,
                                   fontSize: viewport === 'mobile' ? 22 : 28,
@@ -2626,20 +2673,49 @@ export function AdminWebsiteCustomizer({
                               >
                                 {previewHeroTitle}
                               </div>
+                            );
+                          }
+                          if (type === 'SUBTITLE') {
+                            return (
                               <p
-                                className="text-[12.5px] mt-1.5"
-                                style={{
-                                  color:
-                                    siteConfig.layoutMode === 'SPLIT_HERO'
-                                      ? themeTokens.stone
-                                      : '#D9D3C8',
-                                }}
+                                key={elId}
+                                onClick={pickEl}
+                                className="text-[12px] opacity-85 max-w-[44ch]"
+                                style={{ color: isLightHero ? themeTokens.stone : '#D9D3C8' }}
                               >
                                 {previewHeroSub}
                               </p>
-                              <div className="flex flex-wrap gap-2 mt-4">
+                            );
+                          }
+                          if (type === 'SEARCH_BAR') {
+                            return (
+                              <div
+                                key={elId}
+                                onClick={pickEl}
+                                className="w-full max-w-[340px] p-1 flex items-center justify-between gap-2 border bg-white text-stone text-[11px]"
+                                style={{
+                                  borderColor: themeTokens.line,
+                                  borderRadius: previewRadiusPx,
+                                }}
+                              >
+                                <span className="px-2 truncate">{hc.searchPlaceholder}</span>
                                 <span
-                                  className="studio-btn px-3.5 py-2 text-[12px] font-semibold text-white"
+                                  className="px-2.5 py-1 text-[10.5px] font-semibold text-white shrink-0"
+                                  style={{
+                                    background: themeTokens.crimson,
+                                    borderRadius: previewBtnRadiusPx,
+                                  }}
+                                >
+                                  Search Menu
+                                </span>
+                              </div>
+                            );
+                          }
+                          if (type === 'CTAS') {
+                            return (
+                              <div key={elId} onClick={pickEl} className="flex flex-wrap gap-2">
+                                <span
+                                  className="studio-btn px-3.5 py-1.5 text-[11.5px] font-semibold"
                                   style={{
                                     background:
                                       siteConfig.buttonStyle === 'OUTLINE'
@@ -2656,48 +2732,241 @@ export function AdminWebsiteCustomizer({
                                   {previewPrimaryCta}
                                 </span>
                                 <span
-                                  className="studio-btn px-3.5 py-2 text-[12px] font-semibold border"
+                                  className="studio-btn px-3.5 py-1.5 text-[11.5px] font-semibold border"
                                   style={{
-                                    borderColor:
-                                      siteConfig.layoutMode === 'SPLIT_HERO'
-                                        ? themeTokens.ink
-                                        : '#fff',
+                                    borderColor: isLightHero ? themeTokens.ink : '#fff',
                                     borderRadius: previewBtnRadiusPx,
                                   }}
                                 >
                                   {previewSecondaryCta}
                                 </span>
                               </div>
-                            </div>
-
-                            {siteConfig.layoutMode === 'SPLIT_HERO' && (
+                            );
+                          }
+                          if (type === 'QUICK_CHIPS') {
+                            const chips =
+                              hc.quickChips.length > 0
+                                ? hc.quickChips
+                                : [{ label: 'Starters', href: '/menu' }, { label: 'Specials', href: '/menu' }, { label: 'Deals', href: '/menu' }];
+                            return (
+                              <div key={elId} onClick={pickEl} className="flex flex-wrap gap-1.5">
+                                {chips.slice(0, 4).map((c, i) => (
+                                  <span
+                                    key={i}
+                                    className="px-2 py-0.5 rounded-full border text-[10.5px] font-semibold"
+                                    style={{
+                                      borderColor: isLightHero ? themeTokens.line : 'rgba(255,255,255,.35)',
+                                      background: isLightHero ? themeTokens.white : 'rgba(255,255,255,.12)',
+                                    }}
+                                  >
+                                    {c.label}
+                                  </span>
+                                ))}
+                              </div>
+                            );
+                          }
+                          if (type === 'TRUST_BADGES') {
+                            const badges =
+                              hc.trustBadges.length > 0
+                                ? hc.trustBadges
+                                : [{ label: '50+ fresh dishes', sublabel: '' }, { label: 'Tables free tonight', sublabel: '' }];
+                            return (
+                              <div key={elId} onClick={pickEl} className="flex flex-wrap gap-3 text-[11px] opacity-85">
+                                {badges.map((b, i) => (
+                                  <span key={i}>
+                                    <b>{b.label}</b> {b.sublabel}
+                                  </span>
+                                ))}
+                              </div>
+                            );
+                          }
+                          if (type === 'PROMO_RIBBON' && (hc.promoRibbonText.trim() || hc.promoRibbonCode.trim())) {
+                            return (
                               <div
-                                className="h-[140px] border overflow-hidden flex items-center justify-center"
+                                key={elId}
+                                onClick={pickEl}
+                                className="px-2.5 py-1 border border-dashed text-[11px] inline-flex items-center gap-2"
                                 style={{
-                                  borderColor: themeTokens.line,
-                                  background: themeTokens.linen,
+                                  borderColor: themeTokens.crimson,
                                   borderRadius: previewRadiusPx,
                                 }}
                               >
-                                {siteConfig.heroImageUrl ? (
-                                  <img
-                                    src={siteConfig.heroImageUrl}
-                                    alt={previewHeroTitle}
-                                    className="w-full h-full object-cover"
-                                  />
-                                ) : (
-                                  <span
-                                    className="text-[11px] font-medium"
-                                    style={{ color: themeTokens.stone }}
-                                  >
-                                    Hero food photo
-                                  </span>
+                                <span>{hc.promoRibbonText || 'Online Offer'}</span>
+                                {hc.promoRibbonCode && (
+                                  <b className="px-1.5 py-0.5 bg-crimson text-white text-[10px] rounded-[2px]">
+                                    {hc.promoRibbonCode}
+                                  </b>
                                 )}
                               </div>
+                            );
+                          }
+                          return null;
+                        };
+
+                        return (
+                          <div
+                            className="p-6 border-b relative overflow-hidden"
+                            style={{
+                              borderColor: themeTokens.line,
+                              background: isLightHero ? themeTokens.canvas : themeTokens.ink,
+                              color: isLightHero ? themeTokens.ink : '#fff',
+                            }}
+                          >
+                            {!isLightHero && hc.videoUrl && (
+                              <video
+                                src={hc.videoUrl}
+                                muted
+                                loop
+                                autoPlay
+                                playsInline
+                                className="absolute inset-0 w-full h-full object-cover"
+                              />
                             )}
+                            {!isLightHero && !hc.videoUrl && (hc.gallerySlides[0]?.imageUrl || siteConfig.heroImageUrl) && (
+                              <img
+                                src={hc.gallerySlides[0]?.imageUrl || siteConfig.heroImageUrl!}
+                                alt={previewHeroTitle}
+                                className="absolute inset-0 w-full h-full object-cover"
+                              />
+                            )}
+                            {!isLightHero && (
+                              <div
+                                className="absolute inset-0"
+                                style={{ background: `rgba(16,15,14,${scrimOp.toFixed(2)})` }}
+                              />
+                            )}
+
+                            <div
+                              className={`relative z-10 grid gap-4 items-center ${
+                                isTwoCol ? 'grid-cols-2' : 'grid-cols-1'
+                              }`}
+                            >
+                              <div
+                                className={`flex flex-col gap-2.5 ${
+                                  isCentered ? 'items-center text-center' : 'items-start text-left'
+                                }`}
+                                style={{
+                                  order: isTwoCol && hc.imageSide === 'LEFT' ? 2 : 0,
+                                }}
+                              >
+                                {heroEls.map((el) =>
+                                  el.visible ? renderPrevEl(el.id, el.type) : null,
+                                )}
+                              </div>
+
+                              {(siteConfig.layoutMode === 'SPLIT_HERO' ||
+                                siteConfig.layoutMode === 'BENTO_COLLAGE' ||
+                                siteConfig.layoutMode === 'CENTERED_LUXURY') && (
+                                <div className="relative">
+                                  {siteConfig.layoutMode === 'BENTO_COLLAGE' ? (
+                                    <div className="grid grid-cols-[1.2fr_1fr] grid-rows-2 gap-1.5 h-[155px]">
+                                      <div
+                                        className="row-span-2 overflow-hidden border"
+                                        style={{
+                                          borderColor: themeTokens.line,
+                                          background: themeTokens.linen,
+                                          borderRadius: previewFrameRadius,
+                                        }}
+                                      >
+                                        {hc.videoUrl ? (
+                                          <video
+                                            src={hc.videoUrl}
+                                            muted
+                                            loop
+                                            autoPlay
+                                            playsInline
+                                            className="w-full h-full object-cover"
+                                          />
+                                        ) : siteConfig.heroImageUrl ? (
+                                          <img
+                                            src={siteConfig.heroImageUrl}
+                                            alt={previewHeroTitle}
+                                            className="w-full h-full object-cover"
+                                          />
+                                        ) : null}
+                                      </div>
+                                      {[1, 2].map((sIdx) => {
+                                        const subImg = hc.gallerySlides[sIdx]?.imageUrl;
+                                        return (
+                                          <div
+                                            key={sIdx}
+                                            className="overflow-hidden border"
+                                            style={{
+                                              borderColor: themeTokens.line,
+                                              background: themeTokens.linen,
+                                              borderRadius: previewRadiusPx,
+                                            }}
+                                          >
+                                            {subImg && (
+                                              <img
+                                                src={subImg}
+                                                alt="Bento collage"
+                                                className="w-full h-full object-cover"
+                                              />
+                                            )}
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  ) : (
+                                    <div
+                                      className="h-[150px] border overflow-hidden flex items-center justify-center"
+                                      style={{
+                                        borderColor: themeTokens.line,
+                                        background: themeTokens.linen,
+                                        borderRadius: previewFrameRadius,
+                                      }}
+                                    >
+                                      {hc.videoUrl ? (
+                                        <video
+                                          src={hc.videoUrl}
+                                          muted
+                                          loop
+                                          autoPlay
+                                          playsInline
+                                          className="w-full h-full object-cover"
+                                        />
+                                      ) : siteConfig.heroImageUrl ? (
+                                        <img
+                                          src={siteConfig.heroImageUrl}
+                                          alt={previewHeroTitle}
+                                          className="w-full h-full object-cover"
+                                        />
+                                      ) : (
+                                        <span
+                                          className="text-[11px] font-medium"
+                                          style={{ color: themeTokens.stone }}
+                                        >
+                                          Hero photo / video
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+
+                                  {heroEls.some((e) => e.type === 'SPOTLIGHT_CARD' && e.visible) &&
+                                    (hc.spotlight.title.trim() || hc.spotlight.enabled) && (
+                                      <div
+                                        className="mt-2 p-2 border bg-white text-ink text-[11px] flex items-center justify-between gap-2"
+                                        style={{
+                                          borderColor: themeTokens.line,
+                                          borderRadius: previewRadiusPx,
+                                        }}
+                                      >
+                                        <div>
+                                          <b className="text-crimson uppercase text-[9.5px] block">
+                                            {hc.spotlight.badge}
+                                          </b>
+                                          <b>{hc.spotlight.title || 'Featured Dish'}</b>
+                                        </div>
+                                        {hc.spotlight.priceLabel && <b>{hc.spotlight.priceLabel}</b>}
+                                      </div>
+                                    )}
+                                </div>
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      )}
+                        );
+                      })()}
 
                       {sec.type === 'HIGHLIGHTS' && (
                         <div

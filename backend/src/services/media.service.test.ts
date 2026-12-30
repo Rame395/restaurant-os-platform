@@ -4,6 +4,7 @@ import { resetEnvCacheForTest } from '../config/env.js';
 import type { RequestContext } from '../tenant/context.js';
 import {
   detectImageType,
+  detectVideoType,
   getTenantMediaObject,
   isAllowedMediaKey,
   listTenantMediaLibrary,
@@ -276,5 +277,25 @@ describe('media.service', () => {
       'Katsu Curry',
       'Hero Banner',
     ]);
+  });
+
+  it('validates MP4/WebM magic bytes and uploads hero videos to tenants/<slug>/videos', async () => {
+    const mp4 = Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32]);
+    const webm = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 0x01, 0x42, 0xf7, 0x81]);
+    expect(detectVideoType(mp4)).toEqual({ contentType: 'video/mp4', ext: 'mp4' });
+    expect(detectVideoType(webm)).toEqual({ contentType: 'video/webm', ext: 'webm' });
+    expect(detectVideoType(PNG_BYTES)).toBeNull();
+    expect(detectVideoType(Buffer.from('<html>video</html>'))).toBeNull();
+
+    const send = vi.fn().mockResolvedValue({});
+    const res = await uploadTenantMedia(
+      makeCtx(),
+      { folder: 'videos', buffer: mp4, originalFilename: 'kitchen.mp4' },
+      { config: SAMPLE_S3, s3Client: { send } },
+    );
+    expect(res.folder).toBe('videos');
+    expect(res.contentType).toBe('video/mp4');
+    expect(res.key).toMatch(/^tenants\/shabankyo\/videos\/\d+-[0-9a-f]+\.mp4$/);
+    expect(isAllowedMediaKey(res.key)).toBe(true);
   });
 });

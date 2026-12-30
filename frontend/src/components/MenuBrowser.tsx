@@ -11,9 +11,13 @@ import { Icon } from './Icon';
 export function MenuBrowser({
   categories,
   initialCategory,
+  initialQuery,
+  initialDealsOnly,
 }: {
   categories: MenuCategoryPublic[];
   initialCategory?: string;
+  initialQuery?: string;
+  initialDealsOnly?: boolean;
 }) {
   const t = useTranslations();
   const locale = useLocale();
@@ -21,9 +25,9 @@ export function MenuBrowser({
   const validInitialCat =
     initialCategory && categories.some((c) => c.key === initialCategory) ? initialCategory : 'all';
   const [activeCat, setActiveCat] = useState<string>(validInitialCat);
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery ?? '');
   const [specialsOnly, setSpecialsOnly] = useState(false);
-  const [dealsOnly, setDealsOnly] = useState(false);
+  const [dealsOnly, setDealsOnly] = useState(Boolean(initialDealsOnly));
   const [sectionsOpen, setSectionsOpen] = useState(false);
   const [callStaffOpen, setCallStaffOpen] = useState(false);
   const tabBarRef = useRef<HTMLDivElement | null>(null);
@@ -39,6 +43,18 @@ export function MenuBrowser({
         : 'all',
     );
   }, [initialCategory, categories]);
+
+  useEffect(() => {
+    if (initialQuery !== undefined) {
+      setQuery(initialQuery);
+    }
+  }, [initialQuery]);
+
+  useEffect(() => {
+    if (initialDealsOnly !== undefined) {
+      setDealsOnly(Boolean(initialDealsOnly));
+    }
+  }, [initialDealsOnly]);
 
   useEffect(() => {
     const bar = tabBarRef.current;

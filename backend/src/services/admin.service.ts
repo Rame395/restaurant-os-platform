@@ -2261,6 +2261,22 @@ function sanitizeOptionalHttpUrl(raw: string | null | undefined, label: string):
   throw new ValidationError(`${label} must start with https:// or http://`);
 }
 
+function sanitizeMediaVideoUrl(raw: string | null | undefined, label = 'Hero video URL'): string | null {
+  if (raw == null) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.length > 2000) {
+    throw new ValidationError(`${label} exceeds maximum allowed length`);
+  }
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return trimmed;
+  }
+  if (/^https?:\/\/\S+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  throw new ValidationError(`${label} must start with https://, http://, or /`);
+}
+
 function sanitizeSafeNavLink(raw: string | null | undefined, fallback = ''): string {
   if (raw == null) return fallback;
   const trimmed = raw.trim();
@@ -2347,6 +2363,57 @@ export async function updateAdminSettings(
             350_000,
             'Hero banner image',
           ),
+          heroConfig: siteConfig.heroConfig
+            ? {
+                ...siteConfig.heroConfig,
+                videoUrl: sanitizeMediaVideoUrl(
+                  siteConfig.heroConfig.videoUrl,
+                  'Hero video URL',
+                ),
+                videoPosterUrl: sanitizeMediaImageUrl(
+                  siteConfig.heroConfig.videoPosterUrl,
+                  350_000,
+                  'Hero video poster',
+                ),
+                primaryCtaHref: sanitizeSafeNavLink(
+                  siteConfig.heroConfig.primaryCtaHref,
+                  '/menu',
+                ),
+                secondaryCtaHref: sanitizeSafeNavLink(
+                  siteConfig.heroConfig.secondaryCtaHref,
+                  '/reservations',
+                ),
+                quickChips: (siteConfig.heroConfig.quickChips ?? []).map((chip) => ({
+                  ...chip,
+                  href: sanitizeSafeNavLink(chip.href, '/menu'),
+                })),
+                spotlight: siteConfig.heroConfig.spotlight
+                  ? {
+                      ...siteConfig.heroConfig.spotlight,
+                      imageUrl: sanitizeMediaImageUrl(
+                        siteConfig.heroConfig.spotlight.imageUrl,
+                        350_000,
+                        'Hero spotlight image',
+                      ),
+                      ctaHref: sanitizeSafeNavLink(
+                        siteConfig.heroConfig.spotlight.ctaHref,
+                        '/menu',
+                      ),
+                    }
+                  : undefined,
+                gallerySlides: (siteConfig.heroConfig.gallerySlides ?? [])
+                  .map((slide, idx) => ({
+                    ...slide,
+                    imageUrl:
+                      sanitizeMediaImageUrl(
+                        slide.imageUrl,
+                        350_000,
+                        `Hero gallery slide #${idx + 1}`,
+                      ) ?? '',
+                  }))
+                  .filter((slide) => slide.imageUrl.length > 0),
+              }
+            : undefined,
           storyImage1Url: sanitizeMediaImageUrl(
             siteConfig.storyImage1Url,
             350_000,

@@ -76,3 +76,20 @@ export async function fetchAdminMediaLibrary(): Promise<MediaLibraryResponse> {
 
   return MediaLibraryResponseSchema.parse(await response.json());
 }
+
+/**
+ * Uploads an MP4 or WebM video file to S3-compatible media storage under the `videos` folder.
+ * Unlike small brand photos, videos are never stored inline in Postgres.
+ */
+export async function uploadAdminVideo(file: File): Promise<MediaUploadResponse> {
+  if (file.size > 15 * 1024 * 1024) {
+    throw new Error('Video file must be 15 MB or smaller for fast hero playback.');
+  }
+  const uploaded = await uploadAdminMedia(file, 'videos');
+  if (!uploaded) {
+    throw new Error(
+      'Cloud media storage (Backblaze B2 / S3) is required to upload videos. Paste an https:// .mp4/.webm URL instead.',
+    );
+  }
+  return uploaded;
+}

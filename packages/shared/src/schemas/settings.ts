@@ -139,8 +139,72 @@ export const THEME_PRESETS: Array<{
   },
 ];
 
-export const HomeLayoutModeSchema = z.enum(['EDITORIAL', 'SPLIT_HERO', 'EXPRESS_MENU']);
+export const HomeLayoutModeSchema = z.enum([
+  'EDITORIAL',
+  'BENTO_COLLAGE',
+  'SPLIT_HERO',
+  'CENTERED_LUXURY',
+  'SLIDESHOW',
+  'EXPRESS_MENU',
+]);
 export type HomeLayoutMode = z.infer<typeof HomeLayoutModeSchema>;
+
+export const HeroElementTypeSchema = z.enum([
+  'STATUS_PILL',
+  'HEADLINE',
+  'SUBTITLE',
+  'SEARCH_BAR',
+  'CTAS',
+  'TRUST_BADGES',
+  'PROMO_RIBBON',
+  'QUICK_CHIPS',
+  'SPOTLIGHT_CARD',
+]);
+export type HeroElementType = z.infer<typeof HeroElementTypeSchema>;
+
+export const HeroFrameStyleSchema = z.enum(['RECTANGLE', 'SOFT', 'ARCH']);
+export type HeroFrameStyle = z.infer<typeof HeroFrameStyleSchema>;
+
+export const HeroFocalPointSchema = z.enum(['TOP', 'CENTER', 'BOTTOM']);
+export type HeroFocalPoint = z.infer<typeof HeroFocalPointSchema>;
+
+export const HeroElementItemSchema = z.object({
+  id: z.string().min(1).max(48),
+  type: HeroElementTypeSchema,
+  visible: z.boolean().default(true),
+});
+export type HeroElementItem = z.infer<typeof HeroElementItemSchema>;
+
+export const HeroSlideItemSchema = z.object({
+  imageUrl: z.string().max(350_000),
+  caption: z.string().trim().max(120).default(''),
+  badge: z.string().trim().max(40).default(''),
+});
+export type HeroSlideItem = z.infer<typeof HeroSlideItemSchema>;
+
+export const HeroTrustBadgeSchema = z.object({
+  label: z.string().trim().min(1).max(60),
+  sublabel: z.string().trim().max(40).default(''),
+});
+export type HeroTrustBadge = z.infer<typeof HeroTrustBadgeSchema>;
+
+export const HeroQuickChipSchema = z.object({
+  label: z.string().trim().min(1).max(36),
+  href: z.string().trim().min(1).max(300),
+});
+export type HeroQuickChip = z.infer<typeof HeroQuickChipSchema>;
+
+export const HeroSpotlightSchema = z.object({
+  enabled: z.boolean().default(false),
+  badge: z.string().trim().max(40).default("Chef's Pick"),
+  title: z.string().trim().max(80).default(''),
+  subtitle: z.string().trim().max(120).default(''),
+  priceLabel: z.string().trim().max(24).default(''),
+  imageUrl: z.string().max(350_000).nullable().default(null),
+  ctaLabel: z.string().trim().max(32).default('Order now'),
+  ctaHref: z.string().trim().max(300).default('/menu'),
+});
+export type HeroSpotlight = z.infer<typeof HeroSpotlightSchema>;
 
 export const SiteFontPairingSchema = z.enum([
   'EDITORIAL_SERIF',
@@ -334,8 +398,50 @@ export const SitePrincipleSchema = z.object({
 });
 export type SitePrinciple = z.infer<typeof SitePrincipleSchema>;
 
+export const HeroConfigSchema = z.object({
+  elements: z.array(HeroElementItemSchema).max(12).default([]),
+  highlightWord: z.string().trim().max(40).default(''),
+  align: SiteBlockAlignSchema.default('LEFT'),
+  scrimOpacity: z.number().int().min(15).max(85).default(58),
+  imageSide: SiteImagePositionSchema.default('RIGHT'),
+  frameStyle: HeroFrameStyleSchema.default('SOFT'),
+  focalPoint: HeroFocalPointSchema.default('CENTER'),
+  videoUrl: z.string().max(2000).nullable().default(null),
+  videoPosterUrl: z.string().max(350_000).nullable().default(null),
+  showLiveStatus: z.boolean().default(true),
+  statusPillText: z.string().trim().max(80).default(''),
+  searchPlaceholder: z.string().trim().max(80).default('Search dishes, curries, momos, vegan…'),
+  promoRibbonText: z.string().trim().max(120).default(''),
+  promoRibbonCode: z.string().trim().max(24).default(''),
+  primaryCtaHref: z.string().trim().max(300).default('/menu'),
+  secondaryCtaHref: z.string().trim().max(300).default('/reservations'),
+  trustBadges: z.array(HeroTrustBadgeSchema).max(4).default([]),
+  quickChips: z.array(HeroQuickChipSchema).max(6).default([]),
+  spotlight: HeroSpotlightSchema.default({}),
+  gallerySlides: z.array(HeroSlideItemSchema).max(5).default([]),
+});
+export type HeroConfig = z.infer<typeof HeroConfigSchema>;
+
+export function getDefaultHeroElements(mode: HomeLayoutMode = 'EDITORIAL'): HeroElementItem[] {
+  const showSearch = mode === 'EXPRESS_MENU';
+  const showChips = mode === 'EXPRESS_MENU';
+  const showSpotlight = mode === 'SPLIT_HERO' || mode === 'BENTO_COLLAGE';
+  return [
+    { id: 'he-status', type: 'STATUS_PILL', visible: true },
+    { id: 'he-headline', type: 'HEADLINE', visible: true },
+    { id: 'he-subtitle', type: 'SUBTITLE', visible: true },
+    { id: 'he-search', type: 'SEARCH_BAR', visible: showSearch },
+    { id: 'he-ctas', type: 'CTAS', visible: true },
+    { id: 'he-chips', type: 'QUICK_CHIPS', visible: showChips },
+    { id: 'he-badges', type: 'TRUST_BADGES', visible: true },
+    { id: 'he-ribbon', type: 'PROMO_RIBBON', visible: false },
+    { id: 'he-spotlight', type: 'SPOTLIGHT_CARD', visible: showSpotlight },
+  ];
+}
+
 export const SiteConfigSchema = z.object({
   layoutMode: HomeLayoutModeSchema.default('EDITORIAL'),
+  heroConfig: HeroConfigSchema.default({}),
   fontPairing: SiteFontPairingSchema.default('EDITORIAL_SERIF'),
   headingFont: SiteHeadingFontSchema.nullable().default(null),
   bodyFont: SiteBodyFontSchema.nullable().default(null),

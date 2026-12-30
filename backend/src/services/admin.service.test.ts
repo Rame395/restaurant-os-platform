@@ -1156,4 +1156,151 @@ describe('admin.service', () => {
     expect(saved.siteConfig.customPages[0]?.sections).toHaveLength(4);
     expect(saved.siteConfig.customPages[0]?.sections[0]?.type).toBe('RICH_SPLIT');
   });
+
+  it('persists dynamic heroConfig with 6 templates, videoUrl, search bar, and blocks unsafe URLs', async () => {
+    let persistedSiteConfig: Record<string, unknown> | null = null;
+    const ctx = makeCtx({
+      settings: {
+        findUnique: vi.fn().mockImplementation(async () => ({
+          id: 'default',
+          name: 'Sakura Kitchen',
+          tagline: 'Fresh',
+          phone: '01234567890',
+          email: 'hello@sakura.local',
+          addressLine1: '10 High St',
+          cityPostcode: 'SW1A 1AA',
+          country: 'UK',
+          vatNumber: null,
+          vatRateBp: 2000,
+          currency: 'GBP',
+          currencySymbol: '£',
+          pricesIncludeVat: true,
+          bookingMinutes: 120,
+          bookingSlotIntervalMin: 30,
+          bookingCutoffMin: 30,
+          noShowGraceMin: 20,
+          autoAcceptOnlineOrders: true,
+          requireTableCleaning: false,
+          allowGuestTablePick: true,
+          kdsWarnMinutes: 15,
+          kdsLateMinutes: 25,
+          kdsCompletedHideMinutes: 10,
+          displayFadeMinutes: 5,
+          retentionDays: 365,
+          timezone: 'Europe/London',
+          themeTokens: {
+            canvas: '#F9F6F0',
+            linen: '#F1ECE1',
+            white: '#FFFFFF',
+            crimson: '#9E1B1B',
+            crimsonDark: '#7F1515',
+            ink: '#1A1918',
+            stone: '#66615A',
+            line: '#DDD6C9',
+            ok: '#2E6F40',
+            reserved: '#B4690E',
+            occupied: '#9E1B1B',
+            ready: '#1D4ED8',
+          },
+          guestHubConfig: {},
+          printConfig: {},
+          siteConfig: persistedSiteConfig ?? {},
+          qrOrderGuardConfig: {},
+          socialLinks: {},
+        })),
+      },
+      featureFlags: {
+        findUnique: vi.fn().mockResolvedValue({
+          publicSite: true,
+          kds: true,
+          waiterPad: true,
+          printStation: true,
+          hallScreen: true,
+          onlineOrdering: true,
+          reservations: true,
+          offers: true,
+          story: true,
+          stripe: false,
+          threeHero: false,
+          floor360: true,
+          guestHub: true,
+          serviceCalls: true,
+        }),
+      },
+      $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
+        fn({
+          settings: {
+            update: vi.fn().mockImplementation(async ({ data }) => {
+              persistedSiteConfig = data.siteConfig as Record<string, unknown>;
+              return {};
+            }),
+          },
+          auditLog: { create: vi.fn().mockResolvedValue({}) },
+        }),
+      ),
+    });
+
+    await expect(
+      updateAdminSettings(ctx, {
+        siteConfig: {
+          heroConfig: {
+            videoUrl: 'javascript:alert(1)',
+          },
+        } as never,
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+
+    await expect(
+      updateAdminSettings(ctx, {
+        siteConfig: {
+          heroConfig: {
+            quickChips: [{ label: 'Bad', href: 'javascript:evil()' }],
+          },
+        } as never,
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+
+    const saved = await updateAdminSettings(ctx, {
+      siteConfig: {
+        layoutMode: 'BENTO_COLLAGE',
+        heroConfig: {
+          elements: [
+            { id: 'he-search', type: 'SEARCH_BAR', visible: true },
+            { id: 'he-headline', type: 'HEADLINE', visible: true },
+          ],
+          highlightWord: 'Wood-Fired',
+          align: 'LEFT',
+          scrimOpacity: 62,
+          imageSide: 'RIGHT',
+          frameStyle: 'ARCH',
+          focalPoint: 'TOP',
+          videoUrl: 'https://cdn.example.com/tenants/sakura/videos/kitchen.mp4',
+          videoPosterUrl: 'https://cdn.example.com/poster.jpg',
+          searchPlaceholder: 'Search ramen, gyoza, vegan…',
+          quickChips: [{ label: 'Ramen', href: '/menu?cat=noodles' }],
+          spotlight: {
+            enabled: true,
+            badge: "Chef's Pick",
+            title: 'Jhol Momo',
+            priceLabel: '£8.50',
+            imageUrl: 'https://cdn.example.com/jhol.jpg',
+            ctaLabel: 'Order now',
+            ctaHref: '/menu?q=momo',
+          },
+          gallerySlides: [
+            { imageUrl: 'https://cdn.example.com/slide1.jpg', caption: 'Dining Room', badge: 'Warm' },
+          ],
+        },
+      } as never,
+    });
+
+    expect(saved.siteConfig.layoutMode).toBe('BENTO_COLLAGE');
+    expect(saved.siteConfig.heroConfig.highlightWord).toBe('Wood-Fired');
+    expect(saved.siteConfig.heroConfig.videoUrl).toBe(
+      'https://cdn.example.com/tenants/sakura/videos/kitchen.mp4',
+    );
+    expect(saved.siteConfig.heroConfig.quickChips).toHaveLength(1);
+    expect(saved.siteConfig.heroConfig.spotlight.title).toBe('Jhol Momo');
+    expect(saved.siteConfig.heroConfig.gallerySlides).toHaveLength(1);
+  });
 });

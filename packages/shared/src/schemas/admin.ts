@@ -636,7 +636,14 @@ export type AdminAuditLogResponse = z.infer<typeof AdminAuditLogResponseSchema>;
 
 /* ---------- Media Storage Uploads (S3-compatible) ---------- */
 
-export const MediaFolderSchema = z.enum(['dishes', 'floors', 'panoramas', 'hub', 'brand']);
+export const MediaFolderSchema = z.enum([
+  'dishes',
+  'floors',
+  'panoramas',
+  'hub',
+  'brand',
+  'videos',
+]);
 export type MediaFolder = z.infer<typeof MediaFolderSchema>;
 
 export const MediaUploadResponseSchema = z.object({
