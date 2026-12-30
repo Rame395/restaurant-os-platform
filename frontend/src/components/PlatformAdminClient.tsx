@@ -85,6 +85,13 @@ function hasCustomModules(flags: FeatureFlags | undefined, plan: PlanTier): bool
   return TENANT_MODULE_META.some((m) => flags[m.key] !== preset[m.key]);
 }
 
+function getMonogram(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return 'RS';
+  if (words.length === 1) return words[0]!.slice(0, 2).toUpperCase();
+  return `${words[0]![0]!}${words[1]![0]!}`.toUpperCase();
+}
+
 function ModulePicker({
   plan,
   flags,
@@ -108,13 +115,13 @@ function ModulePicker({
   };
   const publicMods = TENANT_MODULE_META.filter((m) => m.group === 'PUBLIC');
   const opsMods = TENANT_MODULE_META.filter((m) => m.group === 'OPERATIONS');
+  const enabledCount = TENANT_MODULE_META.filter((m) => flags[m.key]).length;
 
   return (
-    <div className="p-3 bg-canvas border border-line rounded-[4px] grid gap-3">
+    <div className="p-4 bg-canvas border border-line rounded-[6px] grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[12px] font-bold uppercase tracking-[0.08em] text-stone">
-          Allowed Modules &amp; Pages ({TENANT_MODULE_META.filter((m) => flags[m.key]).length}/
-          {TENANT_MODULE_META.length})
+        <span className="text-[13px] font-semibold text-ink num">
+          Modules &amp; pages · {enabledCount} / {TENANT_MODULE_META.length} active
         </span>
         <div className="flex items-center gap-1.5">
           <button
@@ -122,29 +129,29 @@ function ModulePicker({
             className="mini"
             onClick={() => onChange({ ...PLATFORM_PLAN_PRESETS[plan] })}
           >
-            Reset to {plan}
+            Reset to {plan[0] + plan.slice(1).toLowerCase()}
           </button>
           <button type="button" className="mini" onClick={toggleAll}>
-            {allEnabled ? 'Clear All' : 'Select All'}
+            {allEnabled ? 'Clear all' : 'Select all'}
           </button>
         </div>
       </div>
 
       <div>
-        <div className="text-[11px] font-bold uppercase tracking-[0.08em] text-stone mb-1.5">
-          Public Website &amp; Guest Pages
+        <div className="text-[12px] font-medium text-stone mb-2">
+          Public website &amp; guest pages
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
           {publicMods.map((m) => {
             const on = flags[m.key];
             return (
               <label
                 key={m.key}
                 title={m.description}
-                className={`flex items-center gap-2 px-2.5 py-2 rounded-[4px] border text-[12.5px] font-semibold cursor-pointer select-none transition-colors ${
+                className={`flex items-center gap-2.5 px-3 py-2 rounded-[6px] border text-[12.5px] font-medium cursor-pointer select-none transition-colors ${
                   on
-                    ? 'bg-ink border-ink text-white'
-                    : 'bg-white border-line text-ink hover:border-ink'
+                    ? 'bg-white border-ink text-ink'
+                    : 'bg-canvas border-line text-stone hover:border-ink/50'
                 }`}
               >
                 <input
@@ -161,20 +168,20 @@ function ModulePicker({
       </div>
 
       <div>
-        <div className="text-[11px] font-bold uppercase tracking-[0.08em] text-stone mb-1.5">
-          Staff &amp; Operations
+        <div className="text-[12px] font-medium text-stone mb-2">
+          Staff &amp; operations
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
           {opsMods.map((m) => {
             const on = flags[m.key];
             return (
               <label
                 key={m.key}
                 title={m.description}
-                className={`flex items-center gap-2 px-2.5 py-2 rounded-[4px] border text-[12.5px] font-semibold cursor-pointer select-none transition-colors ${
+                className={`flex items-center gap-2.5 px-3 py-2 rounded-[6px] border text-[12.5px] font-medium cursor-pointer select-none transition-colors ${
                   on
-                    ? 'bg-ink border-ink text-white'
-                    : 'bg-white border-line text-ink hover:border-ink'
+                    ? 'bg-white border-ink text-ink'
+                    : 'bg-canvas border-line text-stone hover:border-ink/50'
                 }`}
               >
                 <input
@@ -637,21 +644,27 @@ export function PlatformAdminClient() {
     );
   }
 
+  const publicModTotal = useMemo(
+    () => TENANT_MODULE_META.filter((m) => m.group === 'PUBLIC').length,
+    [],
+  );
+  const opsModTotal = useMemo(
+    () => TENANT_MODULE_META.filter((m) => m.group === 'OPERATIONS').length,
+    [],
+  );
+
   return (
     <div className="min-h-screen bg-linen flex flex-col">
-      {/* Uses .staffbar / .sbtn / .sp from globals.css */}
+      {/* Top control bar */}
       <header className="staffbar">
         <BrandLogo className="w-8 h-8 shrink-0" inverted />
-        <b className="uppercase whitespace-nowrap">PLATFORM CONTROL PLANE</b>
-        <span
-          className="hidden md:inline-flex items-center px-2 py-0.5 rounded-[4px] text-[11px] font-bold uppercase tracking-[0.06em]"
-          style={{
-            background: '#2E2B28',
-            color: '#D9D3C8',
-            border: '1px solid #4A4642',
-          }}
-        >
-          {data?.metrics.realtime.redisConnected ? 'Redis Bus' : 'Single-Node Bus'}
+        <b className="whitespace-nowrap font-semibold text-[15px]">Platform Console</b>
+        <span className="hidden md:inline-flex items-center gap-1.5 text-[12px] text-[#D9D3C8] pl-1">
+          <span
+            className="w-2 h-2 rounded-full"
+            style={{ background: data?.metrics.realtime.redisConnected ? '#4ADE80' : '#9E978E' }}
+          />
+          {data?.metrics.realtime.redisConnected ? 'Redis bus' : 'Single-node'}
         </span>
 
         <div className="sp">
@@ -664,7 +677,7 @@ export function PlatformAdminClient() {
               setOnboardOpen(true);
             }}
           >
-            <span>+ Onboard Restaurant</span>
+            <span>+ Onboard restaurant</span>
           </button>
           <button
             type="button"
@@ -696,7 +709,7 @@ export function PlatformAdminClient() {
 
       <main className="admin-wrap">
         {flash && (
-          <div className="p-3.5 border border-ok bg-white text-ok rounded-[4px] font-semibold text-[13.5px] flex items-center justify-between gap-2">
+          <div className="p-3.5 border border-ok bg-white text-ok rounded-[6px] font-medium text-[13.5px] flex items-center justify-between gap-2">
             <span>{flash}</span>
             <button
               type="button"
@@ -709,7 +722,7 @@ export function PlatformAdminClient() {
           </div>
         )}
         {error && (
-          <div className="p-3.5 border border-crimson bg-white text-crimson rounded-[4px] font-semibold text-[13.5px] flex items-center justify-between gap-2">
+          <div className="p-3.5 border border-crimson bg-white text-crimson rounded-[6px] font-medium text-[13.5px] flex items-center justify-between gap-2">
             <span>{error}</span>
             <button
               type="button"
@@ -724,113 +737,106 @@ export function PlatformAdminClient() {
 
         {data && (
           <>
-            {/* KPI Summary Row */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-              <div className="panel" style={{ padding: 18 }}>
-                <small className="text-[11px] font-bold uppercase tracking-[0.12em] text-stone block">
-                  Restaurants
-                </small>
-                <div className="font-serif text-[28px] leading-tight text-ink mt-1">
+            {/* Unified Metrics Strip */}
+            <div className="bg-white border border-line rounded-[6px] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 lg:divide-x divide-line">
+              <div className="p-5 grid gap-1">
+                <span className="text-[12px] font-medium text-stone">Restaurants</span>
+                <div className="font-serif text-[26px] font-semibold leading-tight text-ink num">
                   {tenantSummary.active}{' '}
-                  <span className="text-[14px] font-sans text-stone font-semibold">
-                    / {data.tenants.length} active
+                  <span className="text-[14px] font-sans font-normal text-stone">
+                    of {data.tenants.length} active
                   </span>
                 </div>
-                {tenantSummary.suspended > 0 && (
-                  <p className="text-[12px] text-crimson font-semibold mt-1">
-                    {tenantSummary.suspended} suspended
-                  </p>
-                )}
+                <span
+                  className={`text-[12px] font-medium ${
+                    tenantSummary.suspended > 0 ? 'text-crimson' : 'text-ok'
+                  }`}
+                >
+                  {tenantSummary.suspended > 0
+                    ? `${tenantSummary.suspended} suspended`
+                    : 'All operating normally'}
+                </span>
               </div>
 
-              <div className="panel" style={{ padding: 18 }}>
-                <small className="text-[11px] font-bold uppercase tracking-[0.12em] text-stone block">
-                  SaaS Tiers
-                </small>
-                <div className="font-serif text-[22px] leading-tight text-ink mt-1.5">
+              <div className="p-5 grid gap-1">
+                <span className="text-[12px] font-medium text-stone">Plan mix</span>
+                <div className="font-serif text-[26px] font-semibold leading-tight text-ink num">
                   {tenantSummary.pro} Pro · {tenantSummary.enterprise} Ent
                 </div>
-                <p className="text-[12px] text-stone mt-1">{tenantSummary.starter} Starter</p>
+                <span className="text-[12px] text-stone num">
+                  {tenantSummary.starter} Starter plan
+                </span>
               </div>
 
-              <div className="panel" style={{ padding: 18 }}>
-                <small className="text-[11px] font-bold uppercase tracking-[0.12em] text-stone block">
-                  Tenant DB Pool
-                </small>
-                <div className="font-serif text-[28px] leading-tight text-ink mt-1">
+              <div className="p-5 grid gap-1">
+                <span className="text-[12px] font-medium text-stone">Database pool</span>
+                <div className="font-serif text-[26px] font-semibold leading-tight text-ink num">
                   {data.metrics.pool.size}
                 </div>
-                <p className="text-[12px] text-stone mt-1">Dedicated Postgres clients cached</p>
+                <span className="text-[12px] text-stone">Dedicated Postgres clients cached</span>
               </div>
 
-              <div className="panel" style={{ padding: 18 }}>
-                <small className="text-[11px] font-bold uppercase tracking-[0.12em] text-stone block">
-                  Realtime &amp; Uptime
-                </small>
-                <div className="font-serif text-[28px] leading-tight text-ink mt-1">
-                  {data.metrics.realtime.activeSubscribers}{' '}
-                  <span className="text-[14px] font-sans text-stone font-semibold">SSE</span>
+              <div className="p-5 grid gap-1">
+                <span className="text-[12px] font-medium text-stone">Realtime &amp; API</span>
+                <div className="font-serif text-[26px] font-semibold leading-tight text-ink num">
+                  {data.metrics.realtime.activeSubscribers} SSE · {data.metrics.http.totalRequests}{' '}
+                  <span className="text-[14px] font-sans font-normal text-stone">req</span>
                 </div>
-                <p className="text-[12px] text-stone mt-1">
-                  API up {formatUptime(data.metrics.http.uptimeSec)}
-                </p>
-              </div>
-
-              <div className="panel" style={{ padding: 18 }}>
-                <small className="text-[11px] font-bold uppercase tracking-[0.12em] text-stone block">
-                  API Requests
-                </small>
-                <div className="font-serif text-[28px] leading-tight text-ink mt-1">
-                  {data.metrics.http.totalRequests}
-                </div>
-                <p
-                  className={`text-[12px] font-semibold mt-1 ${
+                <span
+                  className={`text-[12px] font-medium num ${
                     data.metrics.http.totalErrors5xx > 0 ? 'text-crimson' : 'text-ok'
                   }`}
                 >
+                  Up {formatUptime(data.metrics.http.uptimeSec)} ·{' '}
                   {data.metrics.http.totalErrors5xx} server 5xx errors
-                </p>
+                </span>
               </div>
             </div>
 
-            {/* Tenants Directory */}
-            <div className="panel grid gap-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
+            {/* Directory Header & Filters */}
+            <div className="grid gap-4 pt-1">
+              <div className="flex flex-wrap items-end justify-between gap-4">
                 <div>
-                  <h1 className="h3" style={{ marginBottom: 2 }}>
-                    Registered Restaurants ({filteredTenants.length})
-                  </h1>
-                  <p className="text-[13px] text-stone">
-                    Each restaurant runs on an isolated PostgreSQL database and routes by hostname or slug.
+                  <div className="flex items-baseline gap-2.5">
+                    <h1 className="h3" style={{ marginBottom: 0 }}>
+                      Registered restaurants
+                    </h1>
+                    <span className="text-[13px] font-mono text-stone num">
+                      {filteredTenants.length}
+                    </span>
+                  </div>
+                  <p className="text-[13px] text-stone mt-1">
+                    Each restaurant runs on an isolated PostgreSQL database and routes by hostname
+                    or slug
                   </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
                   <input
                     className="inp"
-                    style={{ width: 220, height: 38 }}
+                    style={{ width: 210, height: 36, fontSize: 13.5 }}
                     type="search"
-                    placeholder="Search name, slug, domain…"
+                    placeholder="Search name, slug, domain"
                     value={searchQ}
                     onChange={(e) => setSearchQ(e.target.value)}
                     aria-label="Search tenants"
                   />
+                  <div className="seg sm" style={{ width: 'auto' }}>
+                    {(['ALL', 'ACTIVE', 'SUSPENDED'] as const).map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        className={statusFilter === st ? 'active' : ''}
+                        style={{ height: 36, padding: '0 12px', fontSize: 12.5 }}
+                        onClick={() => setStatusFilter(st)}
+                      >
+                        {st === 'ALL' ? 'All' : st === 'ACTIVE' ? 'Active' : 'Suspended'}
+                      </button>
+                    ))}
+                  </div>
                   <select
                     className="inp"
-                    style={{ width: 128, height: 38 }}
-                    value={statusFilter}
-                    onChange={(e) =>
-                      setStatusFilter(e.target.value as 'ALL' | 'ACTIVE' | 'SUSPENDED')
-                    }
-                    aria-label="Filter by status"
-                  >
-                    <option value="ALL">All statuses</option>
-                    <option value="ACTIVE">Active only</option>
-                    <option value="SUSPENDED">Suspended</option>
-                  </select>
-                  <select
-                    className="inp"
-                    style={{ width: 128, height: 38 }}
+                    style={{ width: 124, height: 36, fontSize: 13 }}
                     value={planFilter}
                     onChange={(e) => setPlanFilter(e.target.value as 'ALL' | PlanTier)}
                     aria-label="Filter by plan"
@@ -843,41 +849,75 @@ export function PlatformAdminClient() {
                 </div>
               </div>
 
-              <div style={{ overflowX: 'auto' }}>
-                <table className="hist">
-                  <thead>
-                    <tr>
-                      <th>Restaurant</th>
-                      <th>Domains &amp; Quick Open</th>
-                      <th>SaaS Tier &amp; Included Modules</th>
-                      <th>Status</th>
-                      <th className="r">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredTenants.length === 0 ? (
-                      <tr>
-                        <td colSpan={5} className="tk-empty">
-                          No restaurants match your current filters.
-                        </td>
-                      </tr>
-                    ) : (
-                      filteredTenants.map((t) => {
-                        const effectiveFlags =
-                          t.featureFlags ??
-                          data.planFeaturePresets?.[t.plan] ??
-                          PLATFORM_PLAN_PRESETS[t.plan];
-                        const isCustom = hasCustomModules(effectiveFlags, t.plan);
-                        const launchOrigin = buildTenantOrigin(t);
-                        return (
-                          <tr key={t.id}>
-                            <td style={{ verticalAlign: 'top' }}>
-                              <div className="font-bold text-[15px] text-ink">{t.name}</div>
-                              <div className="text-[12.5px] font-mono text-crimson font-semibold mt-0.5">
-                                @{t.slug}
+              {/* Clean Tenant Card Stack */}
+              {filteredTenants.length === 0 ? (
+                <div className="bg-white border border-line rounded-[6px] p-10 text-center text-[14px] text-stone">
+                  No restaurants match your current filters.
+                </div>
+              ) : (
+                <div className="grid gap-3">
+                  {filteredTenants.map((t) => {
+                    const effectiveFlags =
+                      t.featureFlags ??
+                      data.planFeaturePresets?.[t.plan] ??
+                      PLATFORM_PLAN_PRESETS[t.plan];
+                    const isCustom = hasCustomModules(effectiveFlags, t.plan);
+                    const launchOrigin = buildTenantOrigin(t);
+                    const enabledTotal = TENANT_MODULE_META.filter(
+                      (m) => effectiveFlags[m.key],
+                    ).length;
+                    const enabledPublic = TENANT_MODULE_META.filter(
+                      (m) => m.group === 'PUBLIC' && effectiveFlags[m.key],
+                    ).length;
+                    const enabledOps = TENANT_MODULE_META.filter(
+                      (m) => m.group === 'OPERATIONS' && effectiveFlags[m.key],
+                    ).length;
+                    const pct = Math.round((enabledTotal / TENANT_MODULE_META.length) * 100);
+                    const primaryDomain =
+                      t.domains.find((d) => d.isPrimary)?.hostname ??
+                      t.domains[0]?.hostname ??
+                      null;
+                    const extraDomainsCount = Math.max(0, t.domains.length - 1);
+
+                    return (
+                      <article
+                        key={t.id}
+                        className="bg-white border border-line rounded-[6px] overflow-hidden"
+                      >
+                        {/* Top Row: Identity · Module Summary · Controls */}
+                        <div className="px-5 py-4 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+                          {/* Identity */}
+                          <div className="flex items-start gap-3.5 min-w-0 xl:w-[32%]">
+                            <div
+                              className="w-10 h-10 rounded-[6px] bg-canvas border border-line flex items-center justify-center font-serif font-bold text-[14px] text-ink shrink-0"
+                              title={t.id}
+                            >
+                              {getMonogram(t.name)}
+                            </div>
+                            <div className="min-w-0 grid gap-0.5">
+                              <div className="flex items-center gap-2.5 flex-wrap">
+                                <h2 className="text-[16px] font-semibold text-ink truncate">
+                                  {t.name}
+                                </h2>
+                                <span
+                                  className={`inline-flex items-center gap-1.5 text-[12px] font-medium ${
+                                    t.status === 'ACTIVE' ? 'text-ok' : 'text-res'
+                                  }`}
+                                >
+                                  <span
+                                    className="w-2 h-2 rounded-full"
+                                    style={{
+                                      background:
+                                        t.status === 'ACTIVE' ? 'var(--ok)' : 'var(--res)',
+                                    }}
+                                  />
+                                  {t.status === 'ACTIVE' ? 'Active' : 'Suspended'}
+                                </span>
                               </div>
-                              <div className="text-[11px] text-stone mt-1 flex items-center gap-1.5">
-                                <span>
+                              <div className="text-[12.5px] text-stone flex items-center gap-2 flex-wrap">
+                                <span className="font-mono text-crimson">@{t.slug}</span>
+                                <span>·</span>
+                                <span className="num">
                                   Added{' '}
                                   {new Date(t.createdAt).toLocaleDateString('en-GB', {
                                     day: '2-digit',
@@ -885,129 +925,135 @@ export function PlatformAdminClient() {
                                     year: 'numeric',
                                   })}
                                 </span>
-                                <span>·</span>
-                                <span title={t.id} className="font-mono">
-                                  {t.id.slice(0, 10)}…
-                                </span>
                               </div>
-                            </td>
+                            </div>
+                          </div>
 
-                            <td style={{ verticalAlign: 'top' }}>
-                              {t.domains.length > 0 ? (
-                                <div className="flex flex-wrap gap-1.5 mb-2">
-                                  {t.domains.map((d) => (
-                                    <span
-                                      key={d.id}
-                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-canvas border border-line text-[12px] font-mono text-ink"
-                                    >
-                                      {d.hostname}
-                                      {d.isPrimary && (
-                                        <span className="text-[10px] font-sans font-bold text-ok uppercase">
-                                          Primary
-                                        </span>
-                                      )}
-                                    </span>
-                                  ))}
-                                </div>
-                              ) : (
-                                <div className="text-[12px] text-stone mb-2">
-                                  No custom hostname mapped yet
-                                </div>
-                              )}
-
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                {launchOrigin ? (
-                                  <>
-                                    {(
-                                      [
-                                        ['Site', '/'],
-                                        ['Admin', '/admin'],
-                                        ['POS', '/pos'],
-                                        ['Hub', '/hub'],
-                                      ] as const
-                                    ).map(([label, path]) => (
-                                      <a
-                                        key={label}
-                                        href={`${launchOrigin}${path}`}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="mini"
-                                      >
-                                        {label} ↗
-                                      </a>
-                                    ))}
-                                  </>
-                                ) : (
-                                  <span className="text-[11.5px] text-stone">
-                                    Map a domain (e.g. <code>{t.slug}.localhost</code>) to open directly
-                                  </span>
-                                )}
-                              </div>
-                            </td>
-
-                            <td style={{ verticalAlign: 'top' }}>
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <select
-                                  className="inp"
-                                  aria-label={`Plan for ${t.slug}`}
-                                  disabled={busyId === t.id}
-                                  value={t.plan}
-                                  style={{ height: 34, width: 144 }}
-                                  onChange={(e) =>
-                                    void handleUpdateTenant(t.id, {
-                                      plan: e.target.value as PlanTier,
-                                    })
-                                  }
-                                >
-                                  <option value="STARTER">STARTER</option>
-                                  <option value="PRO">PRO</option>
-                                  <option value="ENTERPRISE">ENTERPRISE</option>
-                                </select>
-                                {isCustom && (
-                                  <span className="px-1.5 py-0.5 rounded-[3px] bg-crimson text-white text-[10px] font-bold uppercase tracking-[0.06em]">
-                                    Custom
-                                  </span>
-                                )}
-                              </div>
-                              <div className="flex flex-wrap gap-1 mt-2">
-                                {TENANT_MODULE_META.filter((m) => effectiveFlags[m.key]).map((m) => (
-                                  <span
-                                    key={m.key}
-                                    className="px-1.5 py-0.5 rounded-[3px] bg-linen border border-line text-[10.5px] font-bold text-ink"
-                                  >
-                                    {m.shortLabel}
-                                  </span>
-                                ))}
-                              </div>
-                            </td>
-
-                            <td style={{ verticalAlign: 'top' }}>
-                              <span
-                                className={`pill ${t.status === 'ACTIVE' ? 'paid' : 'unpaid'}`}
-                              >
-                                {t.status}
+                          {/* Compact Module Coverage Meter */}
+                          <button
+                            type="button"
+                            onClick={() => void openModulesModal(t)}
+                            className="text-left grid gap-1.5 xl:w-[24%] group"
+                            title="Click to customize website pages & staff modules"
+                          >
+                            <div className="flex items-center justify-between gap-2 text-[12.5px]">
+                              <span className="font-medium text-ink group-hover:text-crimson transition-colors num">
+                                {enabledTotal} of {TENANT_MODULE_META.length} modules
                               </span>
-                            </td>
+                              {isCustom && (
+                                <span className="px-1.5 py-0.5 rounded-[3px] bg-canvas border border-crimson text-crimson text-[10.5px] font-semibold">
+                                  Custom
+                                </span>
+                              )}
+                            </div>
+                            <div className="h-[5px] w-full bg-linen rounded-[3px] overflow-hidden">
+                              <div
+                                className="h-full bg-ink transition-[width] duration-200"
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                            <div className="text-[11.5px] text-stone num">
+                              Site {enabledPublic}/{publicModTotal} · Staff {enabledOps}/
+                              {opsModTotal}
+                            </div>
+                          </button>
 
-                            <td className="r" style={{ verticalAlign: 'top', whiteSpace: 'nowrap' }}>
-                              <div className="inline-flex items-center gap-1.5">
+                          {/* Action Controls */}
+                          <div className="flex flex-wrap items-center gap-2 xl:justify-end">
+                            <select
+                              className="inp"
+                              aria-label={`Plan for ${t.slug}`}
+                              disabled={busyId === t.id}
+                              value={t.plan}
+                              style={{ height: 34, width: 126, fontSize: 13 }}
+                              onChange={(e) =>
+                                void handleUpdateTenant(t.id, {
+                                  plan: e.target.value as PlanTier,
+                                })
+                              }
+                            >
+                              <option value="STARTER">Starter</option>
+                              <option value="PRO">Pro</option>
+                              <option value="ENTERPRISE">Enterprise</option>
+                            </select>
+
+                            <button
+                              type="button"
+                              className="h-[34px] px-3 rounded-[4px] border border-line bg-white hover:border-ink text-[12.5px] font-medium text-ink transition-colors"
+                              onClick={() => void openModulesModal(t)}
+                            >
+                              Modules
+                            </button>
+
+                            <button
+                              type="button"
+                              className="h-[34px] px-3 rounded-[4px] border border-line bg-white hover:border-ink text-[12.5px] font-medium text-ink transition-colors num"
+                              onClick={() => {
+                                setDomainError(null);
+                                setNewHostname('');
+                                setNewIsPrimary(false);
+                                setDomainModalTenantId(t.id);
+                              }}
+                            >
+                              Domains ({t.domains.length})
+                            </button>
+
+                            <button
+                              type="button"
+                              className="h-[34px] px-3 rounded-[4px] border border-line bg-white hover:border-ink text-[12.5px] font-medium text-ink transition-colors"
+                              onClick={() => void openResetOwnerModal(t)}
+                            >
+                              Reset owner
+                            </button>
+
+                            {t.status === 'ACTIVE' ? (
+                              <button
+                                type="button"
+                                className="h-[34px] px-3 rounded-[4px] border border-crimson/50 bg-white hover:border-crimson text-[12.5px] font-medium text-crimson transition-colors"
+                                disabled={busyId === t.id}
+                                onClick={() => setSuspendTarget(t)}
+                              >
+                                Suspend
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="h-[34px] px-3.5 rounded-[4px] bg-crimson hover:bg-crimson-d text-white text-[12.5px] font-medium transition-colors"
+                                disabled={busyId === t.id}
+                                onClick={() =>
+                                  void handleUpdateTenant(t.id, { status: 'ACTIVE' })
+                                }
+                              >
+                                Activate
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Bottom Bar: Domain Routing + Clean Quick-Open Links */}
+                        <div className="px-5 py-2.5 bg-canvas border-t border-line flex flex-wrap items-center justify-between gap-3 text-[12.5px]">
+                          <div className="flex items-center gap-2 min-w-0">
+                            {primaryDomain ? (
+                              <>
+                                <span
+                                  className="w-2 h-2 rounded-full shrink-0"
+                                  style={{ background: 'var(--ok)' }}
+                                />
+                                <span className="font-mono text-ink truncate">
+                                  {primaryDomain}
+                                </span>
+                                {extraDomainsCount > 0 && (
+                                  <span className="text-stone num">
+                                    +{extraDomainsCount} more
+                                  </span>
+                                )}
+                              </>
+                            ) : (
+                              <>
+                                <span className="text-stone">No domain mapped</span>
                                 <button
                                   type="button"
-                                  className="mini"
-                                  onClick={() => void openModulesModal(t)}
-                                >
-                                  Modules
-                                </button>
-                                <button
-                                  type="button"
-                                  className="mini"
-                                  onClick={() => void openResetOwnerModal(t)}
-                                >
-                                  Reset Owner
-                                </button>
-                                <button
-                                  type="button"
-                                  className="mini"
+                                  className="text-crimson font-medium underline"
                                   onClick={() => {
                                     setDomainError(null);
                                     setNewHostname('');
@@ -1015,39 +1061,40 @@ export function PlatformAdminClient() {
                                     setDomainModalTenantId(t.id);
                                   }}
                                 >
-                                  Domains ({t.domains.length})
+                                  Map domain
                                 </button>
-                                {t.status === 'ACTIVE' ? (
-                                  <button
-                                    type="button"
-                                    className="mini"
-                                    style={{ color: 'var(--crimson)', borderColor: 'var(--crimson)' }}
-                                    disabled={busyId === t.id}
-                                    onClick={() => setSuspendTarget(t)}
-                                  >
-                                    Suspend
-                                  </button>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    className="btn sm"
-                                    disabled={busyId === t.id}
-                                    onClick={() =>
-                                      void handleUpdateTenant(t.id, { status: 'ACTIVE' })
-                                    }
-                                  >
-                                    Activate
-                                  </button>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                              </>
+                            )}
+                          </div>
+
+                          {launchOrigin && (
+                            <div className="flex items-center gap-4">
+                              {(
+                                [
+                                  ['Site', '/'],
+                                  ['Admin', '/admin'],
+                                  ['POS', '/pos'],
+                                  ['Guest Hub', '/hub'],
+                                ] as const
+                              ).map(([label, path]) => (
+                                <a
+                                  key={label}
+                                  href={`${launchOrigin}${path}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="text-stone hover:text-ink font-medium transition-colors whitespace-nowrap"
+                                >
+                                  {label} ↗
+                                </a>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </>
         )}
