@@ -494,4 +494,79 @@ describe('order.service', () => {
     );
     expect(sessionCreateMock).not.toHaveBeenCalled();
   });
+
+  it('charges active dish offer priceMinor instead of base priceMinor on server-created orders', async () => {
+    const orderCreateMock = vi.fn().mockImplementation(async ({ data }) => ({
+      id: 'ord-offer',
+      orderNumber: data.orderNumber,
+      publicToken: data.publicToken,
+      status: data.status,
+      subtotalMinor: data.subtotalMinor,
+      discountMinor: data.discountMinor,
+      discountLabel: data.discountLabel,
+      vatMinor: data.vatMinor,
+      totalMinor: data.totalMinor,
+      createdAt: new Date('2026-12-30T12:00:00.000Z'),
+    }));
+
+    const txMock = {
+      orderSequence: {
+        upsert: vi.fn().mockResolvedValue({ id: 'default', lastNumber: 1099 }),
+      },
+      order: {
+        create: orderCreateMock,
+      },
+    };
+
+    const ctx = {
+      tenant: {
+        id: 't1',
+        name: 'Shabankyo',
+        slug: 'shabankyo',
+        domain: null,
+        plan: 'PRO',
+        status: 'ACTIVE',
+        databaseUrlEncrypted: 'unused',
+      },
+      db: {
+        featureFlags: { findUnique: vi.fn().mockResolvedValue({ onlineOrdering: true }) },
+        settings: {
+          findUnique: vi.fn().mockResolvedValue({ vatRateBp: 2000, pricesIncludeVat: true }),
+        },
+        menuItem: {
+          findMany: vi.fn().mockResolvedValue([
+            {
+              id: 'item-deal',
+              name: 'Chicken Momo',
+              priceMinor: 1000,
+              offerPriceMinor: 750,
+              offerPercentOff: null,
+              offerLabel: 'Lunch Deal',
+              offerStartsAt: null,
+              offerEndsAt: null,
+              isAvailable: true,
+              prepStation: 'WOK',
+              allergens: [],
+              modifierGroups: [],
+            },
+          ]),
+        },
+        $transaction: vi.fn(async (cb: (tx: typeof txMock) => Promise<unknown>) => cb(txMock)),
+      } as unknown as RequestContext['db'],
+      user: null,
+      requestId: 'req-offer',
+      ip: '127.0.0.1',
+    } satisfies RequestContext;
+
+    const result = await createOnlineOrder(ctx, {
+      type: 'COLLECTION',
+      guestName: 'Alex Offer',
+      guestPhone: '07700900111',
+      lines: [{ menuItemId: 'item-deal', qty: 2, selectedOptionIds: [] }],
+    });
+
+    // 2 x 750 = 1500
+    expect(result.subtotalMinor).toBe(1500);
+    expect(result.totalMinor).toBe(1500);
+  });
 });

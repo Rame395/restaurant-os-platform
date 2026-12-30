@@ -33,6 +33,8 @@ export const MenuItemPublicSchema = z.object({
   name: z.string(),
   description: z.string().nullable(),
   priceMinor: z.number().int().nullable(),
+  originalPriceMinor: z.number().int().nullable().optional(),
+  offerBadge: z.string().nullable().optional(),
   subgroup: z.string().nullable(),
   isAvailable: z.boolean(),
   isSpecial: z.boolean(),

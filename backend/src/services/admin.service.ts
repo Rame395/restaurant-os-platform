@@ -24,6 +24,7 @@ import {
   PrintConfigSchema,
   QrOrderGuardConfigSchema,
   resolveEffectivePermissions,
+  resolveMenuItemPricing,
   SiteConfigSchema,
   SocialLinksSchema,
   TableQrLinkResponseSchema,
@@ -174,6 +175,11 @@ function serializeAdminMenuItem(item: {
   name: string;
   description: string | null;
   priceMinor: number | null;
+  offerPriceMinor?: number | null;
+  offerPercentOff?: number | null;
+  offerLabel?: string | null;
+  offerStartsAt?: Date | null;
+  offerEndsAt?: Date | null;
   subgroup: string | null;
   hasProtein: boolean;
   hasBase: boolean;
@@ -193,6 +199,7 @@ function serializeAdminMenuItem(item: {
     item.translations && typeof item.translations === 'object' && !Array.isArray(item.translations)
       ? (item.translations as Record<string, string>)
       : {};
+  const pricing = resolveMenuItemPricing(item);
   return AdminMenuItemViewSchema.parse({
     id: item.id,
     slug: item.slug,
@@ -202,6 +209,14 @@ function serializeAdminMenuItem(item: {
     name: item.name,
     description: item.description,
     priceMinor: item.priceMinor,
+    offerPriceMinor: item.offerPriceMinor ?? null,
+    offerPercentOff: item.offerPercentOff ?? null,
+    offerLabel: item.offerLabel ?? null,
+    offerStartsAt: item.offerStartsAt ? item.offerStartsAt.toISOString() : null,
+    offerEndsAt: item.offerEndsAt ? item.offerEndsAt.toISOString() : null,
+    effectivePriceMinor: pricing.effectivePriceMinor,
+    hasActiveOffer: pricing.hasActiveOffer,
+    offerBadge: pricing.offerBadge,
     subgroup: item.subgroup,
     hasProtein: item.hasProtein,
     hasBase: item.hasBase,
@@ -216,6 +231,37 @@ function serializeAdminMenuItem(item: {
     translations,
     modifierGroupIds: (item.modifierGroups ?? []).map((m) => m.modifierGroupId),
   });
+}
+
+function normalizeMenuOfferInput(input: AdminMenuItemInput) {
+  const rawPrice = input.priceMinor ?? null;
+  const offerPriceMinor = input.offerPriceMinor ?? null;
+  const offerPercentOff = offerPriceMinor == null ? (input.offerPercentOff ?? null) : null;
+
+  if (offerPriceMinor != null) {
+    if (rawPrice == null || rawPrice <= 0) {
+      throw new ValidationError('Set a regular dish price before adding an offer price');
+    }
+    if (offerPriceMinor >= rawPrice) {
+      throw new ValidationError('Offer price must be lower than the regular price');
+    }
+  }
+
+  const offerLabel = input.offerLabel?.trim() || null;
+  const offerStartsAt = input.offerStartsAt ? new Date(input.offerStartsAt) : null;
+  const offerEndsAt = input.offerEndsAt ? new Date(input.offerEndsAt) : null;
+
+  if (offerStartsAt && offerEndsAt && offerEndsAt.getTime() <= offerStartsAt.getTime()) {
+    throw new ValidationError('Offer end time must be after start time');
+  }
+
+  return {
+    offerPriceMinor,
+    offerPercentOff,
+    offerLabel,
+    offerStartsAt,
+    offerEndsAt,
+  };
 }
 
 async function resolveAndSyncModifierLinks(
@@ -356,6 +402,7 @@ export async function createMenuItem(
 ): Promise<AdminMenuItemView> {
   const imageUrl = sanitizeDishImageUrl(input.imageUrl);
   const translations = normalizeTranslations(input.translations);
+  const offerData = normalizeMenuOfferInput(input);
 
   const category = await ctx.db.menuCategory.findUnique({ where: { id: input.categoryId } });
   if (!category) throw new NotFoundError('Menu category not found');
@@ -384,6 +431,11 @@ export async function createMenuItem(
         name: input.name,
         description: input.description || null,
         priceMinor: input.priceMinor ?? null,
+        offerPriceMinor: offerData.offerPriceMinor,
+        offerPercentOff: offerData.offerPercentOff,
+        offerLabel: offerData.offerLabel,
+        offerStartsAt: offerData.offerStartsAt,
+        offerEndsAt: offerData.offerEndsAt,
         subgroup: input.subgroup || null,
         imageUrl,
         translations,
@@ -438,6 +490,7 @@ export async function updateMenuItem(
   input: AdminMenuItemInput,
 ): Promise<AdminMenuItemView> {
   const imageUrl = sanitizeDishImageUrl(input.imageUrl);
+  const offerData = normalizeMenuOfferInput(input);
   const existing = await ctx.db.menuItem.findUnique({ where: { id } });
   if (!existing) throw new NotFoundError('Menu item not found');
 
@@ -457,6 +510,11 @@ export async function updateMenuItem(
         name: input.name,
         description: input.description || null,
         priceMinor: input.priceMinor ?? null,
+        offerPriceMinor: offerData.offerPriceMinor,
+        offerPercentOff: offerData.offerPercentOff,
+        offerLabel: offerData.offerLabel,
+        offerStartsAt: offerData.offerStartsAt,
+        offerEndsAt: offerData.offerEndsAt,
         subgroup: input.subgroup || null,
         ...(input.imageUrl !== undefined ? { imageUrl } : {}),
         ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),

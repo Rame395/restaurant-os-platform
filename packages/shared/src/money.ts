@@ -105,3 +105,107 @@ export function formatMoney(
   const abs = Math.abs(safe) / 100;
   return `${negative ? '-' : ''}${currencySymbol}${abs.toFixed(fractionDigits)}`;
 }
+
+export interface MenuItemOfferFields {
+  priceMinor: number | null;
+  offerPriceMinor?: number | null;
+  offerPercentOff?: number | null;
+  offerLabel?: string | null;
+  offerStartsAt?: Date | string | null;
+  offerEndsAt?: Date | string | null;
+}
+
+export interface ResolvedMenuItemPricing {
+  effectivePriceMinor: number | null;
+  originalPriceMinor: number | null;
+  hasActiveOffer: boolean;
+  offerBadge: string | null;
+  savingsMinor: number;
+}
+
+function toEpochMs(v: Date | string | null | undefined): number | null {
+  if (v == null) return null;
+  const ms = v instanceof Date ? v.getTime() : Date.parse(v);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/**
+ * Resolves the active sell price and promotional badge for a menu item,
+ * taking optional sale price, percentage off, and start/end schedule into account.
+ */
+export function resolveMenuItemPricing(
+  item: MenuItemOfferFields,
+  now: Date = new Date(),
+): ResolvedMenuItemPricing {
+  const base = item.priceMinor;
+  if (base == null || base <= 0) {
+    return {
+      effectivePriceMinor: base,
+      originalPriceMinor: null,
+      hasActiveOffer: false,
+      offerBadge: null,
+      savingsMinor: 0,
+    };
+  }
+
+  const nowMs = now.getTime();
+  const startMs = toEpochMs(item.offerStartsAt);
+  const endMs = toEpochMs(item.offerEndsAt);
+  const inSchedule =
+    (startMs === null || nowMs >= startMs) && (endMs === null || nowMs < endMs);
+
+  if (!inSchedule) {
+    return {
+      effectivePriceMinor: base,
+      originalPriceMinor: null,
+      hasActiveOffer: false,
+      offerBadge: null,
+      savingsMinor: 0,
+    };
+  }
+
+  let saleMinor: number | null = null;
+  let computedPct: number | null = null;
+
+  if (
+    item.offerPriceMinor != null &&
+    Number.isInteger(item.offerPriceMinor) &&
+    item.offerPriceMinor >= 0 &&
+    item.offerPriceMinor < base
+  ) {
+    saleMinor = item.offerPriceMinor;
+    computedPct = Math.max(1, Math.round(((base - saleMinor) / base) * 100));
+  } else if (
+    item.offerPercentOff != null &&
+    item.offerPercentOff >= 1 &&
+    item.offerPercentOff <= 90
+  ) {
+    const pct = Math.round(item.offerPercentOff);
+    const discounted = Math.max(0, Math.round((base * (100 - pct)) / 100));
+    if (discounted < base) {
+      saleMinor = discounted;
+      computedPct = pct;
+    }
+  }
+
+  if (saleMinor === null || saleMinor >= base) {
+    return {
+      effectivePriceMinor: base,
+      originalPriceMinor: null,
+      hasActiveOffer: false,
+      offerBadge: null,
+      savingsMinor: 0,
+    };
+  }
+
+  const trimmedLabel = item.offerLabel?.trim() || '';
+  const offerBadge = trimmedLabel || `${computedPct}% off`;
+
+  return {
+    effectivePriceMinor: saleMinor,
+    originalPriceMinor: base,
+    hasActiveOffer: true,
+    offerBadge,
+    savingsMinor: base - saleMinor,
+  };
+}

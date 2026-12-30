@@ -5,6 +5,7 @@ import {
   HeldTicketsListResponseSchema,
   KitchenOrdersResponseSchema,
   PrintJobLineSnapshotSchema,
+  resolveMenuItemPricing,
   StaffOrderViewSchema,
   type CreateHeldTicketRequest,
   type HeldTicket,
@@ -239,7 +240,7 @@ async function preparePosLinesAndTotals(
       }
       baseMinor = line.askPriceMinor;
     } else {
-      baseMinor = item.priceMinor;
+      baseMinor = resolveMenuItemPricing(item).effectivePriceMinor ?? item.priceMinor;
     }
 
     const unitPriceMinor = baseMinor + extraMinor;

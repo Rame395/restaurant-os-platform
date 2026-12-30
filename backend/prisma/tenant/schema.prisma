@@ -299,6 +299,11 @@ model MenuItem {
   name           String
   description    String?
   priceMinor     Int?                    // null = "Ask us" price confirmed by staff
+  offerPriceMinor Int?
+  offerPercentOff Int?
+  offerLabel      String?
+  offerStartsAt   DateTime?
+  offerEndsAt     DateTime?
   subgroup       String?
   hasProtein     Boolean                 @default(false)
   hasBase        Boolean                 @default(false)

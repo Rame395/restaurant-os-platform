@@ -26,10 +26,19 @@ export function HomeSpecials({ specials }: { specials: MenuItemPublic[] }) {
           />
           <div className="row">
             <h3>{m.name}</h3>
-            <span className="price">
-              {m.priceMinor == null
-                ? t('ask')
-                : formatMoney(m.priceMinor, settings.currencySymbol)}
+            <span className="price inline-flex items-baseline gap-1.5">
+              {m.priceMinor == null ? (
+                t('ask')
+              ) : (
+                <>
+                  <span>{formatMoney(m.priceMinor, settings.currencySymbol)}</span>
+                  {m.originalPriceMinor != null && (
+                    <span className="price-orig">
+                      {formatMoney(m.originalPriceMinor, settings.currencySymbol)}
+                    </span>
+                  )}
+                </>
+              )}
             </span>
           </div>
         </button>

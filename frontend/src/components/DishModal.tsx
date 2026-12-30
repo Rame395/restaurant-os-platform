@@ -147,6 +147,22 @@ export function DishModal() {
             />
           )}
 
+          {activeDish.priceMinor != null && (
+            <div className="flex items-center gap-2 mb-3">
+              <strong className="text-[18px] font-semibold text-ink num">
+                {formatMoney(activeDish.priceMinor, settings.currencySymbol)}
+              </strong>
+              {activeDish.originalPriceMinor != null && (
+                <span className="price-orig">
+                  {formatMoney(activeDish.originalPriceMinor, settings.currencySymbol)}
+                </span>
+              )}
+              {activeDish.offerBadge && (
+                <span className="offer-chip">{activeDish.offerBadge}</span>
+              )}
+            </div>
+          )}
+
           {activeDish.description && (
             <p className="text-[14px] text-stone mb-4 leading-relaxed">{activeDish.description}</p>
           )}

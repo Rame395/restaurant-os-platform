@@ -1,4 +1,8 @@
-import { PublicMenuResponseSchema, type PublicMenuResponse } from '@shabankyo/shared';
+import {
+  PublicMenuResponseSchema,
+  resolveMenuItemPricing,
+  type PublicMenuResponse,
+} from '@shabankyo/shared';
 import type { RequestContext } from '../tenant/context.js';
 
 function getTodayInTimezone(timezone: string): string {
@@ -78,14 +82,18 @@ export async function getPublicMenu(ctx: RequestContext): Promise<PublicMenuResp
     noteKey: cat.noteKey,
     sortOrder: cat.sortOrder,
     translations: (cat.translations ?? {}) as Record<string, string>,
-    items: cat.items.map((item) => ({
-      id: item.id,
-      slug: item.slug,
-      categoryKey: cat.key,
-      name: item.name,
-      description: item.description,
-      priceMinor: item.priceMinor,
-      subgroup: item.subgroup,
+    items: cat.items.map((item) => {
+      const pricing = resolveMenuItemPricing(item);
+      return {
+        id: item.id,
+        slug: item.slug,
+        categoryKey: cat.key,
+        name: item.name,
+        description: item.description,
+        priceMinor: pricing.effectivePriceMinor,
+        originalPriceMinor: pricing.originalPriceMinor,
+        offerBadge: pricing.offerBadge,
+        subgroup: item.subgroup,
       isAvailable: item.isAvailable,
       isSpecial: item.isSpecial,
       stockRemaining: item.stockRemaining ?? null,
@@ -111,7 +119,8 @@ export async function getPublicMenu(ctx: RequestContext): Promise<PublicMenuResp
           translations: (opt.translations ?? {}) as Record<string, string>,
         })),
       })),
-    })),
+    };
+    }),
   }));
 
   const dishCount = formattedCategories.reduce((sum, c) => sum + c.items.length, 0);

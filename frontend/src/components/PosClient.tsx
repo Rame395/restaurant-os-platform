@@ -350,6 +350,14 @@ export function PosClient() {
     [allItems],
   );
 
+  const dealsCount = useMemo(
+    () =>
+      allItems.filter(
+        (i) => i.isAvailable && Boolean(i.offerBadge && i.originalPriceMinor != null),
+      ).length,
+    [allItems],
+  );
+
   const categoryColorIndex = useMemo(() => {
     const map = new Map<string, number>();
     categories.forEach((c, idx) => map.set(c.key, idx % 8));
@@ -368,7 +376,9 @@ export function PosClient() {
     const q = posSearch.trim().toLowerCase();
     return allItems.filter((m) => {
       if (!eightySixMode && !m.isAvailable) return false;
-      if (posCat === '__specials__') {
+      if (posCat === '__deals__') {
+        if (!(m.offerBadge && m.originalPriceMinor != null)) return false;
+      } else if (posCat === '__specials__') {
         if (!m.isSpecial) return false;
       } else if (posCat !== 'all' && m.categoryKey !== posCat) {
         return false;
@@ -383,7 +393,9 @@ export function PosClient() {
     if (!q) return [];
     return allItems.filter((m) => {
       if (m.isAvailable) return false;
-      if (posCat === '__specials__') {
+      if (posCat === '__deals__') {
+        if (!(m.offerBadge && m.originalPriceMinor != null)) return false;
+      } else if (posCat === '__specials__') {
         if (!m.isSpecial) return false;
       } else if (posCat !== 'all' && m.categoryKey !== posCat) {
         return false;
@@ -1164,6 +1176,19 @@ export function PosClient() {
                   {allItems.filter((i) => i.isAvailable).length}
                 </span>
               </button>
+              {dealsCount > 0 && (
+                <button
+                  type="button"
+                  className={`pos-cat-btn${posCat === '__deals__' ? ' active' : ''}`}
+                  onClick={() => setPosCat('__deals__')}
+                >
+                  <span className="pos-cat-name">
+                    <span className="pos-cat-dot pdot-1" aria-hidden="true" />
+                    <span>Deals</span>
+                  </span>
+                  <span className="pos-cat-cnt">{dealsCount}</span>
+                </button>
+              )}
               {specialCount > 0 && (
                 <button
                   type="button"
@@ -1218,7 +1243,14 @@ export function PosClient() {
                               : 'Set price'}
                           </span>
                         ) : (
-                          <span>{formatMoney(m.priceMinor, sym)}</span>
+                          <>
+                            <span>{formatMoney(m.priceMinor, sym)}</span>
+                            {m.originalPriceMinor != null && (
+                              <small className="price-orig">
+                                {formatMoney(m.originalPriceMinor, sym)}
+                              </small>
+                            )}
+                          </>
                         )}
                       </div>
                     );
@@ -1229,6 +1261,9 @@ export function PosClient() {
                       </small>
                     ) : (
                       <div className="flex items-center gap-1">
+                        {!showPhotos && m.offerBadge && (
+                          <small className="offer-chip">{m.offerBadge}</small>
+                        )}
                         {hasOptions && <small className="pbtn-opts">Options</small>}
                         {m.stockRemaining != null &&
                           m.stockRemaining > 0 &&
@@ -1271,8 +1306,18 @@ export function PosClient() {
                                   {getDishInitials(m.name)}
                                 </div>
                               )}
-                              {m.isSpecial && !eightySixMode && (
-                                <small className="pbtn-special-badge">Special</small>
+                              {!eightySixMode && m.offerBadge ? (
+                                <small
+                                  className="pbtn-special-badge"
+                                  style={{ background: 'var(--crimson)' }}
+                                >
+                                  {m.offerBadge}
+                                </small>
+                              ) : (
+                                m.isSpecial &&
+                                !eightySixMode && (
+                                  <small className="pbtn-special-badge">Special</small>
+                                )
                               )}
                               {ticketQty > 0 && !eightySixMode && (
                                 <span className="pbtn-qty pbtn-qty-overlay">{ticketQty}</span>
@@ -2276,7 +2321,9 @@ export function PosClient() {
             <div className="ov-body">
               {(modalDish.imageUrl ||
                 modalDish.description ||
-                modalDish.allergens.length > 0) && (
+                modalDish.allergens.length > 0 ||
+                modalDish.offerBadge ||
+                modalDish.originalPriceMinor != null) && (
                 <div className="dish-info-strip">
                   {modalDish.imageUrl && (
                     <img
@@ -2286,6 +2333,22 @@ export function PosClient() {
                     />
                   )}
                   <div className="min-w-0 flex-1">
+                    {(modalDish.offerBadge || modalDish.originalPriceMinor != null) &&
+                      modalDish.priceMinor != null && (
+                        <div className="flex items-center gap-2 mb-1">
+                          <strong className="text-[14px] font-semibold text-crimson num">
+                            {formatMoney(modalDish.priceMinor, sym)}
+                          </strong>
+                          {modalDish.originalPriceMinor != null && (
+                            <span className="price-orig">
+                              {formatMoney(modalDish.originalPriceMinor, sym)}
+                            </span>
+                          )}
+                          {modalDish.offerBadge && (
+                            <span className="offer-chip">{modalDish.offerBadge}</span>
+                          )}
+                        </div>
+                      )}
                     {modalDish.description && (
                       <p className="text-[12.5px] text-stone leading-snug">
                         {modalDish.description}

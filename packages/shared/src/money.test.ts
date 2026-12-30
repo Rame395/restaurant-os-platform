@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calculateTotalsMinor, formatMoney } from './money.js';
+import { calculateTotalsMinor, formatMoney, resolveMenuItemPricing } from './money.js';
 
 describe('calculateTotalsMinor', () => {
   it('calculates VAT-inclusive totals with no discount or service', () => {
@@ -60,5 +60,77 @@ describe('formatMoney', () => {
     expect(formatMoney(999)).toBe('£9.99');
     expect(formatMoney(0)).toBe('£0.00');
     expect(formatMoney(-150)).toBe('-£1.50');
+  });
+});
+
+describe('resolveMenuItemPricing', () => {
+  it('returns regular price when no offer is configured', () => {
+    const res = resolveMenuItemPricing({ priceMinor: 999 });
+    expect(res).toEqual({
+      effectivePriceMinor: 999,
+      originalPriceMinor: null,
+      hasActiveOffer: false,
+      offerBadge: null,
+      savingsMinor: 0,
+    });
+  });
+
+  it('applies fixed offerPriceMinor with auto percentage or custom label', () => {
+    const auto = resolveMenuItemPricing({ priceMinor: 1000, offerPriceMinor: 750 });
+    expect(auto.effectivePriceMinor).toBe(750);
+    expect(auto.originalPriceMinor).toBe(1000);
+    expect(auto.hasActiveOffer).toBe(true);
+    expect(auto.offerBadge).toBe('25% off');
+    expect(auto.savingsMinor).toBe(250);
+
+    const custom = resolveMenuItemPricing({
+      priceMinor: 1000,
+      offerPriceMinor: 799,
+      offerLabel: 'Lunch Deal',
+    });
+    expect(custom.offerBadge).toBe('Lunch Deal');
+  });
+
+  it('applies offerPercentOff and respects start/end schedule', () => {
+    const now = new Date('2026-12-30T12:00:00.000Z');
+    const active = resolveMenuItemPricing(
+      {
+        priceMinor: 999,
+        offerPercentOff: 20,
+        offerStartsAt: '2026-12-30T10:00:00.000Z',
+        offerEndsAt: '2026-12-30T16:00:00.000Z',
+      },
+      now,
+    );
+    expect(active.effectivePriceMinor).toBe(799);
+    expect(active.offerBadge).toBe('20% off');
+
+    const future = resolveMenuItemPricing(
+      {
+        priceMinor: 999,
+        offerPercentOff: 20,
+        offerStartsAt: '2026-12-30T15:00:00.000Z',
+      },
+      now,
+    );
+    expect(future.hasActiveOffer).toBe(false);
+    expect(future.effectivePriceMinor).toBe(999);
+
+    const expired = resolveMenuItemPricing(
+      {
+        priceMinor: 999,
+        offerPercentOff: 20,
+        offerEndsAt: '2026-12-30T11:00:00.000Z',
+      },
+      now,
+    );
+    expect(expired.hasActiveOffer).toBe(false);
+  });
+
+  it('ignores invalid offerPriceMinor >= base priceMinor', () => {
+    const res = resolveMenuItemPricing({ priceMinor: 999, offerPriceMinor: 999 });
+    expect(res.hasActiveOffer).toBe(false);
+    expect(res.effectivePriceMinor).toBe(999);
+    expect(res.originalPriceMinor).toBeNull();
   });
 });

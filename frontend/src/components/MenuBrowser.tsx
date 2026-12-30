@@ -23,6 +23,7 @@ export function MenuBrowser({
   const [activeCat, setActiveCat] = useState<string>(validInitialCat);
   const [query, setQuery] = useState('');
   const [specialsOnly, setSpecialsOnly] = useState(false);
+  const [dealsOnly, setDealsOnly] = useState(false);
   const [sectionsOpen, setSectionsOpen] = useState(false);
   const [callStaffOpen, setCallStaffOpen] = useState(false);
   const tabBarRef = useRef<HTMLDivElement | null>(null);
@@ -71,6 +72,16 @@ export function MenuBrowser({
     [categories],
   );
 
+  const dealsCount = useMemo(
+    () =>
+      categories.reduce(
+        (sum, c) =>
+          sum + c.items.filter((i) => Boolean(i.offerBadge && i.originalPriceMinor != null)).length,
+        0,
+      ),
+    [categories],
+  );
+
   const qtyByItemId = useMemo(() => {
     const map: Record<string, number> = {};
     for (const line of basket.lines) {
@@ -87,6 +98,7 @@ export function MenuBrowser({
         const catTitle = c.translations[locale] || c.name;
         const items = c.items.filter((item) => {
           if (specialsOnly && !item.isSpecial) return false;
+          if (dealsOnly && !(item.offerBadge && item.originalPriceMinor != null)) return false;
           if (!q) return true;
           return (
             item.name.toLowerCase().includes(q) ||
@@ -98,19 +110,20 @@ export function MenuBrowser({
         return { ...c, items };
       })
       .filter((c) => c.items.length > 0);
-  }, [categories, activeCat, query, specialsOnly, locale]);
+  }, [categories, activeCat, query, specialsOnly, dealsOnly, locale]);
 
   const visibleDishCount = useMemo(
     () => filteredCategories.reduce((sum, c) => sum + c.items.length, 0),
     [filteredCategories],
   );
 
-  const isFiltered = Boolean(query.trim() || specialsOnly || activeCat !== 'all');
+  const isFiltered = Boolean(query.trim() || specialsOnly || dealsOnly || activeCat !== 'all');
 
   const resetFilters = () => {
     setActiveCat('all');
     setQuery('');
     setSpecialsOnly(false);
+    setDealsOnly(false);
   };
 
   const hintFor = (item: MenuItemPublic): string => {
@@ -156,8 +169,9 @@ export function MenuBrowser({
         <div className="dish-body">
           <div className="dish-title-row">
             <h3>{item.name}</h3>
-            {(item.isSpecial || !item.isAvailable) && (
+            {(item.isSpecial || !item.isAvailable || item.offerBadge) && (
               <div className="dish-badges">
+                {item.offerBadge && <span className="offer-chip">{item.offerBadge}</span>}
                 {item.isSpecial && <span className="dish-badge special">Special</span>}
                 {!item.isAvailable && <span className="dish-badge sold">{t('unavailable')}</span>}
               </div>
@@ -168,8 +182,13 @@ export function MenuBrowser({
             {item.priceMinor == null ? (
               <span className="askp">{t('ask')}</span>
             ) : (
-              <span className="price">
-                {formatMoney(item.priceMinor, settings.currencySymbol)}
+              <span className="price inline-flex items-baseline gap-1.5 flex-wrap">
+                <span>{formatMoney(item.priceMinor, settings.currencySymbol)}</span>
+                {item.originalPriceMinor != null && (
+                  <span className="price-orig">
+                    {formatMoney(item.originalPriceMinor, settings.currencySymbol)}
+                  </span>
+                )}
               </span>
             )}
             {settings.featureFlags.onlineOrdering && (
@@ -249,6 +268,17 @@ export function MenuBrowser({
               )}
             </label>
 
+            {dealsCount > 0 && (
+              <button
+                type="button"
+                className={`mfilter-pill ${dealsOnly ? 'active' : ''}`}
+                aria-pressed={dealsOnly}
+                onClick={() => setDealsOnly((v) => !v)}
+              >
+                Deals ({dealsCount})
+              </button>
+            )}
+
             {hasAnySpecials && (
               <button
                 type="button"
@@ -288,6 +318,7 @@ export function MenuBrowser({
             <span>
               Showing <b className="num">{visibleDishCount}</b>{' '}
               {visibleDishCount === 1 ? 'dish' : 'dishes'}
+              {dealsOnly ? ' · Deals' : ''}
               {specialsOnly ? ' · Specials' : ''}
               {query.trim() ? ` · “${query.trim()}”` : ''}
             </span>

@@ -187,12 +187,26 @@ function PermissionPicker({
   );
 }
 
+function toDatetimeLocalValue(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 function createEmptyDishForm(defaultCategoryId = '') {
   return {
     categoryId: defaultCategoryId,
     name: '',
     description: '',
     pricePounds: '',
+    offerMode: 'NONE' as 'NONE' | 'PRICE' | 'PERCENT',
+    offerPricePounds: '',
+    offerPercentOff: '15',
+    offerLabel: '',
+    offerStartsAt: '',
+    offerEndsAt: '',
     subgroup: '',
     sortOrder: '',
     stockRemaining: '',
@@ -565,11 +579,25 @@ export function AdminClient() {
 
   const loadDishIntoComposer = (item: AdminMenuItemView, asDuplicate = false) => {
     setEditingDishId(asDuplicate ? null : item.id);
+    const offerMode: 'NONE' | 'PRICE' | 'PERCENT' =
+      item.offerPriceMinor != null
+        ? 'PRICE'
+        : item.offerPercentOff != null
+          ? 'PERCENT'
+          : 'NONE';
     setDishForm({
       categoryId: item.categoryId,
       name: asDuplicate ? `${item.name} (Copy)` : item.name,
       description: item.description ?? '',
       pricePounds: item.priceMinor != null ? (item.priceMinor / 100).toFixed(2) : '',
+      offerMode,
+      offerPricePounds:
+        item.offerPriceMinor != null ? (item.offerPriceMinor / 100).toFixed(2) : '',
+      offerPercentOff:
+        item.offerPercentOff != null ? String(item.offerPercentOff) : '15',
+      offerLabel: item.offerLabel ?? '',
+      offerStartsAt: toDatetimeLocalValue(item.offerStartsAt),
+      offerEndsAt: toDatetimeLocalValue(item.offerEndsAt),
       subgroup: item.subgroup ?? '',
       sortOrder: asDuplicate ? '' : String(item.sortOrder),
       stockRemaining: item.stockRemaining != null ? String(item.stockRemaining) : '',
@@ -700,12 +728,36 @@ export function AdminClient() {
     e.preventDefault();
     try {
       const pricePounds = parseFloat(dishForm.pricePounds);
+      const parsedOfferPrice = parseFloat(dishForm.offerPricePounds);
+      const parsedOfferPct = parseInt(dishForm.offerPercentOff, 10);
       const parsedSort = parseInt(dishForm.sortOrder, 10);
       const parsedStock = parseInt(dishForm.stockRemaining, 10);
       const translations: Record<string, string> = {};
       if (dishForm.transJa.trim()) translations.ja = dishForm.transJa.trim();
       if (dishForm.transZh.trim()) translations.zh = dishForm.transZh.trim();
       if (dishForm.transTh.trim()) translations.th = dishForm.transTh.trim();
+
+      const offerPriceMinor =
+        dishForm.offerMode === 'PRICE' &&
+        dishForm.offerPricePounds.trim() &&
+        Number.isFinite(parsedOfferPrice)
+          ? Math.round(parsedOfferPrice * 100)
+          : null;
+      const offerPercentOff =
+        dishForm.offerMode === 'PERCENT' &&
+        Number.isFinite(parsedOfferPct) &&
+        parsedOfferPct >= 1 &&
+        parsedOfferPct <= 90
+          ? parsedOfferPct
+          : null;
+      const startDate =
+        dishForm.offerMode !== 'NONE' && dishForm.offerStartsAt.trim()
+          ? new Date(dishForm.offerStartsAt)
+          : null;
+      const endDate =
+        dishForm.offerMode !== 'NONE' && dishForm.offerEndsAt.trim()
+          ? new Date(dishForm.offerEndsAt)
+          : null;
 
       const body = {
         categoryId: dishForm.categoryId,
@@ -715,6 +767,13 @@ export function AdminClient() {
           dishForm.pricePounds.trim() && Number.isFinite(pricePounds)
             ? Math.round(pricePounds * 100)
             : null,
+        offerPriceMinor,
+        offerPercentOff,
+        offerLabel: dishForm.offerMode !== 'NONE' ? dishForm.offerLabel.trim() || null : null,
+        offerStartsAt:
+          startDate && !Number.isNaN(startDate.getTime()) ? startDate.toISOString() : null,
+        offerEndsAt:
+          endDate && !Number.isNaN(endDate.getTime()) ? endDate.toISOString() : null,
         subgroup: dishForm.subgroup.trim() || null,
         imageUrl: dishForm.imageUrl.trim() || null,
         stockRemaining:
@@ -971,6 +1030,184 @@ export function AdminClient() {
                     ))}
                   </select>
                 </label>
+              </div>
+
+              <div className="admin-subpanel">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-[11px] font-bold tracking-[0.12em] uppercase text-stone">
+                    Dish Discount / Offer (Optional)
+                  </span>
+                  {dishForm.offerMode !== 'NONE' && (
+                    <button
+                      type="button"
+                      className="mini"
+                      onClick={() =>
+                        setDishForm((f) => ({
+                          ...f,
+                          offerMode: 'NONE',
+                          offerPricePounds: '',
+                          offerLabel: '',
+                          offerStartsAt: '',
+                          offerEndsAt: '',
+                        }))
+                      }
+                    >
+                      Clear offer
+                    </button>
+                  )}
+                </div>
+
+                <div className="seg sm">
+                  {(
+                    [
+                      ['NONE', 'No offer'],
+                      ['PRICE', 'Sale price (£)'],
+                      ['PERCENT', '% Off'],
+                    ] as const
+                  ).map(([mode, lbl]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      className={dishForm.offerMode === mode ? 'active' : ''}
+                      onClick={() => setDishForm((f) => ({ ...f, offerMode: mode }))}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+
+                {dishForm.offerMode !== 'NONE' && (() => {
+                  const baseP = parseFloat(dishForm.pricePounds);
+                  const baseMinor =
+                    dishForm.pricePounds.trim() && Number.isFinite(baseP) && baseP > 0
+                      ? Math.round(baseP * 100)
+                      : null;
+                  const saleP = parseFloat(dishForm.offerPricePounds);
+                  const pctNum = parseInt(dishForm.offerPercentOff, 10);
+                  const previewSaleMinor =
+                    dishForm.offerMode === 'PRICE'
+                      ? dishForm.offerPricePounds.trim() && Number.isFinite(saleP)
+                        ? Math.round(saleP * 100)
+                        : null
+                      : baseMinor != null && Number.isFinite(pctNum) && pctNum >= 1 && pctNum <= 90
+                        ? Math.round((baseMinor * (100 - pctNum)) / 100)
+                        : null;
+
+                  return (
+                    <div className="grid gap-3 pt-1">
+                      {dishForm.offerMode === 'PRICE' ? (
+                        <div className="grid2">
+                          <label className="field">
+                            <span>Sale price (£)</span>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={dishForm.offerPricePounds}
+                              onChange={(e) =>
+                                setDishForm((f) => ({ ...f, offerPricePounds: e.target.value }))
+                              }
+                              placeholder="7.99"
+                            />
+                          </label>
+                          <label className="field">
+                            <span>Offer badge label (optional)</span>
+                            <input
+                              maxLength={40}
+                              value={dishForm.offerLabel}
+                              onChange={(e) =>
+                                setDishForm((f) => ({ ...f, offerLabel: e.target.value }))
+                              }
+                              placeholder="e.g. Lunch Deal, Happy Hour"
+                            />
+                          </label>
+                        </div>
+                      ) : (
+                        <div className="grid gap-2">
+                          <div className="flex flex-wrap gap-1.5">
+                            {[10, 15, 20, 25, 30].map((pct) => (
+                              <button
+                                key={pct}
+                                type="button"
+                                className={`h-[30px] px-2.5 rounded-[4px] border text-[12px] font-semibold ${
+                                  dishForm.offerPercentOff === String(pct)
+                                    ? 'bg-ink border-ink text-white'
+                                    : 'bg-white border-line text-ink hover:border-ink'
+                                }`}
+                                onClick={() =>
+                                  setDishForm((f) => ({ ...f, offerPercentOff: String(pct) }))
+                                }
+                              >
+                                {pct}% off
+                              </button>
+                            ))}
+                          </div>
+                          <div className="grid2">
+                            <label className="field">
+                              <span>Discount % (1–90)</span>
+                              <input
+                                type="number"
+                                min="1"
+                                max="90"
+                                step="1"
+                                value={dishForm.offerPercentOff}
+                                onChange={(e) =>
+                                  setDishForm((f) => ({ ...f, offerPercentOff: e.target.value }))
+                                }
+                              />
+                            </label>
+                            <label className="field">
+                              <span>Offer badge label (optional)</span>
+                              <input
+                                maxLength={40}
+                                value={dishForm.offerLabel}
+                                onChange={(e) =>
+                                  setDishForm((f) => ({ ...f, offerLabel: e.target.value }))
+                                }
+                                placeholder="e.g. Lunch Deal, Happy Hour"
+                              />
+                            </label>
+                          </div>
+                        </div>
+                      )}
+
+                      {baseMinor != null &&
+                        previewSaleMinor != null &&
+                        previewSaleMinor < baseMinor && (
+                          <div className="text-[12.5px] font-medium text-ok">
+                            Customer pays {formatMoney(previewSaleMinor)} (regular{' '}
+                            <span className="line-through text-stone">
+                              {formatMoney(baseMinor)}
+                            </span>{' '}
+                            · saves {formatMoney(baseMinor - previewSaleMinor)})
+                          </div>
+                        )}
+
+                      <div className="grid2">
+                        <label className="field">
+                          <span>Starts at (optional)</span>
+                          <input
+                            type="datetime-local"
+                            value={dishForm.offerStartsAt}
+                            onChange={(e) =>
+                              setDishForm((f) => ({ ...f, offerStartsAt: e.target.value }))
+                            }
+                          />
+                        </label>
+                        <label className="field">
+                          <span>Ends at (optional)</span>
+                          <input
+                            type="datetime-local"
+                            value={dishForm.offerEndsAt}
+                            onChange={(e) =>
+                              setDishForm((f) => ({ ...f, offerEndsAt: e.target.value }))
+                            }
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="grid2">
@@ -1483,7 +1720,33 @@ export function AdminClient() {
                           </td>
                           <td>{item.prepStation}</td>
                           <td className="r">
-                            {item.priceMinor == null ? 'Ask us' : formatMoney(item.priceMinor)}
+                            {item.priceMinor == null ? (
+                              'Ask us'
+                            ) : item.hasActiveOffer && item.effectivePriceMinor != null ? (
+                              <div className="inline-flex flex-col items-end gap-0.5">
+                                <span className="text-crimson font-semibold">
+                                  {formatMoney(item.effectivePriceMinor)}
+                                </span>
+                                <div className="inline-flex items-center gap-1">
+                                  <span className="price-orig">
+                                    {formatMoney(item.priceMinor)}
+                                  </span>
+                                  {item.offerBadge && (
+                                    <span className="offer-chip">{item.offerBadge}</span>
+                                  )}
+                                </div>
+                              </div>
+                            ) : (
+                              <div>
+                                <span>{formatMoney(item.priceMinor)}</span>
+                                {(item.offerPriceMinor != null ||
+                                  item.offerPercentOff != null) && (
+                                  <small className="block text-[10.5px] text-stone">
+                                    Scheduled offer
+                                  </small>
+                                )}
+                              </div>
+                            )}
                           </td>
                           <td>
                             <button

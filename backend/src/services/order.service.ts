@@ -5,6 +5,7 @@ import {
   OrderTrackResponseSchema,
   PrintJobLineSnapshotSchema,
   QrOrderGuardConfigSchema,
+  resolveMenuItemPricing,
   type CreateOnlineOrderRequest,
   type CreateOnlineOrderResponse,
   type OrderTrackResponse,
@@ -206,7 +207,7 @@ export async function createOnlineOrder(
 
     const modifierExtraMinor = chosenDetails.reduce((s, d) => s + d.priceMinor, 0);
     const isAskPrice = item.priceMinor === null;
-    const baseMinor = item.priceMinor ?? 0;
+    const baseMinor = isAskPrice ? 0 : (resolveMenuItemPricing(item).effectivePriceMinor ?? 0);
     const unitPriceMinor = isAskPrice ? 0 : baseMinor + modifierExtraMinor;
 
     const modifierLabels = chosenDetails.map((d) => {
