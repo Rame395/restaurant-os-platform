@@ -64,9 +64,9 @@ import {
   type StaffRole,
 } from '@shabankyo/shared';
 import { AdminFloorDesigner } from '@/components/AdminFloorDesigner';
+import { AdminQrStandPrinter } from '@/components/AdminQrStandPrinter';
 import { AdminWebsiteCustomizer } from '@/components/AdminWebsiteCustomizer';
 import { ArtworkFrame } from '@/components/ArtworkFrame';
-import { QrCodeSvg } from '@/components/QrCodeSvg';
 import { StaffBar } from '@/components/StaffBar';
 import { apiFetch, ApiClientError } from '@/lib/api-client';
 import { getPublicApiUrl } from '@/lib/env';
@@ -270,7 +270,6 @@ export function AdminClient() {
   const [feedbackData, setFeedbackData] = useState<AdminFeedbackListResponse | null>(null);
   const [feedbackFilter, setFeedbackFilter] = useState<'ALL' | FeedbackStatus>('ALL');
   const [hubHeroUploading, setHubHeroUploading] = useState(false);
-  const [tentTable, setTentTable] = useState<string>('general');
   const [tentOrigin, setTentOrigin] = useState<string>('');
 
   // Filter / Form states
@@ -3311,81 +3310,13 @@ export function AdminClient() {
               </button>
             </div>
 
-            <div className="panel">
-              <div className="grid2" style={{ gap: 20, alignItems: 'center' }}>
-                <div className="grid gap-3">
-                  <div>
-                    <h3 className="h3">Printable Table-Tent QR Stand</h3>
-                    <p className="text-[13px] text-stone mt-1">
-                      Print QR cards for each table so guests can scan to join Wi-Fi, view the menu, collect stamps, and play Sudoku.
-                    </p>
-                  </div>
-                  <label className="field">
-                    <span>Target Table</span>
-                    <select value={tentTable} onChange={(e) => setTentTable(e.target.value)}>
-                      <option value="general">General Venue Hub (/hub)</option>
-                      {(tablesData?.tables ?? []).map((tb) => (
-                        <option key={tb.id} value={String(tb.tableNumber)}>
-                          Table {tb.tableNumber} (/hub?table={tb.tableNumber})
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      className="btn ghost sm"
-                      onClick={async () => {
-                        const path =
-                          tentTable === 'general' ? '/hub' : `/hub?table=${tentTable}`;
-                        const url = `${tentOrigin || ''}${path}`;
-                        await navigator.clipboard.writeText(url);
-                        flash(`Copied ${url}`);
-                      }}
-                    >
-                      Copy Hub URL
-                    </button>
-                    <button
-                      type="button"
-                      className="btn sm"
-                      onClick={() => {
-                        window.print();
-                      }}
-                    >
-                      Print Page / Tent Card
-                    </button>
-                  </div>
-                </div>
-
-                <div className="bg-canvas border-2 border-ink rounded-[6px] p-5 max-w-[280px] mx-auto w-full text-center grid justify-items-center gap-2.5">
-                  <div className="font-serif text-[20px] font-bold text-crimson">
-                    {settingsData.name}
-                  </div>
-                  <div className="text-[12px] font-bold uppercase tracking-[0.12em] text-ink">
-                    {tentTable === 'general' ? 'Welcome Hub' : `Table ${tentTable}`} · Scan for
-                    Wi-Fi &amp; Rewards
-                  </div>
-                  <div className="p-2 bg-white border border-line rounded-[4px]">
-                    <QrCodeSvg
-                      value={`${tentOrigin || 'http://localhost:3000'}${
-                        tentTable === 'general' ? '/hub' : `/hub?table=${tentTable}`
-                      }`}
-                      size={164}
-                      fgColor="#9E1B1B"
-                    />
-                  </div>
-                  <div className="text-[11px] font-bold text-stone flex gap-3">
-                    <span>Menu</span>
-                    <span>·</span>
-                    <span>Rewards</span>
-                    <span>·</span>
-                    <span>Wi-Fi</span>
-                    <span>·</span>
-                    <span>Sudoku</span>
-                  </div>
-                </div>
-              </div>
-            </div>
+            <AdminQrStandPrinter
+              settings={settingsData}
+              tables={tablesData?.tables ?? []}
+              origin={tentOrigin || 'http://localhost:3000'}
+              onFlash={flash}
+              onError={fail}
+            />
 
             <div className="panel">
               <div className="flex flex-wrap items-center justify-between gap-2">

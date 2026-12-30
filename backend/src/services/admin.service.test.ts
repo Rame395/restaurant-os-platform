@@ -1,4 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { resetEnvCacheForTest } from '../config/env.js';
+import { verifyTableQrToken } from '../lib/qr-token.js';
 import type { RequestContext } from '../tenant/context.js';
 import {
   createDiningTable,
@@ -6,6 +8,7 @@ import {
   createMenuItem,
   createPromo,
   createStaffMember,
+  generateBulkTableQrLinks,
   saveFloor360Calibration,
   saveFloorLayout,
   toggleMenuItemAvailability,
@@ -725,5 +728,32 @@ describe('admin.service', () => {
     expect(saved.siteConfig.logoUrl).toBe('https://cdn.example.com/tenants/momo/brand/logo.png');
     expect(saved.siteConfig.highlights).toHaveLength(1);
     expect(saved.socialLinks.instagram).toBe('https://instagram.com/saffronmomo');
+  });
+
+  it('generates HMAC-signed bulk QR links for any table range and destination', async () => {
+    process.env.CONTROL_DATABASE_URL = 'postgresql://u:p@localhost:5432/restaurant_control';
+    process.env.DEFAULT_TENANT_DATABASE_URL = 'postgresql://u:p@localhost:5432/restaurant_shabankyo';
+    process.env.JWT_SECRET = 'test-secret-that-is-at-least-32-characters-long';
+    process.env.TENANT_ENCRYPTION_KEY =
+      '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+    resetEnvCacheForTest();
+
+    const ctx = makeCtx({});
+    const tableNumbers = Array.from({ length: 25 }, (_, i) => i + 1);
+    tableNumbers.push(5); // duplicate to verify dedup
+
+    const hubRes = await generateBulkTableQrLinks(ctx, { tableNumbers, target: 'hub' });
+    expect(hubRes.items).toHaveLength(25);
+    expect(hubRes.items[24]!.tableNumber).toBe(25);
+    expect(hubRes.items[24]!.path).toContain('/hub?table=25&sig=');
+    expect(verifyTableQrToken('t1', 25, hubRes.items[24]!.sig)).toBe(true);
+
+    const menuRes = await generateBulkTableQrLinks(ctx, {
+      tableNumbers: [4, 18],
+      target: 'menu',
+    });
+    expect(menuRes.items).toHaveLength(2);
+    expect(menuRes.items[1]!.path).toBe(`/menu?table=18&sig=${menuRes.items[1]!.sig}`);
+    expect(verifyTableQrToken('t1', 18, menuRes.items[1]!.sig)).toBe(true);
   });
 });

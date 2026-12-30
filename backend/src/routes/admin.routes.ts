@@ -12,6 +12,7 @@ import {
   AdminPromoInputSchema,
   AdminTableInputSchema,
   AdminZoneInputSchema,
+  BulkQrLinksRequestSchema,
   CreateSpecialDayRequestSchema,
   CreateStaffRequestSchema,
   MediaFolderSchema,
@@ -51,6 +52,7 @@ import {
   deletePromo,
   deleteSpecialDay,
   exportCustomerDataByEmail,
+  generateBulkTableQrLinks,
   getAdminHours,
   getAdminSettings,
   getTableQrLink,
@@ -233,6 +235,10 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
   app.get('/api/v1/admin/tables/:id/qr-link', { preHandler: [tablesHoursGuard] }, async (request) => {
     const { id } = IdParamSchema.parse(request.params);
     return getTableQrLink(request.ctx, id);
+  });
+  app.post('/api/v1/admin/tables/qr-links', { preHandler: [tablesReadGuard] }, async (request) => {
+    const body = BulkQrLinksRequestSchema.parse(request.body);
+    return generateBulkTableQrLinks(request.ctx, body);
   });
   app.post(
     '/api/v1/admin/tables/combinations',

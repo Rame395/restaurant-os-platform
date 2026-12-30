@@ -332,6 +332,27 @@ export const TableQrLinkResponseSchema = z.object({
 });
 export type TableQrLinkResponse = z.infer<typeof TableQrLinkResponseSchema>;
 
+export const BulkQrTargetSchema = z.enum(['hub', 'menu']);
+export type BulkQrTarget = z.infer<typeof BulkQrTargetSchema>;
+
+export const BulkQrLinksRequestSchema = z.object({
+  tableNumbers: z.array(z.number().int().min(1).max(999)).min(1).max(200),
+  target: BulkQrTargetSchema.default('hub'),
+});
+export type BulkQrLinksRequest = z.infer<typeof BulkQrLinksRequestSchema>;
+
+export const BulkQrLinkItemSchema = z.object({
+  tableNumber: z.number().int(),
+  sig: z.string(),
+  path: z.string(),
+});
+export type BulkQrLinkItem = z.infer<typeof BulkQrLinkItemSchema>;
+
+export const BulkQrLinksResponseSchema = z.object({
+  items: z.array(BulkQrLinkItemSchema),
+});
+export type BulkQrLinksResponse = z.infer<typeof BulkQrLinksResponseSchema>;
+
 /* ---------- Opening Hours & Special Days ---------- */
 
 export const UpdateOpeningHoursRequestSchema = z.object({

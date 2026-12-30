@@ -1261,9 +1261,71 @@
     font-size: 12px;
     line-height: 1.4;
   }
+
+  body:has(.qr-print-active) .staffbar,
+  body:has(.qr-print-active) main,
+  body:has(.qr-print-active) .ov,
+  body:has(.qr-print-active) .toast,
+  body:has(.qr-print-active) .svc-banner { display: none !important; }
+  @page qr-sheet { size: A4 portrait; margin: 10mm; }
+  .qr-print-sheet { display: none; }
+  .qr-print-active {
+    page: qr-sheet;
+    display: grid !important;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8mm;
+    width: 100%;
+    background: #fff;
+    color: #1A1918;
+  }
+  .qr-print-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    border: 1.5pt solid #1A1918;
+    border-radius: 4mm;
+    padding: 6mm;
+    display: grid;
+    justify-items: center;
+    text-align: center;
+    gap: 2.5mm;
+    background: #fff;
+  }
+  .qr-print-head {
+    display: inline-flex;
+    align-items: center;
+    gap: 2.5mm;
+    font-family: var(--serif);
+    font-size: 14pt;
+    font-weight: 700;
+  }
+  .qr-print-tbl {
+    font-size: 16pt;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: #1A1918;
+  }
+  .qr-print-sub {
+    font-size: 8.5pt;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: #66615A;
+  }
+  .qr-print-box {
+    padding: 3mm;
+    border: 1pt solid #DDD6C9;
+    border-radius: 2mm;
+    background: #fff;
+  }
+  .qr-print-foot {
+    font-size: 8.5pt;
+    font-weight: 700;
+    color: #66615A;
+  }
 }
 @media screen {
   .kot-print-sheet { display: none; }
+  .qr-print-sheet { display: none; }
 }
 
 /* Kitchen display */

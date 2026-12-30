@@ -16,6 +16,7 @@ import {
   AdminTablesResponseSchema,
   AdminTableViewSchema,
   AdminZoneViewSchema,
+  BulkQrLinksResponseSchema,
   FeatureFlagsSchema,
   FloorFixtureSchema,
   GuestHubConfigSchema,
@@ -55,6 +56,8 @@ import {
   type AdminTableView,
   type AdminZoneInput,
   type AdminZoneView,
+  type BulkQrLinksRequest,
+  type BulkQrLinksResponse,
   type CreateSpecialDayRequest,
   type CreateStaffRequest,
   type FloorFixture,
@@ -1477,6 +1480,22 @@ export async function getTableQrLink(
     sig,
     path: `/menu?table=${table.tableNumber}&sig=${sig}`,
   });
+}
+
+export async function generateBulkTableQrLinks(
+  ctx: RequestContext,
+  input: BulkQrLinksRequest,
+): Promise<BulkQrLinksResponse> {
+  const uniqueNumbers = Array.from(new Set(input.tableNumbers));
+  const items = uniqueNumbers.map((tableNumber) => {
+    const sig = signTableQrToken(ctx.tenant.id, tableNumber);
+    const path =
+      input.target === 'menu'
+        ? `/menu?table=${tableNumber}&sig=${sig}`
+        : `/hub?table=${tableNumber}&sig=${sig}`;
+    return { tableNumber, sig, path };
+  });
+  return BulkQrLinksResponseSchema.parse({ items });
 }
 
 /* ---------- Opening Hours & Special Days ---------- */
