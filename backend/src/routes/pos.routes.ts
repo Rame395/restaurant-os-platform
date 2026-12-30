@@ -9,7 +9,7 @@ import {
   UpsertPosOrderRequestSchema,
 } from '@shabankyo/shared';
 import { executeIdempotent } from '../lib/idempotency.js';
-import { requireAuth, requirePermission } from '../middleware/auth.js';
+import { requireAccess } from '../middleware/auth.js';
 import {
   cancelOrVoidOrder,
   transitionOrderStatus,
@@ -30,11 +30,29 @@ const IdParamSchema = z.object({ id: z.string().min(1) });
 const LineParamSchema = z.object({ id: z.string().min(1), lineId: z.string().min(1) });
 
 export async function registerPosRoutes(app: FastifyInstance): Promise<void> {
-  const posGuard = requirePermission('POS_TILL', 'WAITER_PAD');
-  const approveGuard = requirePermission('POS_TILL', 'WAITER_PAD', 'PRINT_STATION');
-  const kdsOrPosGuard = requirePermission('KITCHEN_KDS', 'POS_TILL', 'WAITER_PAD');
+  const ordersReadGuard = requireAccess({
+    permissions: ['POS_TILL', 'WAITER_PAD', 'KITCHEN_KDS', 'PRINT_STATION', 'FLOOR_BOOKINGS', 'SALES_XREAD'],
+    scopes: ['pos:read'],
+    allowAnyStaff: true,
+  });
+  const posReadGuard = requireAccess({
+    permissions: ['POS_TILL', 'WAITER_PAD'],
+    scopes: ['pos:read'],
+  });
+  const posGuard = requireAccess({
+    permissions: ['POS_TILL', 'WAITER_PAD'],
+    scopes: ['pos:write'],
+  });
+  const approveGuard = requireAccess({
+    permissions: ['POS_TILL', 'WAITER_PAD', 'PRINT_STATION'],
+    scopes: ['pos:write'],
+  });
+  const kdsOrPosGuard = requireAccess({
+    permissions: ['KITCHEN_KDS', 'POS_TILL', 'WAITER_PAD'],
+    scopes: ['orders:transition'],
+  });
 
-  app.get('/api/v1/orders', { preHandler: [requireAuth] }, async (request) => {
+  app.get('/api/v1/orders', { preHandler: [ordersReadGuard] }, async (request) => {
     return listKitchenAndPosOrders(request.ctx);
   });
 
@@ -90,7 +108,7 @@ export async function registerPosRoutes(app: FastifyInstance): Promise<void> {
     },
   );
 
-  app.get('/api/v1/pos/held', { preHandler: [posGuard] }, async (request) => {
+  app.get('/api/v1/pos/held', { preHandler: [posReadGuard] }, async (request) => {
     return listHeldTickets(request.ctx);
   });
 

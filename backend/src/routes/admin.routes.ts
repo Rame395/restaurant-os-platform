@@ -12,7 +12,9 @@ import {
   AdminPromoInputSchema,
   AdminTableInputSchema,
   AdminZoneInputSchema,
+  ApiKeyWhoamiResponseSchema,
   BulkQrLinksRequestSchema,
+  CreateApiKeyRequestSchema,
   CreateSpecialDayRequestSchema,
   CreateStaffRequestSchema,
   MediaFolderSchema,
@@ -23,8 +25,14 @@ import {
   UpdateOpeningHoursRequestSchema,
   UpdateStaffRequestSchema,
 } from '@shabankyo/shared';
-import { requirePermission } from '../middleware/auth.js';
-import { ValidationError } from '../lib/errors.js';
+import { requireAccess, requireAuth, requirePermission } from '../middleware/auth.js';
+import { UnauthorizedError, ValidationError } from '../lib/errors.js';
+import {
+  createApiKey,
+  listApiKeys,
+  revokeApiKey,
+  rotateApiKey,
+} from '../services/api-key.service.js';
 import {
   getMediaStorageStatus,
   listTenantMediaLibrary,
@@ -100,15 +108,23 @@ const MediaUploadQuerySchema = z.object({
 
 export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
   const menuGuard = requirePermission('ADMIN_MENU');
+  const menuReadGuard = requireAccess({
+    permissions: ['ADMIN_MENU'],
+    scopes: ['menu:read'],
+  });
   const tablesHoursGuard = requirePermission('ADMIN_TABLES_HOURS');
   const tablesReadGuard = requirePermission('ADMIN_TABLES_HOURS', 'ADMIN_SETTINGS');
   const promosGuard = requirePermission('ADMIN_PROMOS_OFFERS');
   const staffGuard = requirePermission('ADMIN_STAFF');
   const settingsGuard = requirePermission('ADMIN_SETTINGS');
   const reportsGuard = requirePermission('ADMIN_REPORTS_FEEDBACK');
+  const reportsReadGuard = requireAccess({
+    permissions: ['ADMIN_REPORTS_FEEDBACK'],
+    scopes: ['reports:read'],
+  });
 
   /* Menu */
-  app.get('/api/v1/admin/menu', { preHandler: [menuGuard] }, async (request) => {
+  app.get('/api/v1/admin/menu', { preHandler: [menuReadGuard] }, async (request) => {
     return listAdminMenu(request.ctx);
   });
   app.post('/api/v1/admin/menu/items', { preHandler: [menuGuard] }, async (request, reply) => {
@@ -352,11 +368,11 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
   });
 
   /* Reports & Audit Log */
-  app.get('/api/v1/admin/reports', { preHandler: [reportsGuard] }, async (request) => {
+  app.get('/api/v1/admin/reports', { preHandler: [reportsReadGuard] }, async (request) => {
     const query = ReportQuerySchema.parse(request.query);
     return getAdminReport(request.ctx, query);
   });
-  app.get('/api/v1/admin/reports/csv', { preHandler: [reportsGuard] }, async (request, reply) => {
+  app.get('/api/v1/admin/reports/csv', { preHandler: [reportsReadGuard] }, async (request, reply) => {
     const query = ReportQuerySchema.parse(request.query);
     const { filename, csv } = await exportReportCsv(request.ctx, query);
     return reply
@@ -429,6 +445,47 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
       return reply.status(201).send(uploaded);
     },
   );
+
+  /* Scoped Till / Integration API Keys (Human Admin Only for Management) */
+  app.get('/api/v1/admin/api-keys', { preHandler: [settingsGuard] }, async (request) => {
+    return listApiKeys(request.ctx);
+  });
+  app.post('/api/v1/admin/api-keys', { preHandler: [settingsGuard] }, async (request, reply) => {
+    const body = CreateApiKeyRequestSchema.parse(request.body);
+    const created = await createApiKey(request.ctx, body);
+    return reply.status(201).send(created);
+  });
+  app.post(
+    '/api/v1/admin/api-keys/:id/rotate',
+    { preHandler: [settingsGuard] },
+    async (request, reply) => {
+      const { id } = IdParamSchema.parse(request.params);
+      const rotated = await rotateApiKey(request.ctx, id);
+      return reply.status(201).send(rotated);
+    },
+  );
+  app.delete('/api/v1/admin/api-keys/:id', { preHandler: [settingsGuard] }, async (request) => {
+    const { id } = IdParamSchema.parse(request.params);
+    await revokeApiKey(request.ctx, id);
+    return { ok: true };
+  });
+
+  app.get('/api/v1/integrations/whoami', { preHandler: [requireAuth] }, async (request) => {
+    const key = request.ctx.apiKey;
+    if (!key) {
+      throw new UnauthorizedError('API key authentication required');
+    }
+    return ApiKeyWhoamiResponseSchema.parse({
+      authenticated: true,
+      keyId: key.id,
+      name: key.name,
+      keyPrefix: key.keyPrefix,
+      tenantSlug: request.ctx.tenant.slug,
+      tenantName: request.ctx.tenant.name,
+      scopes: key.scopes,
+      expiresAt: key.expiresAt,
+    });
+  });
 
   /* UK GDPR */
   app.get('/api/v1/admin/gdpr/export', { preHandler: [settingsGuard] }, async (request) => {

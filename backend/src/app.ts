@@ -62,6 +62,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     allowedHeaders: [
       'Content-Type',
       'Authorization',
+      'X-API-Key',
       'X-Tenant-Host',
       'X-Tenant-Slug',
       'X-Device-Token',
@@ -99,6 +100,7 @@ export async function buildApp(): Promise<FastifyInstance> {
       tenant,
       db,
       user: null,
+      apiKey: null,
       requestId: request.id,
       ip: request.ip,
     };

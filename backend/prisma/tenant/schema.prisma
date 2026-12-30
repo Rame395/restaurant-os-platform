@@ -512,6 +512,24 @@ model DeviceToken {
   updatedAt  DateTime  @updatedAt
 }
 
+model ApiKey {
+  id            String    @id @default(cuid())
+  name          String
+  keyPrefix     String
+  keyHash       String    @unique
+  scopes        String[]  @default([])
+  active        Boolean   @default(true)
+  expiresAt     DateTime?
+  lastUsedAt    DateTime?
+  lastUsedIp    String?
+  createdById   String?
+  createdByName String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([active, expiresAt])
+}
+
 model Reservation {
   id          String            @id @default(cuid())
   ref              String            @unique

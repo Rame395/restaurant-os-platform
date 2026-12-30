@@ -5,7 +5,7 @@ import {
   PrintJobTypeSchema,
   UpdatePrintJobStatusRequestSchema,
 } from '@shabankyo/shared';
-import { requirePermission } from '../middleware/auth.js';
+import { requireAccess } from '../middleware/auth.js';
 import { verifyDeviceToken } from '../services/display.service.js';
 import {
   createTestKotJob,
@@ -37,7 +37,10 @@ function extractBridgeToken(
 }
 
 export async function registerPrintRoutes(app: FastifyInstance): Promise<void> {
-  const staffGuard = requirePermission('PRINT_STATION', 'POS_TILL', 'WAITER_PAD', 'KITCHEN_KDS');
+  const staffGuard = requireAccess({
+    permissions: ['PRINT_STATION', 'POS_TILL', 'WAITER_PAD', 'KITCHEN_KDS'],
+    scopes: ['print:read'],
+  });
 
   app.get('/api/v1/print/jobs', { preHandler: [staffGuard] }, async (request) => {
     const filters = QueueQuerySchema.parse(request.query);

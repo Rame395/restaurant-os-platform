@@ -8,7 +8,7 @@ import {
 } from '@shabankyo/shared';
 import { buildEscPosReceiptBuffer } from '../lib/escpos.js';
 import { executeIdempotent } from '../lib/idempotency.js';
-import { requireAuth, requirePermission } from '../middleware/auth.js';
+import { requireAccess } from '../middleware/auth.js';
 import {
   closeCashShift,
   exportDailySalesCsv,
@@ -33,9 +33,23 @@ const EscPosQuerySchema = z.object({
 });
 
 export async function registerPaymentRoutes(app: FastifyInstance): Promise<void> {
-  const cashierGuard = requirePermission('POS_TILL', 'SALES_XREAD');
-  const salesGuard = requirePermission('SALES_XREAD', 'POS_TILL');
-  const managerGuard = requirePermission('SALES_XREAD', 'ADMIN_STAFF', 'ADMIN_SETTINGS');
+  const cashierGuard = requireAccess({
+    permissions: ['POS_TILL', 'SALES_XREAD'],
+    scopes: ['payments:write'],
+  });
+  const receiptReadGuard = requireAccess({
+    permissions: ['POS_TILL', 'WAITER_PAD', 'SALES_XREAD'],
+    scopes: ['pos:read', 'payments:write'],
+    allowAnyStaff: true,
+  });
+  const salesGuard = requireAccess({
+    permissions: ['SALES_XREAD', 'POS_TILL'],
+    scopes: ['reports:read'],
+  });
+  const managerGuard = requireAccess({
+    permissions: ['SALES_XREAD', 'ADMIN_STAFF', 'ADMIN_SETTINGS'],
+    scopes: ['payments:write'],
+  });
 
   app.post('/api/v1/orders/:id/pay', { preHandler: [cashierGuard] }, async (request, reply) => {
     const { id } = IdParamSchema.parse(request.params);
@@ -54,7 +68,7 @@ export async function registerPaymentRoutes(app: FastifyInstance): Promise<void>
     return refundPayment(request.ctx, id, body);
   });
 
-  app.get('/api/v1/orders/:id/receipt', { preHandler: [requireAuth] }, async (request) => {
+  app.get('/api/v1/orders/:id/receipt', { preHandler: [receiptReadGuard] }, async (request) => {
     const { id } = IdParamSchema.parse(request.params);
     return getOrderReceipt(request.ctx, id);
   });

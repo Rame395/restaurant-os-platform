@@ -63,6 +63,7 @@ import {
   type StaffPermission,
   type StaffRole,
 } from '@shabankyo/shared';
+import { AdminApiKeysPanel } from '@/components/AdminApiKeysPanel';
 import { AdminFloorDesigner } from '@/components/AdminFloorDesigner';
 import { AdminQrStandPrinter } from '@/components/AdminQrStandPrinter';
 import { AdminWebsiteCustomizer } from '@/components/AdminWebsiteCustomizer';
@@ -3897,6 +3898,8 @@ export function AdminClient() {
                 Save Printer &amp; QR Settings
               </button>
             </div>
+
+            <AdminApiKeysPanel onFlash={flash} onError={fail} />
 
             <div className="grid2" style={{ gap: 20, alignItems: 'start' }}>
               <div className="panel">
