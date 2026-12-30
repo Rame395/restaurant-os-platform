@@ -144,14 +144,13 @@ function ModulePicker({
         <div className="text-[12px] font-medium text-stone mb-2">
           Public website &amp; guest pages
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           {publicMods.map((m) => {
             const on = flags[m.key];
             return (
               <label
                 key={m.key}
-                title={m.description}
-                className={`flex items-center gap-2.5 px-3 py-2 rounded-[6px] border text-[12.5px] font-medium cursor-pointer select-none transition-colors ${
+                className={`flex items-start gap-2.5 p-3 rounded-[6px] border cursor-pointer select-none transition-colors ${
                   on
                     ? 'bg-white border-ink text-ink'
                     : 'bg-canvas border-line text-stone hover:border-ink/50'
@@ -161,9 +160,16 @@ function ModulePicker({
                   type="checkbox"
                   checked={on}
                   onChange={() => toggleOne(m.key)}
-                  className="w-3.5 h-3.5 accent-crimson shrink-0"
+                  className="w-4 h-4 mt-0.5 accent-crimson shrink-0"
                 />
-                <span className="truncate">{m.label}</span>
+                <span className="grid gap-0.5 min-w-0">
+                  <span className="text-[13px] font-semibold leading-snug text-ink">
+                    {m.label}
+                  </span>
+                  <span className="text-[11.5px] leading-snug text-stone">
+                    {m.description}
+                  </span>
+                </span>
               </label>
             );
           })}
@@ -174,14 +180,13 @@ function ModulePicker({
         <div className="text-[12px] font-medium text-stone mb-2">
           Staff &amp; operations
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           {opsMods.map((m) => {
             const on = flags[m.key];
             return (
               <label
                 key={m.key}
-                title={m.description}
-                className={`flex items-center gap-2.5 px-3 py-2 rounded-[6px] border text-[12.5px] font-medium cursor-pointer select-none transition-colors ${
+                className={`flex items-start gap-2.5 p-3 rounded-[6px] border cursor-pointer select-none transition-colors ${
                   on
                     ? 'bg-white border-ink text-ink'
                     : 'bg-canvas border-line text-stone hover:border-ink/50'
@@ -191,9 +196,16 @@ function ModulePicker({
                   type="checkbox"
                   checked={on}
                   onChange={() => toggleOne(m.key)}
-                  className="w-3.5 h-3.5 accent-crimson shrink-0"
+                  className="w-4 h-4 mt-0.5 accent-crimson shrink-0"
                 />
-                <span className="truncate">{m.label}</span>
+                <span className="grid gap-0.5 min-w-0">
+                  <span className="text-[13px] font-semibold leading-snug text-ink">
+                    {m.label}
+                  </span>
+                  <span className="text-[11.5px] leading-snug text-stone">
+                    {m.description}
+                  </span>
+                </span>
               </label>
             );
           })}
@@ -1102,19 +1114,21 @@ export function PlatformAdminClient() {
           aria-modal="true"
           aria-label="Onboard New Restaurant"
         >
-          <div className="panel w-full max-w-[540px] max-h-[92vh] overflow-y-auto grid gap-4">
-            <div className="flex items-center justify-between border-b border-line pb-3">
+          <div className="w-full max-w-[780px] max-h-[90vh] bg-white border border-line rounded-[8px] flex flex-col overflow-hidden">
+            {/* Sticky Header */}
+            <div className="px-6 py-4 border-b border-line flex items-start justify-between gap-4 shrink-0 bg-white">
               <div>
-                <h2 className="h3" style={{ marginBottom: 2 }}>
-                  Onboard New Restaurant
+                <h2 className="font-serif text-[20px] font-semibold text-ink">
+                  Onboard a restaurant
                 </h2>
-                <p className="text-[12.5px] text-stone">
-                  Creates a dedicated PostgreSQL database, runs migrations, and seeds initial config.
+                <p className="text-[13px] text-stone mt-0.5">
+                  Provisions an isolated PostgreSQL database, runs migrations, and seeds initial
+                  config
                 </p>
               </div>
               <button
                 type="button"
-                className="mini"
+                className="w-8 h-8 rounded-[4px] border border-line bg-white hover:border-ink text-stone hover:text-ink flex items-center justify-center text-[16px] shrink-0 transition-colors"
                 onClick={() => setOnboardOpen(false)}
                 aria-label="Close"
               >
@@ -1122,52 +1136,60 @@ export function PlatformAdminClient() {
               </button>
             </div>
 
-            {onboardError && <p className="err">{onboardError}</p>}
+            {/* Scrollable Body */}
+            <form
+              id="onboard-tenant-form"
+              onSubmit={(e) => void handleCreateTenant(e)}
+              className="flex-1 overflow-y-auto px-6 py-5 grid gap-6"
+            >
+              {onboardError && <p className="err">{onboardError}</p>}
 
-            <form onSubmit={(e) => void handleCreateTenant(e)} className="form">
-              <div className="grid2">
-                <label className="field">
-                  <span>Restaurant Name *</span>
-                  <input
-                    required
-                    minLength={2}
-                    placeholder="e.g. Sakura Kitchen"
-                    value={onboardForm.name}
-                    onChange={(e) => {
-                      const nextName = e.target.value;
-                      setOnboardForm((prev) => ({
-                        ...prev,
-                        name: nextName,
-                        slug: slugTouched ? prev.slug : slugifyName(nextName),
-                      }));
-                    }}
-                  />
-                </label>
+              {/* Restaurant Identity */}
+              <div className="grid gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <label className="field">
+                    <span>Restaurant name *</span>
+                    <input
+                      required
+                      minLength={2}
+                      placeholder="e.g. Sakura Kitchen"
+                      value={onboardForm.name}
+                      onChange={(e) => {
+                        const nextName = e.target.value;
+                        setOnboardForm((prev) => ({
+                          ...prev,
+                          name: nextName,
+                          slug: slugTouched ? prev.slug : slugifyName(nextName),
+                        }));
+                      }}
+                    />
+                  </label>
+
+                  <label className="field">
+                    <span>Tenant slug *</span>
+                    <input
+                      required
+                      pattern="[a-z0-9][a-z0-9-]{1,40}"
+                      placeholder="sakura-kitchen"
+                      value={onboardForm.slug}
+                      onChange={(e) => {
+                        setSlugTouched(true);
+                        setOnboardForm((prev) => ({
+                          ...prev,
+                          slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''),
+                        }));
+                      }}
+                    />
+                  </label>
+                </div>
 
                 <label className="field">
-                  <span>Tenant Slug *</span>
-                  <input
-                    required
-                    pattern="[a-z0-9][a-z0-9-]{1,40}"
-                    placeholder="sakura-kitchen"
-                    value={onboardForm.slug}
-                    onChange={(e) => {
-                      setSlugTouched(true);
-                      setOnboardForm((prev) => ({
-                        ...prev,
-                        slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''),
-                      }));
-                    }}
-                  />
-                </label>
-              </div>
-
-              <div className="grid2">
-                <label className="field">
-                  <span>Primary Hostname (optional)</span>
+                  <span>Primary hostname (optional)</span>
                   <input
                     placeholder={
-                      onboardForm.slug ? `${onboardForm.slug}.localhost` : 'sakura.localhost'
+                      onboardForm.slug
+                        ? `${onboardForm.slug}.localhost or order.sakura.co.uk`
+                        : 'sakura-kitchen.localhost'
                     }
                     value={onboardForm.domain}
                     onChange={(e) =>
@@ -1175,25 +1197,68 @@ export function PlatformAdminClient() {
                     }
                   />
                 </label>
+              </div>
 
-                <label className="field">
-                  <span>SaaS Plan Preset</span>
-                  <select
-                    value={onboardForm.plan}
-                    onChange={(e) => {
-                      const nextPlan = e.target.value as PlanTier;
-                      setOnboardForm((prev) => ({
-                        ...prev,
-                        plan: nextPlan,
-                      }));
-                      setOnboardFlags({ ...PLATFORM_PLAN_PRESETS[nextPlan] });
-                    }}
-                  >
-                    <option value="STARTER">STARTER (KDS + Bookings)</option>
-                    <option value="PRO">PRO (+ Online, Hall TV, 360°, Guest Hub)</option>
-                    <option value="ENTERPRISE">ENTERPRISE (All modules + Stripe)</option>
-                  </select>
-                </label>
+              {/* Plan Preset Cards */}
+              <div className="grid gap-2">
+                <span className="text-[13px] font-semibold text-ink">SaaS plan preset</span>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  {(
+                    [
+                      {
+                        tier: 'STARTER' as PlanTier,
+                        title: 'Starter',
+                        desc: 'POS, KDS, bookings & core website',
+                      },
+                      {
+                        tier: 'PRO' as PlanTier,
+                        title: 'Pro',
+                        desc: 'Online ordering, 360° floor, TV & guest hub',
+                      },
+                      {
+                        tier: 'ENTERPRISE' as PlanTier,
+                        title: 'Enterprise',
+                        desc: 'Full platform including Stripe pay',
+                      },
+                    ] as const
+                  ).map((item) => {
+                    const selected = onboardForm.plan === item.tier;
+                    const count = TENANT_MODULE_META.filter(
+                      (m) => PLATFORM_PLAN_PRESETS[item.tier][m.key],
+                    ).length;
+                    return (
+                      <button
+                        key={item.tier}
+                        type="button"
+                        onClick={() => {
+                          setOnboardForm((prev) => ({ ...prev, plan: item.tier }));
+                          setOnboardFlags({ ...PLATFORM_PLAN_PRESETS[item.tier] });
+                        }}
+                        className={`text-left p-3.5 rounded-[6px] border grid gap-1 transition-colors ${
+                          selected
+                            ? 'bg-canvas border-ink text-ink'
+                            : 'bg-white border-line text-stone hover:border-ink/50'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[14px] font-semibold text-ink">
+                            {item.title}
+                          </span>
+                          <span className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-stone num">
+                            {selected && (
+                              <span
+                                className="w-2 h-2 rounded-full"
+                                style={{ background: 'var(--crimson)' }}
+                              />
+                            )}
+                            {count} modules
+                          </span>
+                        </div>
+                        <span className="text-[12px] leading-snug text-stone">{item.desc}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <ModulePicker
@@ -1202,83 +1267,116 @@ export function PlatformAdminClient() {
                 onChange={setOnboardFlags}
               />
 
-              <label className="flex items-center gap-2 text-[13.5px] font-semibold">
-                <input
-                  type="checkbox"
-                  checked={!onboardForm.minimal}
-                  onChange={(e) =>
-                    setOnboardForm((prev) => ({ ...prev, minimal: !e.target.checked }))
-                  }
-                />
-                Seed starter sample menu &amp; 12 dining tables (recommended for demos)
-              </label>
+              {/* Starter Data & Owner Account */}
+              <div className="grid gap-4">
+                <label className="p-3.5 rounded-[6px] border border-line bg-canvas flex items-start gap-3 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={!onboardForm.minimal}
+                    onChange={(e) =>
+                      setOnboardForm((prev) => ({ ...prev, minimal: !e.target.checked }))
+                    }
+                    className="w-4 h-4 mt-0.5 accent-crimson shrink-0"
+                  />
+                  <span className="grid gap-0.5">
+                    <span className="text-[13.5px] font-semibold text-ink">
+                      Seed starter sample menu &amp; 12 dining tables
+                    </span>
+                    <span className="text-[12px] text-stone">
+                      Recommended for new setups and demos so the menu and floor plan are ready
+                      immediately
+                    </span>
+                  </span>
+                </label>
 
-              <div className="p-3 bg-canvas border border-line rounded-[4px] grid gap-2.5">
-                <div className="text-[12px] font-bold uppercase tracking-[0.08em] text-stone">
-                  Initial Owner Account (Required in production; optional in local dev)
-                </div>
-                <div className="grid2">
-                  <label className="field">
-                    <span>Owner Name</span>
-                    <input
-                      placeholder="Alex Tanaka"
-                      value={onboardForm.ownerName}
-                      onChange={(e) =>
-                        setOnboardForm((prev) => ({ ...prev, ownerName: e.target.value }))
-                      }
-                    />
-                  </label>
-                  <label className="field">
-                    <span>Owner Email</span>
-                    <input
-                      type="email"
-                      placeholder="owner@sakura.co.uk"
-                      value={onboardForm.ownerEmail}
-                      onChange={(e) =>
-                        setOnboardForm((prev) => ({ ...prev, ownerEmail: e.target.value }))
-                      }
-                    />
-                  </label>
-                  <label className="field">
-                    <span>Password (min 10 chars)</span>
-                    <input
-                      type="password"
-                      minLength={10}
-                      placeholder="••••••••••"
-                      value={onboardForm.ownerPassword}
-                      onChange={(e) =>
-                        setOnboardForm((prev) => ({ ...prev, ownerPassword: e.target.value }))
-                      }
-                    />
-                  </label>
-                  <label className="field">
-                    <span>POS PIN (4–8 digits)</span>
-                    <input
-                      pattern="\d{4,8}"
-                      placeholder="1111"
-                      value={onboardForm.ownerPin}
-                      onChange={(e) =>
-                        setOnboardForm((prev) => ({ ...prev, ownerPin: e.target.value }))
-                      }
-                    />
-                  </label>
+                <div className="p-4 rounded-[6px] border border-line bg-white grid gap-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[13px] font-semibold text-ink">
+                      Initial owner account
+                    </span>
+                    <span className="text-[12px] text-stone">
+                      Optional in local dev · Required in production
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <label className="field">
+                      <span>Owner name</span>
+                      <input
+                        placeholder="Alex Tanaka"
+                        value={onboardForm.ownerName}
+                        onChange={(e) =>
+                          setOnboardForm((prev) => ({ ...prev, ownerName: e.target.value }))
+                        }
+                      />
+                    </label>
+                    <label className="field">
+                      <span>Owner email</span>
+                      <input
+                        type="email"
+                        placeholder="owner@sakura.co.uk"
+                        value={onboardForm.ownerEmail}
+                        onChange={(e) =>
+                          setOnboardForm((prev) => ({ ...prev, ownerEmail: e.target.value }))
+                        }
+                      />
+                    </label>
+                    <label className="field">
+                      <span>Password (min 10 chars)</span>
+                      <input
+                        type="password"
+                        minLength={10}
+                        placeholder="••••••••••"
+                        value={onboardForm.ownerPassword}
+                        onChange={(e) =>
+                          setOnboardForm((prev) => ({
+                            ...prev,
+                            ownerPassword: e.target.value,
+                          }))
+                        }
+                      />
+                    </label>
+                    <label className="field">
+                      <span>POS PIN (4–8 digits)</span>
+                      <input
+                        pattern="\d{4,8}"
+                        placeholder="1111"
+                        value={onboardForm.ownerPin}
+                        onChange={(e) =>
+                          setOnboardForm((prev) => ({ ...prev, ownerPin: e.target.value }))
+                        }
+                      />
+                    </label>
+                  </div>
                 </div>
               </div>
+            </form>
 
-              <div className="flex justify-end gap-2 pt-2">
+            {/* Sticky Footer */}
+            <div className="px-6 py-3.5 bg-canvas border-t border-line flex flex-wrap items-center justify-between gap-3 shrink-0">
+              <span className="text-[12.5px] text-stone num">
+                {onboardForm.plan[0] + onboardForm.plan.slice(1).toLowerCase()} preset ·{' '}
+                {TENANT_MODULE_META.filter((m) => onboardFlags[m.key]).length}/
+                {TENANT_MODULE_META.length} modules
+              </span>
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  className="btn ghost"
+                  className="btn ghost sm"
                   disabled={onboardBusy}
                   onClick={() => setOnboardOpen(false)}
                 >
                   Cancel
                 </button>
-                <button type="submit" className="btn" disabled={onboardBusy}>
-                  {onboardBusy ? 'Provisioning Postgres DB…' : 'Create Restaurant & Database'}
+                <button
+                  type="submit"
+                  form="onboard-tenant-form"
+                  className="btn sm"
+                  disabled={onboardBusy}
+                >
+                  {onboardBusy ? 'Provisioning Postgres DB…' : 'Create restaurant'}
                 </button>
               </div>
-            </form>
+            </div>
           </div>
         </div>
       )}
@@ -1589,19 +1687,19 @@ export function PlatformAdminClient() {
           aria-modal="true"
           aria-label="Edit Restaurant Modules"
         >
-          <div className="panel w-full max-w-[660px] max-h-[92vh] overflow-y-auto grid gap-4">
-            <div className="flex items-center justify-between border-b border-line pb-3">
+          <div className="w-full max-w-[760px] max-h-[90vh] bg-white border border-line rounded-[8px] flex flex-col overflow-hidden">
+            <div className="px-6 py-4 border-b border-line flex items-start justify-between gap-4 shrink-0 bg-white">
               <div>
-                <h2 className="h3" style={{ marginBottom: 2 }}>
-                  Modules &amp; Pages · {modulesModalTenant.name}
+                <h2 className="font-serif text-[20px] font-semibold text-ink">
+                  Modules &amp; pages · {modulesModalTenant.name}
                 </h2>
-                <p className="text-[12.5px] text-stone">
-                  Tick only the website pages and operational tools this restaurant uses.
+                <p className="text-[13px] text-stone mt-0.5">
+                  Enable only the website pages and operational tools this restaurant uses
                 </p>
               </div>
               <button
                 type="button"
-                className="mini"
+                className="w-8 h-8 rounded-[4px] border border-line bg-white hover:border-ink text-stone hover:text-ink flex items-center justify-center text-[16px] shrink-0 transition-colors"
                 onClick={() => setModulesModalTenant(null)}
                 aria-label="Close"
               >
@@ -1609,33 +1707,50 @@ export function PlatformAdminClient() {
               </button>
             </div>
 
-            {modulesError && <p className="err">{modulesError}</p>}
+            <div className="flex-1 overflow-y-auto px-6 py-5 grid gap-4">
+              {modulesError && <p className="err">{modulesError}</p>}
 
-            {modulesLoading ? (
-              <p className="text-[13.5px] text-stone">Loading active modules…</p>
-            ) : (
-              <form onSubmit={(e) => void handleSaveModules(e)} className="grid gap-4">
-                <ModulePicker
-                  plan={modulesModalTenant.plan}
-                  flags={modulesForm}
-                  onChange={setModulesForm}
-                />
+              {modulesLoading ? (
+                <p className="text-[13.5px] text-stone">Loading active modules…</p>
+              ) : (
+                <form
+                  id="edit-modules-form"
+                  onSubmit={(e) => void handleSaveModules(e)}
+                  className="grid gap-4"
+                >
+                  <ModulePicker
+                    plan={modulesModalTenant.plan}
+                    flags={modulesForm}
+                    onChange={setModulesForm}
+                  />
+                </form>
+              )}
+            </div>
 
-                <div className="flex justify-end gap-2 pt-2 border-t border-line">
-                  <button
-                    type="button"
-                    className="btn ghost"
-                    disabled={modulesBusy}
-                    onClick={() => setModulesModalTenant(null)}
-                  >
-                    Cancel
-                  </button>
-                  <button type="submit" className="btn" disabled={modulesBusy}>
-                    {modulesBusy ? 'Saving modules…' : 'Save Modules'}
-                  </button>
-                </div>
-              </form>
-            )}
+            <div className="px-6 py-3.5 bg-canvas border-t border-line flex flex-wrap items-center justify-between gap-3 shrink-0">
+              <span className="text-[12.5px] text-stone num">
+                {TENANT_MODULE_META.filter((m) => modulesForm[m.key]).length} of{' '}
+                {TENANT_MODULE_META.length} modules enabled
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  className="btn ghost sm"
+                  disabled={modulesBusy}
+                  onClick={() => setModulesModalTenant(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  form="edit-modules-form"
+                  className="btn sm"
+                  disabled={modulesBusy || modulesLoading}
+                >
+                  {modulesBusy ? 'Saving…' : 'Save modules'}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
