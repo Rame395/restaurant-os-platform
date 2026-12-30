@@ -653,14 +653,17 @@ export function WaiterClient() {
     const hasOpts = item.modifierGroups.length > 0 || item.priceMinor === null;
 
     return (
-      <div key={item.id} className={`wt-dish${count > 0 ? ' is-added' : ''}`}>
+      <div
+        key={item.id}
+        className={`wt-dish${showPhotos ? ' has-photo' : ''}${count > 0 ? ' is-added' : ''}`}
+      >
         <button
           type="button"
           onClick={() => quickTapDish(item)}
-          className="flex items-center gap-2.5 flex-1 min-w-0 text-left"
+          className="wt-card-top"
         >
           {showPhotos && (
-            <div className="wt-thumb">
+            <div className="wt-card-media">
               {item.imageUrl ? (
                 <img src={item.imageUrl} alt={item.name} loading="lazy" />
               ) : (
@@ -668,78 +671,85 @@ export function WaiterClient() {
                   {getDishInitials(item.name)}
                 </span>
               )}
+              {item.isSpecial && <small className="wt-card-badge-special">Special</small>}
+              {count > 0 && <span className="pbtn-qty wt-card-badge-qty">{count}</span>}
             </div>
           )}
-          <div className="wt-dish-main">
+          <div className="wt-card-title-wrap">
             <span className="wt-dish-title">{item.name}</span>
-            <span className="wt-dish-meta">
-              <span className={`pos-cat-dot pdot-${catIdx}`} aria-hidden="true" />
-              <span>
-                {item.priceMinor == null ? 'Set price' : formatMoney(item.priceMinor, sym)}
-              </span>
-              {item.isSpecial && <small className="pbtn-opts">Special</small>}
-              {hasOpts && <small className="pbtn-opts">Options</small>}
-              {item.allergens.length > 0 && (
-                <small className="text-[11px] font-medium text-stone">
-                  {item.allergens.length} allergen{item.allergens.length === 1 ? '' : 's'}
-                </small>
-              )}
-              {item.stockRemaining != null &&
+            {(hasOpts ||
+              (item.stockRemaining != null &&
                 item.stockRemaining > 0 &&
-                item.stockRemaining <= 5 && (
-                  <small className="text-[11px] font-semibold text-res">
-                    {item.stockRemaining} left
-                  </small>
+                item.stockRemaining <= 5) ||
+              (!showPhotos && item.isSpecial)) && (
+              <div className="wt-card-tags">
+                {!showPhotos && item.isSpecial && (
+                  <small className="pbtn-opts">Special</small>
                 )}
-            </span>
+                {hasOpts && <small className="pbtn-opts">Options</small>}
+                {item.stockRemaining != null &&
+                  item.stockRemaining > 0 &&
+                  item.stockRemaining <= 5 && (
+                    <small className="text-[11px] font-semibold text-res">
+                      {item.stockRemaining} left
+                    </small>
+                  )}
+              </div>
+            )}
           </div>
         </button>
 
-        <div className="wt-dish-ctrls">
-          <button
-            type="button"
-            onClick={() => openDishNoteOrOptions(item)}
-            className="wt-note-btn"
-            aria-label={`Add note or options for ${item.name}`}
-            title="Note or quantity"
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M12 20h9" />
-              <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
-            </svg>
-          </button>
+        <div className="wt-card-foot">
+          <div className="wt-dish-price-wrap">
+            <span className={`pos-cat-dot pdot-${catIdx}`} aria-hidden="true" />
+            <span>
+              {item.priceMinor == null ? 'Set price' : formatMoney(item.priceMinor, sym)}
+            </span>
+          </div>
 
-          {!hasOpts && count > 0 ? (
-            <div className="wt-stepper">
-              <button
-                type="button"
-                onClick={() => decrementSimpleDish(item.id)}
-                aria-label={`Remove one ${item.name}`}
+          <div className="wt-dish-ctrls">
+            <button
+              type="button"
+              onClick={() => openDishNoteOrOptions(item)}
+              className="wt-note-btn"
+              aria-label={`Add note or options for ${item.name}`}
+              title="Note or options"
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
               >
-                −
-              </button>
-              <span>{count}</span>
-              <button
-                type="button"
-                onClick={() => quickTapDish(item)}
-                aria-label={`Add one more ${item.name}`}
-              >
-                +
-              </button>
-            </div>
-          ) : (
-            <>
-              {hasOpts && count > 0 && <span className="pbtn-qty">{count}</span>}
+                <path d="M12 20h9" />
+                <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+              </svg>
+            </button>
+
+            {!hasOpts && count > 0 ? (
+              <div className="wt-stepper">
+                <button
+                  type="button"
+                  onClick={() => decrementSimpleDish(item.id)}
+                  aria-label={`Remove one ${item.name}`}
+                >
+                  −
+                </button>
+                <span>{count}</span>
+                <button
+                  type="button"
+                  onClick={() => quickTapDish(item)}
+                  aria-label={`Add one more ${item.name}`}
+                >
+                  +
+                </button>
+              </div>
+            ) : (
               <button
                 type="button"
                 onClick={() => quickTapDish(item)}
@@ -748,8 +758,8 @@ export function WaiterClient() {
               >
                 +
               </button>
-            </>
-          )}
+            )}
+          </div>
         </div>
       </div>
     );
@@ -960,41 +970,45 @@ export function WaiterClient() {
                     )}
                   </div>
 
-                  <button
-                    type="button"
-                    className={`pos-tool-btn${showPhotos ? ' is-active' : ''}`}
-                    aria-pressed={showPhotos}
-                    onClick={toggleShowPhotos}
-                  >
-                    <span>{showPhotos ? 'Photos' : 'Compact'}</span>
-                  </button>
+                  <div className="wt-menu-actions">
+                    <button
+                      type="button"
+                      className={`pos-tool-btn${showPhotos ? ' is-active' : ''}`}
+                      aria-pressed={showPhotos}
+                      onClick={toggleShowPhotos}
+                    >
+                      <span>{showPhotos ? 'Photos' : 'Compact'}</span>
+                    </button>
 
-                  <button
-                    type="button"
-                    className={`pos-tool-btn${
-                      excludedAllergens.length > 0
-                        ? ' is-86-active'
-                        : allergyPanelOpen
-                          ? ' is-active'
-                          : ''
-                    }`}
-                    aria-pressed={allergyPanelOpen}
-                    onClick={() => setAllergyPanelOpen((v) => !v)}
-                  >
-                    <span>
-                      Allergies
-                      {excludedAllergens.length > 0 ? ` (${excludedAllergens.length})` : ''}
-                    </span>
-                  </button>
+                    <button
+                      type="button"
+                      className={`pos-tool-btn${
+                        excludedAllergens.length > 0
+                          ? ' is-86-active'
+                          : allergyPanelOpen
+                            ? ' is-active'
+                            : ''
+                      }`}
+                      aria-pressed={allergyPanelOpen}
+                      onClick={() => setAllergyPanelOpen((v) => !v)}
+                    >
+                      <span>
+                        Allergies
+                        {excludedAllergens.length > 0
+                          ? ` (${excludedAllergens.length})`
+                          : ''}
+                      </span>
+                    </button>
 
-                  <button
-                    type="button"
-                    className="wt-cat-jump-btn"
-                    onClick={() => setCatSheetOpen(true)}
-                  >
-                    <span>{activeCategoryLabel}</span>
-                    <span aria-hidden="true">▾</span>
-                  </button>
+                    <button
+                      type="button"
+                      className="wt-cat-jump-btn"
+                      onClick={() => setCatSheetOpen(true)}
+                    >
+                      <span>{activeCategoryLabel}</span>
+                      <span aria-hidden="true">▾</span>
+                    </button>
+                  </div>
                 </div>
 
                 {allergyPanelOpen && (
@@ -1247,15 +1261,21 @@ export function WaiterClient() {
                 <div className="tk-empty-guide">
                   <div className="tk-empty-title">No dishes yet</div>
                   <p className="text-[13px] text-stone">
-                    Tap a table on the left, then tap dishes to build the order.
+                    {tableNumber != null
+                      ? `Tap any dish to add it to Table ${tableNumber}.`
+                      : orderType === 'TAKEAWAY'
+                        ? 'Tap any dish to add it to this takeaway order.'
+                        : 'Pick a table, then tap dishes to build an order.'}
                   </p>
-                  <button
-                    type="button"
-                    className="btn dark sm"
-                    onClick={() => setTab('menu')}
-                  >
-                    Browse menu
-                  </button>
+                  {tab !== 'menu' && (
+                    <button
+                      type="button"
+                      className="btn dark sm"
+                      onClick={() => setTab('menu')}
+                    >
+                      Browse menu
+                    </button>
+                  )}
                 </div>
               ) : (
                 lines.map((line, idx) => (
