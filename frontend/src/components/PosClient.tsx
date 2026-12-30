@@ -15,6 +15,7 @@ import {
   PublicMenuResponseSchema,
   PublicSettingsResponseSchema,
   ReceiptResponseSchema,
+  resolveEffectivePermissions,
   SettlePaymentResponseSchema,
   StaffFloorResponseSchema,
   StaffOrderViewSchema,
@@ -40,6 +41,7 @@ import { ServiceCallsBanner } from '@/components/ServiceCallsBanner';
 import { StaffBar } from '@/components/StaffBar';
 import { apiFetch, ApiClientError } from '@/lib/api-client';
 import { getPublicApiUrl } from '@/lib/env';
+import { formatAllergenLabel, getDishInitials } from '@/lib/menu-ui';
 import { enqueuePosAction, flushPosQueue, listQueuedPosActions } from '@/lib/offline-queue';
 import { connectRealtimeStream } from '@/lib/realtime';
 
@@ -144,6 +146,9 @@ export function PosClient() {
   const [attachedMember, setAttachedMember] = useState<PosLoyaltyMember | null>(null);
   const [loyaltyBusy, setLoyaltyBusy] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [showPhotos, setShowPhotos] = useState(true);
+  const [eightySixMode, setEightySixMode] = useState(false);
+  const [toggling86Id, setToggling86Id] = useState<string | null>(null);
   const [shiftOpen, setShiftOpen] = useState(false);
   const [shiftStatus, setShiftStatus] = useState<CashShiftStatusResponse | null>(null);
   const [shiftFloatPounds, setShiftFloatPounds] = useState('100.00');
@@ -306,7 +311,44 @@ export function PosClient() {
     });
   }, [user, refreshLive]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const saved = window.localStorage.getItem('sbk_pos_photos');
+      if (saved === '0') setShowPhotos(false);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const toggleShowPhotos = () => {
+    setShowPhotos((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('sbk_pos_photos', next ? '1' : '0');
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const canManageMenu = useMemo(() => {
+    if (!user) return false;
+    if (user.role === 'OWNER') return true;
+    const perms =
+      user.permissions && user.permissions.length > 0
+        ? user.permissions
+        : resolveEffectivePermissions(user.role);
+    return perms.includes('ADMIN_MENU');
+  }, [user]);
+
   const allItems = useMemo(() => categories.flatMap((c) => c.items), [categories]);
+
+  const specialCount = useMemo(
+    () => allItems.filter((i) => i.isAvailable && i.isSpecial).length,
+    [allItems],
+  );
 
   const categoryColorIndex = useMemo(() => {
     const map = new Map<string, number>();
@@ -324,24 +366,55 @@ export function PosClient() {
 
   const gridItems = useMemo(() => {
     const q = posSearch.trim().toLowerCase();
-    return allItems.filter(
-      (m) =>
-        m.isAvailable &&
-        (posCat === 'all' || m.categoryKey === posCat) &&
-        (!q || m.name.toLowerCase().includes(q)),
-    );
-  }, [allItems, posCat, posSearch]);
+    return allItems.filter((m) => {
+      if (!eightySixMode && !m.isAvailable) return false;
+      if (posCat === '__specials__') {
+        if (!m.isSpecial) return false;
+      } else if (posCat !== 'all' && m.categoryKey !== posCat) {
+        return false;
+      }
+      return !q || m.name.toLowerCase().includes(q);
+    });
+  }, [allItems, posCat, posSearch, eightySixMode]);
 
   const soldOutSearchMatches = useMemo(() => {
+    if (eightySixMode) return [];
     const q = posSearch.trim().toLowerCase();
     if (!q) return [];
-    return allItems.filter(
-      (m) =>
-        !m.isAvailable &&
-        (posCat === 'all' || m.categoryKey === posCat) &&
-        m.name.toLowerCase().includes(q),
-    );
-  }, [allItems, posCat, posSearch]);
+    return allItems.filter((m) => {
+      if (m.isAvailable) return false;
+      if (posCat === '__specials__') {
+        if (!m.isSpecial) return false;
+      } else if (posCat !== 'all' && m.categoryKey !== posCat) {
+        return false;
+      }
+      return m.name.toLowerCase().includes(q);
+    });
+  }, [allItems, posCat, posSearch, eightySixMode]);
+
+  const handleQuickToggle86 = async (item: MenuItemPublic) => {
+    setToggling86Id(item.id);
+    const nextAvail = !item.isAvailable;
+    try {
+      await apiFetch(`/api/v1/admin/menu/items/${item.id}/availability`, {
+        method: 'PATCH',
+        body: { isAvailable: nextAvail },
+      });
+      setCategories((prev) =>
+        prev.map((cat) => ({
+          ...cat,
+          items: cat.items.map((it) =>
+            it.id === item.id ? { ...it, isAvailable: nextAvail } : it,
+          ),
+        })),
+      );
+      toast(`${item.name} marked ${nextAvail ? 'Available' : "86'd"}`);
+    } catch (err) {
+      toast(err instanceof ApiClientError ? err.message : 'Could not update item availability');
+    } finally {
+      setToggling86Id(null);
+    }
+  };
 
   const fixedOffMinor = Math.max(0, Math.round((parseFloat(ticket.amtPounds) || 0) * 100));
   const totals = useMemo(() => {
@@ -1008,6 +1081,26 @@ export function PosClient() {
             <div className="pos-tools">
               <button
                 type="button"
+                className={`pos-tool-btn${showPhotos ? ' is-active' : ''}`}
+                aria-pressed={showPhotos}
+                onClick={toggleShowPhotos}
+                title={showPhotos ? 'Switch to compact text tiles' : 'Show dish photos'}
+              >
+                <span>{showPhotos ? 'Photos' : 'Compact'}</span>
+              </button>
+              {canManageMenu && (
+                <button
+                  type="button"
+                  className={`pos-tool-btn${eightySixMode ? ' is-86-active' : ''}`}
+                  aria-pressed={eightySixMode}
+                  onClick={() => setEightySixMode((v) => !v)}
+                  title="Tap any dish to mark Available or 86'd (Sold out)"
+                >
+                  <span>86 Mode</span>
+                </button>
+              )}
+              <button
+                type="button"
                 className="pos-tool-btn"
                 onClick={() => setOrdersOpen(true)}
               >
@@ -1040,6 +1133,22 @@ export function PosClient() {
             </div>
           </div>
 
+          {eightySixMode && (
+            <div className="pos-86-banner" role="status">
+              <span>
+                86 Mode active — tap any dish below to toggle Available / Sold out across POS, Waiter
+                Pad, and QR Menu.
+              </span>
+              <button
+                type="button"
+                className="mini"
+                onClick={() => setEightySixMode(false)}
+              >
+                Done
+              </button>
+            </div>
+          )}
+
           <div className="pos-body">
             <nav className="pos-cats" aria-label="Menu categories">
               <button
@@ -1055,6 +1164,19 @@ export function PosClient() {
                   {allItems.filter((i) => i.isAvailable).length}
                 </span>
               </button>
+              {specialCount > 0 && (
+                <button
+                  type="button"
+                  className={`pos-cat-btn${posCat === '__specials__' ? ' active' : ''}`}
+                  onClick={() => setPosCat('__specials__')}
+                >
+                  <span className="pos-cat-name">
+                    <span className="pos-cat-dot pdot-1" aria-hidden="true" />
+                    <span>Specials</span>
+                  </span>
+                  <span className="pos-cat-cnt">{specialCount}</span>
+                </button>
+              )}
               {categories.map((c) => {
                 const availCount = c.items.filter((i) => i.isAvailable).length;
                 const catIdx = categoryColorIndex.get(c.key) ?? 7;
@@ -1084,44 +1206,102 @@ export function PosClient() {
                     const catIdx = categoryColorIndex.get(m.categoryKey) ?? 7;
                     const ticketQty = inTicketQtyByItemId.get(m.id) ?? 0;
                     const hasOptions = m.modifierGroups.length > 0 || m.priceMinor === null;
+                    const isOutIn86 = eightySixMode && !m.isAvailable;
+
+                    const priceBlock = (
+                      <div className="pbtn-price-wrap">
+                        <span className={`pos-cat-dot pdot-${catIdx}`} aria-hidden="true" />
+                        {m.priceMinor == null ? (
+                          <span className="ask">
+                            {askPricesMinor[m.id]
+                              ? formatMoney(askPricesMinor[m.id]!, sym)
+                              : 'Set price'}
+                          </span>
+                        ) : (
+                          <span>{formatMoney(m.priceMinor, sym)}</span>
+                        )}
+                      </div>
+                    );
+
+                    const badgeBlock = eightySixMode ? (
+                      <small className={`pbtn-86-pill ${m.isAvailable ? 'is-avail' : 'is-out'}`}>
+                        {m.isAvailable ? 'Available' : "86'd"}
+                      </small>
+                    ) : (
+                      <div className="flex items-center gap-1">
+                        {hasOptions && <small className="pbtn-opts">Options</small>}
+                        {m.stockRemaining != null &&
+                          m.stockRemaining > 0 &&
+                          m.stockRemaining <= 5 && (
+                            <small className="text-[10.5px] font-semibold text-res">
+                              {m.stockRemaining} left
+                            </small>
+                          )}
+                      </div>
+                    );
+
                     return (
                       <button
                         key={m.id}
                         type="button"
-                        className={`pbtn ${ticketQty > 0 ? 'is-in-ticket' : ''}`}
-                        onClick={() => handleDishTap(m)}
+                        disabled={eightySixMode && toggling86Id === m.id}
+                        className={`pbtn${showPhotos ? ' has-photo-mode' : ''}${
+                          ticketQty > 0 && !eightySixMode ? ' is-in-ticket' : ''
+                        }${isOutIn86 ? ' is-86-item' : ''}`}
+                        onClick={() => {
+                          if (eightySixMode) {
+                            void handleQuickToggle86(m);
+                          } else {
+                            handleDishTap(m);
+                          }
+                        }}
                       >
-                        <div className="pbtn-head">
-                          <b>{m.name}</b>
-                          {ticketQty > 0 && <span className="pbtn-qty">{ticketQty}</span>}
-                        </div>
-                        <div className="pbtn-foot">
-                          <div className="pbtn-price-wrap">
-                            <span
-                              className={`pos-cat-dot pdot-${catIdx}`}
-                              aria-hidden="true"
-                            />
-                            {m.priceMinor == null ? (
-                              <span className="ask">
-                                {askPricesMinor[m.id]
-                                  ? formatMoney(askPricesMinor[m.id]!, sym)
-                                  : 'Set price'}
-                              </span>
-                            ) : (
-                              <span>{formatMoney(m.priceMinor, sym)}</span>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-1">
-                            {hasOptions && <small className="pbtn-opts">Options</small>}
-                            {m.stockRemaining != null &&
-                              m.stockRemaining > 0 &&
-                              m.stockRemaining <= 5 && (
-                                <small className="text-[10.5px] font-semibold text-res">
-                                  {m.stockRemaining} left
-                                </small>
+                        {showPhotos ? (
+                          <>
+                            <div className="pbtn-media">
+                              {m.imageUrl ? (
+                                <img
+                                  src={m.imageUrl}
+                                  alt={m.name}
+                                  loading="lazy"
+                                  className="pbtn-img"
+                                />
+                              ) : (
+                                <div className="pbtn-fallback" aria-hidden="true">
+                                  {getDishInitials(m.name)}
+                                </div>
                               )}
-                          </div>
-                        </div>
+                              {m.isSpecial && !eightySixMode && (
+                                <small className="pbtn-special-badge">Special</small>
+                              )}
+                              {ticketQty > 0 && !eightySixMode && (
+                                <span className="pbtn-qty pbtn-qty-overlay">{ticketQty}</span>
+                              )}
+                            </div>
+                            <div className="pbtn-body">
+                              <div className="pbtn-head">
+                                <b>{m.name}</b>
+                              </div>
+                              <div className="pbtn-foot">
+                                {priceBlock}
+                                {badgeBlock}
+                              </div>
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <div className="pbtn-head">
+                              <b>{m.name}</b>
+                              {ticketQty > 0 && !eightySixMode && (
+                                <span className="pbtn-qty">{ticketQty}</span>
+                              )}
+                            </div>
+                            <div className="pbtn-foot">
+                              {priceBlock}
+                              {badgeBlock}
+                            </div>
+                          </>
+                        )}
                       </button>
                     );
                   })}
@@ -1130,16 +1310,46 @@ export function PosClient() {
                       key={m.id}
                       type="button"
                       disabled
-                      className="pbtn is-soldout"
+                      className={`pbtn is-soldout${showPhotos ? ' has-photo-mode' : ''}`}
                       title="86'd / Sold Out"
                     >
-                      <div className="pbtn-head">
-                        <b>{m.name}</b>
-                        <small className="pbtn-sold-tag">Sold out</small>
-                      </div>
-                      <span>
-                        {m.priceMinor == null ? 'Ask us' : formatMoney(m.priceMinor, sym)}
-                      </span>
+                      {showPhotos ? (
+                        <>
+                          <div className="pbtn-media">
+                            {m.imageUrl ? (
+                              <img
+                                src={m.imageUrl}
+                                alt={m.name}
+                                loading="lazy"
+                                className="pbtn-img"
+                              />
+                            ) : (
+                              <div className="pbtn-fallback" aria-hidden="true">
+                                {getDishInitials(m.name)}
+                              </div>
+                            )}
+                          </div>
+                          <div className="pbtn-body">
+                            <div className="pbtn-head">
+                              <b>{m.name}</b>
+                              <small className="pbtn-sold-tag">Sold out</small>
+                            </div>
+                            <span>
+                              {m.priceMinor == null ? 'Ask us' : formatMoney(m.priceMinor, sym)}
+                            </span>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="pbtn-head">
+                            <b>{m.name}</b>
+                            <small className="pbtn-sold-tag">Sold out</small>
+                          </div>
+                          <span>
+                            {m.priceMinor == null ? 'Ask us' : formatMoney(m.priceMinor, sym)}
+                          </span>
+                        </>
+                      )}
                     </button>
                   ))}
                 </>
@@ -2064,6 +2274,39 @@ export function PosClient() {
               </button>
             </div>
             <div className="ov-body">
+              {(modalDish.imageUrl ||
+                modalDish.description ||
+                modalDish.allergens.length > 0) && (
+                <div className="dish-info-strip">
+                  {modalDish.imageUrl && (
+                    <img
+                      src={modalDish.imageUrl}
+                      alt={modalDish.name}
+                      className="dish-info-thumb"
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    {modalDish.description && (
+                      <p className="text-[12.5px] text-stone leading-snug">
+                        {modalDish.description}
+                      </p>
+                    )}
+                    <div className="dish-allergen-list">
+                      {modalDish.allergens.length > 0 ? (
+                        modalDish.allergens.map((a) => (
+                          <span key={a} className="dish-allergen-pill">
+                            {formatAllergenLabel(a)}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="dish-allergen-pill is-safe">
+                          No declared allergens
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
               {modalDish.modifierGroups.map((g) => (
                 <div key={g.id} className="optg">
                   <span>{g.name}</span>

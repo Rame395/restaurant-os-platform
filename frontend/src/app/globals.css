@@ -1339,6 +1339,41 @@
   .wt-dish-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
 }
 
+/* Stage 1 Hotel-Grade Menu Photos, Allergen Lookup & Inline 86 Mode */
+.pos-tool-btn.is-active { background: var(--ink); border-color: var(--ink); color: #fff; }
+.pos-tool-btn.is-86-active { background: var(--crimson); border-color: var(--crimson); color: #fff; }
+.pos-86-banner { padding: 8px 16px; background: #FDF4F4; border-bottom: 1px solid #EBCACA; color: var(--crimson); font-size: 12.5px; font-weight: 500; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex: none; }
+.pbtn.has-photo-mode { padding: 0; overflow: hidden; min-height: 164px; gap: 0; justify-content: flex-start; }
+.pbtn-media { position: relative; width: 100%; height: 88px; background: var(--canvas); border-bottom: 1px solid var(--line); overflow: hidden; flex: none; display: flex; align-items: center; justify-content: center; }
+.pbtn-img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .22s var(--ease); }
+.pbtn:hover .pbtn-img { transform: scale(1.03); }
+.pbtn-fallback { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; font-family: var(--serif); font-size: 20px; font-weight: 600; color: var(--stone); background: var(--canvas); letter-spacing: .04em; }
+.pbtn-qty-overlay { position: absolute; top: 6px; right: 6px; z-index: 2; }
+.pbtn-special-badge { position: absolute; top: 6px; left: 6px; z-index: 2; padding: 2px 6px; border-radius: 4px; background: rgba(26, 25, 24, .82); color: #fff; font-size: 10.5px; font-weight: 600; line-height: 1.3; }
+.pbtn-body { padding: 10px 12px; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; flex: 1; width: 100%; }
+.pbtn.is-86-item { opacity: .68; border-style: dashed; border-color: var(--crimson); background: #FDF8F8; }
+.pbtn-86-pill { font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 4px; line-height: 1.3; }
+.pbtn-86-pill.is-avail { background: #EDF6F0; color: var(--ok); }
+.pbtn-86-pill.is-out { background: var(--crimson); color: #fff; }
+.pbtn .pbtn-qty { color: #fff; }
+
+.wt-thumb { width: 52px; height: 52px; border-radius: 6px; border: 1px solid var(--line); background: var(--canvas); overflow: hidden; flex: none; display: flex; align-items: center; justify-content: center; }
+.wt-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.wt-thumb-mono { font-family: var(--serif); font-size: 15px; font-weight: 600; color: var(--stone); }
+.wt-allergy-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 2px; }
+.wt-allergy-chip { height: 28px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--canvas); color: var(--ink); font-size: 12px; font-weight: 500; transition: background-color .12s var(--ease), color .12s var(--ease), border-color .12s var(--ease); }
+.wt-allergy-chip:hover { border-color: var(--ink); }
+.wt-allergy-chip.active { background: var(--crimson); border-color: var(--crimson); color: #fff; font-weight: 600; }
+.wt-allergy-notice { padding: 7px 12px; border-radius: 6px; background: #FDF4F4; border: 1px solid #EBCACA; color: var(--crimson); font-size: 12px; font-weight: 500; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.wt-cat-jump-btn.is-active { background: var(--ink); border-color: var(--ink); color: #fff; }
+.wt-cat-jump-btn.is-allergy-active { background: var(--crimson); border-color: var(--crimson); color: #fff; }
+
+.dish-info-strip { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--canvas); margin-bottom: 14px; }
+.dish-info-thumb { width: 64px; height: 64px; border-radius: 6px; object-fit: cover; border: 1px solid var(--line); flex: none; }
+.dish-allergen-list { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.dish-allergen-pill { font-size: 11px; font-weight: 500; padding: 2px 7px; border-radius: 4px; border: 1px solid #EBCACA; background: #FDF4F4; color: var(--crimson); }
+.dish-allergen-pill.is-safe { border-color: var(--line); background: var(--white); color: var(--stone); }
+
 .hist { width: 100%; border-collapse: collapse; font-size: 13px; }
 .hist th { text-align: left; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--stone); padding: 8px 6px; border-bottom: 1px solid var(--ink); }
 .hist td { padding: 10px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }

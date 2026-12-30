@@ -11,6 +11,7 @@ import {
   PublicSettingsResponseSchema,
   StaffFloorResponseSchema,
   StaffOrderViewSchema,
+  type Allergen,
   type AuthUser,
   type MenuCategoryPublic,
   type MenuItemPublic,
@@ -22,6 +23,11 @@ import { Icon } from '@/components/Icon';
 import { ServiceCallsBanner } from '@/components/ServiceCallsBanner';
 import { StaffBar } from '@/components/StaffBar';
 import { apiFetch, ApiClientError } from '@/lib/api-client';
+import {
+  formatAllergenLabel,
+  getDishInitials,
+  WAITER_ALLERGY_FILTERS,
+} from '@/lib/menu-ui';
 import { connectRealtimeStream } from '@/lib/realtime';
 
 interface DraftLine {
@@ -80,6 +86,9 @@ export function WaiterClient() {
   const [catFilter, setCatFilter] = useState<string>('all');
   const [catSheetOpen, setCatSheetOpen] = useState(false);
   const [searchQ, setSearchQ] = useState('');
+  const [showPhotos, setShowPhotos] = useState(true);
+  const [allergyPanelOpen, setAllergyPanelOpen] = useState(false);
+  const [excludedAllergens, setExcludedAllergens] = useState<Allergen[]>([]);
 
   // Active order draft state
   const [orderId, setOrderId] = useState<string | null>(null);
@@ -191,7 +200,47 @@ export function WaiterClient() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const saved = window.localStorage.getItem('sbk_waiter_photos');
+      if (saved === '0') setShowPhotos(false);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const toggleShowPhotos = () => {
+    setShowPhotos((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('sbk_waiter_photos', next ? '1' : '0');
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const toggleAllergenFilter = (allergen: Allergen) => {
+    setExcludedAllergens((prev) =>
+      prev.includes(allergen) ? prev.filter((a) => a !== allergen) : [...prev, allergen],
+    );
+  };
+
   const allItems = useMemo(() => categories.flatMap((c) => c.items), [categories]);
+
+  const specialCount = useMemo(
+    () => allItems.filter((i) => i.isAvailable && i.isSpecial).length,
+    [allItems],
+  );
+
+  const passesAllergyFilter = useCallback(
+    (item: MenuItemPublic) =>
+      excludedAllergens.length === 0 ||
+      !item.allergens.some((a) => excludedAllergens.includes(a)),
+    [excludedAllergens],
+  );
 
   const categoryColorIndex = useMemo(() => {
     const map = new Map<string, number>();
@@ -248,27 +297,35 @@ export function WaiterClient() {
     const q = searchQ.trim().toLowerCase();
     return allItems.filter((item) => {
       if (!item.isAvailable) return false;
-      if (!q && catFilter !== 'all' && item.categoryKey !== catFilter) return false;
-      if (!q) return true;
+      if (!passesAllergyFilter(item)) return false;
+      if (!q) {
+        if (catFilter === '__specials__') {
+          if (!item.isSpecial) return false;
+        } else if (catFilter !== 'all' && item.categoryKey !== catFilter) {
+          return false;
+        }
+        return true;
+      }
       return (
         item.name.toLowerCase().includes(q) ||
         (item.description?.toLowerCase().includes(q) ?? false)
       );
     });
-  }, [allItems, catFilter, searchQ]);
+  }, [allItems, catFilter, searchQ, passesAllergyFilter]);
 
   const groupedVisibleCategories = useMemo(() => {
     if (catFilter !== 'all' || searchQ.trim()) return [];
     return categories
       .map((c) => ({
         category: c,
-        items: c.items.filter((i) => i.isAvailable),
+        items: c.items.filter((i) => i.isAvailable && passesAllergyFilter(i)),
       }))
       .filter((entry) => entry.items.length > 0);
-  }, [categories, catFilter, searchQ]);
+  }, [categories, catFilter, searchQ, passesAllergyFilter]);
 
   const activeCategoryLabel = useMemo(() => {
     if (catFilter === 'all') return 'Categories';
+    if (catFilter === '__specials__') return 'Specials';
     return categories.find((c) => c.key === catFilter)?.name ?? 'Categories';
   }, [catFilter, categories]);
 
@@ -600,23 +657,42 @@ export function WaiterClient() {
         <button
           type="button"
           onClick={() => quickTapDish(item)}
-          className="wt-dish-main"
+          className="flex items-center gap-2.5 flex-1 min-w-0 text-left"
         >
-          <span className="wt-dish-title">{item.name}</span>
-          <span className="wt-dish-meta">
-            <span className={`pos-cat-dot pdot-${catIdx}`} aria-hidden="true" />
-            <span>
-              {item.priceMinor == null ? 'Set price' : formatMoney(item.priceMinor, sym)}
-            </span>
-            {hasOpts && <small className="pbtn-opts">Options</small>}
-            {item.stockRemaining != null &&
-              item.stockRemaining > 0 &&
-              item.stockRemaining <= 5 && (
-                <small className="text-[11px] font-semibold text-res">
-                  {item.stockRemaining} left
+          {showPhotos && (
+            <div className="wt-thumb">
+              {item.imageUrl ? (
+                <img src={item.imageUrl} alt={item.name} loading="lazy" />
+              ) : (
+                <span className="wt-thumb-mono" aria-hidden="true">
+                  {getDishInitials(item.name)}
+                </span>
+              )}
+            </div>
+          )}
+          <div className="wt-dish-main">
+            <span className="wt-dish-title">{item.name}</span>
+            <span className="wt-dish-meta">
+              <span className={`pos-cat-dot pdot-${catIdx}`} aria-hidden="true" />
+              <span>
+                {item.priceMinor == null ? 'Set price' : formatMoney(item.priceMinor, sym)}
+              </span>
+              {item.isSpecial && <small className="pbtn-opts">Special</small>}
+              {hasOpts && <small className="pbtn-opts">Options</small>}
+              {item.allergens.length > 0 && (
+                <small className="text-[11px] font-medium text-stone">
+                  {item.allergens.length} allergen{item.allergens.length === 1 ? '' : 's'}
                 </small>
               )}
-          </span>
+              {item.stockRemaining != null &&
+                item.stockRemaining > 0 &&
+                item.stockRemaining <= 5 && (
+                  <small className="text-[11px] font-semibold text-res">
+                    {item.stockRemaining} left
+                  </small>
+                )}
+            </span>
+          </div>
         </button>
 
         <div className="wt-dish-ctrls">
@@ -886,6 +962,33 @@ export function WaiterClient() {
 
                   <button
                     type="button"
+                    className={`pos-tool-btn${showPhotos ? ' is-active' : ''}`}
+                    aria-pressed={showPhotos}
+                    onClick={toggleShowPhotos}
+                  >
+                    <span>{showPhotos ? 'Photos' : 'Compact'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`pos-tool-btn${
+                      excludedAllergens.length > 0
+                        ? ' is-86-active'
+                        : allergyPanelOpen
+                          ? ' is-active'
+                          : ''
+                    }`}
+                    aria-pressed={allergyPanelOpen}
+                    onClick={() => setAllergyPanelOpen((v) => !v)}
+                  >
+                    <span>
+                      Allergies
+                      {excludedAllergens.length > 0 ? ` (${excludedAllergens.length})` : ''}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
                     className="wt-cat-jump-btn"
                     onClick={() => setCatSheetOpen(true)}
                   >
@@ -893,6 +996,36 @@ export function WaiterClient() {
                     <span aria-hidden="true">▾</span>
                   </button>
                 </div>
+
+                {allergyPanelOpen && (
+                  <div className="wt-allergy-bar">
+                    <span className="text-[12px] font-medium text-stone mr-1">
+                      Exclude:
+                    </span>
+                    {WAITER_ALLERGY_FILTERS.map((allergen) => {
+                      const active = excludedAllergens.includes(allergen);
+                      return (
+                        <button
+                          key={allergen}
+                          type="button"
+                          onClick={() => toggleAllergenFilter(allergen)}
+                          className={`wt-allergy-chip${active ? ' active' : ''}`}
+                        >
+                          {formatAllergenLabel(allergen)}
+                        </button>
+                      );
+                    })}
+                    {excludedAllergens.length > 0 && (
+                      <button
+                        type="button"
+                        className="mini"
+                        onClick={() => setExcludedAllergens([])}
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 <div className="wt-cat-pills" role="navigation" aria-label="Menu categories">
                   <button
@@ -906,6 +1039,17 @@ export function WaiterClient() {
                       {allItems.filter((i) => i.isAvailable).length}
                     </span>
                   </button>
+                  {specialCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setCatFilter('__specials__')}
+                      className={`wt-cat-pill${catFilter === '__specials__' ? ' active' : ''}`}
+                    >
+                      <span className="pos-cat-dot pdot-1" aria-hidden="true" />
+                      <span>Specials</span>
+                      <span className="opacity-70">{specialCount}</span>
+                    </button>
+                  )}
                   {categories.map((c) => {
                     const availCount = c.items.filter((i) => i.isAvailable).length;
                     const catIdx = categoryColorIndex.get(c.key) ?? 7;
@@ -944,6 +1088,19 @@ export function WaiterClient() {
                       {allItems.filter((i) => i.isAvailable).length}
                     </span>
                   </button>
+                  {specialCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setCatFilter('__specials__')}
+                      className={`pos-cat-btn${catFilter === '__specials__' ? ' active' : ''}`}
+                    >
+                      <span className="pos-cat-name">
+                        <span className="pos-cat-dot pdot-1" aria-hidden="true" />
+                        <span>Specials</span>
+                      </span>
+                      <span className="pos-cat-cnt">{specialCount}</span>
+                    </button>
+                  )}
                   {categories.map((c) => {
                     const availCount = c.items.filter((i) => i.isAvailable).length;
                     const catIdx = categoryColorIndex.get(c.key) ?? 7;
@@ -966,6 +1123,21 @@ export function WaiterClient() {
 
                 {/* Scrollable Dish Cards */}
                 <div className="wt-dish-scroll">
+                  {excludedAllergens.length > 0 && (
+                    <div className="wt-allergy-notice">
+                      <span>
+                        Hiding dishes with{' '}
+                        {excludedAllergens.map(formatAllergenLabel).join(', ')}
+                      </span>
+                      <button
+                        type="button"
+                        className="mini"
+                        onClick={() => setExcludedAllergens([])}
+                      >
+                        Clear filter
+                      </button>
+                    </div>
+                  )}
                   {catFilter === 'all' && !searchQ.trim() ? (
                     groupedVisibleCategories.length === 0 ? (
                       <p className="tk-empty">No available dishes right now.</p>
@@ -1292,6 +1464,25 @@ export function WaiterClient() {
                     {allItems.filter((i) => i.isAvailable).length}
                   </span>
                 </button>
+                {specialCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCatFilter('__specials__');
+                      setSearchQ('');
+                      setCatSheetOpen(false);
+                    }}
+                    className={`pos-cat-btn border border-line${
+                      catFilter === '__specials__' ? ' active border-ink' : ''
+                    }`}
+                  >
+                    <span className="pos-cat-name">
+                      <span className="pos-cat-dot pdot-1" aria-hidden="true" />
+                      <span>Specials</span>
+                    </span>
+                    <span className="pos-cat-cnt">{specialCount}</span>
+                  </button>
+                )}
                 {categories.map((c) => {
                   const availCount = c.items.filter((i) => i.isAvailable).length;
                   const catIdx = categoryColorIndex.get(c.key) ?? 7;
@@ -1339,6 +1530,39 @@ export function WaiterClient() {
               </button>
             </div>
             <div className="ov-body form">
+              {(modalDish.imageUrl ||
+                modalDish.description ||
+                modalDish.allergens.length > 0) && (
+                <div className="dish-info-strip">
+                  {modalDish.imageUrl && (
+                    <img
+                      src={modalDish.imageUrl}
+                      alt={modalDish.name}
+                      className="dish-info-thumb"
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    {modalDish.description && (
+                      <p className="text-[12.5px] text-stone leading-snug">
+                        {modalDish.description}
+                      </p>
+                    )}
+                    <div className="dish-allergen-list">
+                      {modalDish.allergens.length > 0 ? (
+                        modalDish.allergens.map((a) => (
+                          <span key={a} className="dish-allergen-pill">
+                            {formatAllergenLabel(a)}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="dish-allergen-pill is-safe">
+                          No declared allergens
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
               {modalDish.priceMinor === null && (
                 <label className="field">
                   <span>Custom price ({sym}) *</span>
