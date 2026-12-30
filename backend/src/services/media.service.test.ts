@@ -1,4 +1,4 @@
-import { PutObjectCommand } from '@aws-sdk/client-s3';
+import { ListObjectsV2Command, PutObjectCommand } from '@aws-sdk/client-s3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetEnvCacheForTest } from '../config/env.js';
 import type { RequestContext } from '../tenant/context.js';
@@ -6,6 +6,7 @@ import {
   detectImageType,
   getTenantMediaObject,
   isAllowedMediaKey,
+  listTenantMediaLibrary,
   MAX_DISH_IMAGE_BYTES,
   MAX_PANORAMA_IMAGE_BYTES,
   uploadTenantMedia,
@@ -214,5 +215,66 @@ describe('media.service', () => {
         },
       }),
     ).rejects.toMatchObject({ statusCode: 404 });
+  });
+
+  it('lists tenant-scoped media library items from S3 and deduplicates DB dish/site images', async () => {
+    const ctx = makeCtx();
+    (ctx.db as unknown as Record<string, unknown>).menuItem = {
+      findMany: vi.fn().mockResolvedValue([
+        {
+          name: 'Prawn Crackers',
+          imageUrl:
+            'https://restaurant-os-media.s3.us-east-005.backblazeb2.com/tenants/shabankyo/dishes/prawn.webp',
+        },
+        {
+          name: 'Katsu Curry',
+          imageUrl: 'https://cdn.example.com/external-katsu.jpg',
+        },
+      ]),
+    };
+    (ctx.db as unknown as Record<string, unknown>).settings = {
+      findUnique: vi.fn().mockResolvedValue({
+        siteConfig: {
+          heroImageUrl: 'https://cdn.example.com/hero.jpg',
+        },
+      }),
+    };
+
+    const sendList = vi.fn().mockResolvedValue({
+      Contents: [
+        {
+          Key: 'tenants/shabankyo/dishes/prawn.webp',
+          Size: 1024,
+          LastModified: new Date('2026-12-20T10:00:00Z'),
+        },
+        {
+          Key: 'tenants/shabankyo/brand/banner.jpg',
+          Size: 2048,
+          LastModified: new Date('2026-12-25T10:00:00Z'),
+        },
+        {
+          Key: 'tenants/other-tenant/brand/secret.jpg',
+          Size: 999,
+          LastModified: new Date('2026-12-26T10:00:00Z'),
+        },
+      ],
+    });
+
+    const lib = await listTenantMediaLibrary(ctx, 'https://api.shabankyo.co.uk', {
+      config: SAMPLE_S3,
+      s3Client: { send: sendList },
+    });
+
+    expect(sendList).toHaveBeenCalledTimes(1);
+    const listCmd = sendList.mock.calls[0]![0] as ListObjectsV2Command;
+    expect(listCmd.input.Prefix).toBe('tenants/shabankyo/');
+    expect(lib.provider).toBe('s3');
+    // S3 sorted newest first (banner.jpg then prawn.webp) + external-katsu.jpg + hero.jpg (other-tenant filtered + prawn deduped)
+    expect(lib.items.map((i) => i.label)).toEqual([
+      'banner.jpg',
+      'prawn.webp',
+      'Katsu Curry',
+      'Hero Banner',
+    ]);
   });
 });

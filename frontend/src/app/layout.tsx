@@ -1,12 +1,21 @@
 import type { CSSProperties } from 'react';
 import type { Metadata } from 'next';
 import {
+  Cormorant_Garamond,
+  DM_Sans,
   Fraunces,
+  Inter,
+  Lora,
   Noto_Sans_JP,
   Noto_Sans_SC,
   Noto_Sans_Thai,
+  Oswald,
+  Outfit,
+  Playfair_Display,
   Plus_Jakarta_Sans,
+  Space_Grotesk,
 } from 'next/font/google';
+import { resolveEffectiveFonts } from '@shabankyo/shared';
 import { NextIntlClientProvider } from 'next-intl';
 import { getLocale, getMessages } from 'next-intl/server';
 import { fetchServerPublicSettings } from '@/lib/tenant-server';
@@ -20,10 +29,66 @@ const fraunces = Fraunces({
   display: 'swap',
 });
 
+const playfair = Playfair_Display({
+  subsets: ['latin'],
+  weight: ['600', '700'],
+  variable: '--font-playfair',
+  display: 'swap',
+});
+
+const cormorant = Cormorant_Garamond({
+  subsets: ['latin'],
+  weight: ['600', '700'],
+  variable: '--font-cormorant',
+  display: 'swap',
+});
+
+const lora = Lora({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-lora',
+  display: 'swap',
+});
+
 const jakarta = Plus_Jakarta_Sans({
   subsets: ['latin'],
   weight: ['400', '500', '600', '700'],
   variable: '--font-jakarta',
+  display: 'swap',
+});
+
+const inter = Inter({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-inter',
+  display: 'swap',
+});
+
+const dmSans = DM_Sans({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-dm-sans',
+  display: 'swap',
+});
+
+const spaceGrotesk = Space_Grotesk({
+  subsets: ['latin'],
+  weight: ['500', '600', '700'],
+  variable: '--font-space-grotesk',
+  display: 'swap',
+});
+
+const outfit = Outfit({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-outfit',
+  display: 'swap',
+});
+
+const oswald = Oswald({
+  subsets: ['latin'],
+  weight: ['500', '600', '700'],
+  variable: '--font-oswald',
   display: 'swap',
 });
 
@@ -91,14 +156,20 @@ export default async function RootLayout({
     '--ready': t.ready,
   } as CSSProperties;
 
+  const { headingFont, bodyFont } = resolveEffectiveFonts(settings.siteConfig);
+
   return (
     <html
       lang={locale}
       data-scroll-behavior="smooth"
       data-font={settings.siteConfig?.fontPairing ?? 'EDITORIAL_SERIF'}
+      data-hfont={headingFont}
+      data-bfont={bodyFont}
+      data-scale={settings.siteConfig?.typeScale ?? 'STANDARD'}
+      data-btn={settings.siteConfig?.buttonStyle ?? 'SOLID'}
       data-radius={settings.siteConfig?.cornerRadius ?? 'SOFT'}
       style={themeVars}
-      className={`${fraunces.variable} ${jakarta.variable} ${notoJp.variable} ${notoSc.variable} ${notoTh.variable}`}
+      className={`${fraunces.variable} ${playfair.variable} ${cormorant.variable} ${lora.variable} ${jakarta.variable} ${inter.variable} ${dmSans.variable} ${spaceGrotesk.variable} ${outfit.variable} ${oswald.variable} ${notoJp.variable} ${notoSc.variable} ${notoTh.variable}`}
     >
       <body>
         <NextIntlClientProvider locale={locale} messages={messages}>

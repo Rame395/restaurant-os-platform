@@ -20,13 +20,67 @@ function safeBlockHref(raw: string | undefined, fallback = '/menu'): string {
   return fallback;
 }
 
+function getSectionClasses(
+  block: HomeSectionBlock,
+  defaultSurface: 'canvas' | 'linen' = 'canvas',
+): string {
+  const surfaceClass =
+    block.surface === 'CANVAS'
+      ? 'cms-surf-canvas'
+      : block.surface === 'LINEN'
+        ? 'cms-surf-linen'
+        : block.surface === 'DARK'
+          ? 'cms-surf-dark'
+          : block.surface === 'ACCENT'
+            ? 'cms-surf-accent'
+            : defaultSurface === 'linen'
+              ? 'cms-surf-linen'
+              : 'cms-surf-canvas';
+
+  const padClass =
+    block.spacing === 'COMPACT'
+      ? 'cms-pad-compact'
+      : block.spacing === 'SPACIOUS'
+        ? 'cms-pad-spacious'
+        : 'cms-pad-normal';
+
+  const alignClass = block.align === 'CENTER' ? 'cms-align-center' : '';
+
+  return ['sec', surfaceClass, padClass, alignClass].filter(Boolean).join(' ');
+}
+
+function ActionButton({
+  href,
+  label,
+  className,
+}: {
+  href: string;
+  label: string;
+  className: string;
+}) {
+  const safeHref = safeBlockHref(href, '/menu');
+  const isExternal = /^https?:\/\//i.test(safeHref);
+  if (isExternal) {
+    return (
+      <a href={safeHref} target="_blank" rel="noreferrer" className={className}>
+        {label}
+      </a>
+    );
+  }
+  return (
+    <Link href={safeHref} className={className}>
+      {label}
+    </Link>
+  );
+}
+
 export function HomeGallerySection({ block }: { block: HomeSectionBlock }) {
   const photos = (block.photos ?? []).filter((p) => p.imageUrl.trim().length > 0);
   if (photos.length === 0) return null;
   const cols = block.columns === 2 || block.columns === 4 ? block.columns : 3;
 
   return (
-    <div className="sec alt">
+    <div className={getSectionClasses(block, 'linen')}>
       <div className="wrap">
         <div className="sec-head">
           <div>
@@ -64,7 +118,7 @@ export function HomeTestimonialsSection({ block }: { block: HomeSectionBlock }) 
   if (reviews.length === 0) return null;
 
   return (
-    <div className="sec">
+    <div className={getSectionClasses(block, 'canvas')}>
       <div className="wrap">
         <div className="sec-head">
           <div>
@@ -102,7 +156,7 @@ export function HomeFaqSection({ block }: { block: HomeSectionBlock }) {
   if (faqs.length === 0) return null;
 
   return (
-    <div className="sec alt">
+    <div className={getSectionClasses(block, 'linen')}>
       <div className="wrap">
         <div className="sec-head">
           <div>
@@ -128,12 +182,16 @@ export function HomeCtaBannerSection({ block }: { block: HomeSectionBlock }) {
       : block.tone === 'ACCENT'
         ? 'tone-accent'
         : 'tone-dark';
-  const href = safeBlockHref(block.ctaHref, '/menu');
   const ctaLabel = block.ctaLabel.trim() || 'Explore menu';
-  const isExternal = /^https?:\/\//i.test(href);
+  const padClass =
+    block.spacing === 'COMPACT'
+      ? 'cms-pad-compact'
+      : block.spacing === 'SPACIOUS'
+        ? 'cms-pad-spacious'
+        : 'cms-pad-normal';
 
   return (
-    <div className="sec">
+    <div className={`sec ${padClass}`}>
       <div className="wrap">
         <div className={`cms-cta-box ${toneClass}`}>
           <div className="max-w-[60ch]">
@@ -145,20 +203,11 @@ export function HomeCtaBannerSection({ block }: { block: HomeSectionBlock }) {
             )}
             {subtitle && <p className="lead mt-3">{subtitle}</p>}
           </div>
-          {isExternal ? (
-            <a
-              href={href}
-              target="_blank"
-              rel="noreferrer"
-              className={block.tone === 'LIGHT' ? 'btn' : 'btn light'}
-            >
-              {ctaLabel}
-            </a>
-          ) : (
-            <Link href={href} className={block.tone === 'LIGHT' ? 'btn' : 'btn light'}>
-              {ctaLabel}
-            </Link>
-          )}
+          <ActionButton
+            href={block.ctaHref}
+            label={ctaLabel}
+            className={block.tone === 'LIGHT' ? 'btn' : 'btn light'}
+          />
         </div>
       </div>
     </div>
@@ -180,7 +229,7 @@ export function HomeLocationHoursSection({
   });
 
   return (
-    <div className="sec alt">
+    <div className={getSectionClasses(block, 'linen')}>
       <div className="wrap">
         <div className="sec-head">
           <div>
@@ -199,7 +248,7 @@ export function HomeLocationHoursSection({
               {settings.cityPostcode ? `, ${settings.cityPostcode}` : ''}
               {settings.country ? `, ${settings.country}` : ''}
             </p>
-            <div className="grid gap-1 text-[14px] text-ink">
+            <div className="grid gap-1 text-[14px]">
               <div>
                 Phone: <a href={`tel:${settings.phone}`} className="underline">{settings.phone}</a>
               </div>
@@ -224,7 +273,7 @@ export function HomeLocationHoursSection({
             <div>
               {sortedHours.map((h) => (
                 <div key={h.weekday} className="cms-hours-row">
-                  <span className="font-medium text-ink">{WEEKDAY_NAMES[h.weekday] ?? 'Day'}</span>
+                  <span className="font-medium">{WEEKDAY_NAMES[h.weekday] ?? 'Day'}</span>
                   <span className="num text-stone">
                     {h.isClosed ? 'Closed' : `${h.openTime} – ${h.closeTime}`}
                   </span>
@@ -236,4 +285,257 @@ export function HomeLocationHoursSection({
       </div>
     </div>
   );
+}
+
+export function HomeRichSplitSection({ block }: { block: HomeSectionBlock }) {
+  const paragraphs = (block.body ?? '')
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const bullets = (block.bullets ?? []).map((b) => b.trim()).filter(Boolean);
+  const hasImage = Boolean(block.imageUrl && block.imageUrl.trim());
+  const isDarkSurf = block.surface === 'DARK' || block.surface === 'ACCENT';
+
+  return (
+    <div className={getSectionClasses(block, 'canvas')}>
+      <div className="wrap">
+        <div className={`cms-split-grid${block.imagePosition === 'LEFT' ? ' is-img-left' : ''}`}>
+          <div>
+            {block.eyebrow.trim() && <span className="eyebrow">{block.eyebrow}</span>}
+            {block.title.trim() && (
+              <h2 className="h2" style={{ marginTop: 10 }}>
+                {block.title}
+              </h2>
+            )}
+            {block.subtitle.trim() && <p className="lead mt-3">{block.subtitle}</p>}
+            {paragraphs.length > 0 && (
+              <div className="cms-rich-body mt-4">
+                {paragraphs.map((p, idx) => (
+                  <p key={idx}>{p}</p>
+                ))}
+              </div>
+            )}
+            {bullets.length > 0 && (
+              <ul className="cms-bullets">
+                {bullets.map((b, idx) => (
+                  <li key={idx}>{b}</li>
+                ))}
+              </ul>
+            )}
+            {(block.ctaLabel.trim() || block.secondaryCtaLabel.trim()) && (
+              <div className="flex flex-wrap gap-3 mt-6">
+                {block.ctaLabel.trim() && (
+                  <ActionButton
+                    href={block.ctaHref}
+                    label={block.ctaLabel}
+                    className={isDarkSurf ? 'btn light' : 'btn'}
+                  />
+                )}
+                {block.secondaryCtaLabel.trim() && (
+                  <ActionButton
+                    href={block.secondaryCtaHref}
+                    label={block.secondaryCtaLabel}
+                    className="btn ghost"
+                  />
+                )}
+              </div>
+            )}
+          </div>
+
+          <figure className="cms-split-media">
+            {hasImage ? (
+              <img
+                src={block.imageUrl!}
+                alt={block.imageCaption.trim() || block.title || 'Featured photography'}
+                loading="lazy"
+              />
+            ) : (
+              <div
+                className="flex items-center justify-center text-[13px] text-stone"
+                style={{ aspectRatio: '4 / 3', background: 'var(--linen)' }}
+              >
+                Upload or pick a photo in Website Studio
+              </div>
+            )}
+            {block.imageCaption.trim() && (
+              <figcaption className="cms-split-cap">{block.imageCaption}</figcaption>
+            )}
+          </figure>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function HomeImageBannerSection({ block }: { block: HomeSectionBlock }) {
+  const hClass =
+    block.imageHeight === 'SHORT'
+      ? 'h-short'
+      : block.imageHeight === 'TALL'
+        ? 'h-tall'
+        : 'h-medium';
+
+  return (
+    <div
+      className={`cms-img-banner ${hClass}${block.align === 'CENTER' ? ' cms-align-center' : ''}`}
+    >
+      {block.imageUrl?.trim() && (
+        <img
+          src={block.imageUrl}
+          alt={block.title || 'Banner photo'}
+          className="cms-img-banner-bg"
+          loading="lazy"
+        />
+      )}
+      <div className="cms-img-banner-scrim" />
+      <div className="wrap">
+        <div style={block.align === 'CENTER' ? { maxWidth: '64ch', margin: '0 auto' } : { maxWidth: '60ch' }}>
+          {block.eyebrow.trim() && <span className="eyebrow">{block.eyebrow}</span>}
+          {block.title.trim() && (
+            <h2 className="h2" style={{ marginTop: 10 }}>
+              {block.title}
+            </h2>
+          )}
+          {block.subtitle.trim() && <p className="lead mt-3">{block.subtitle}</p>}
+          {(block.ctaLabel.trim() || block.secondaryCtaLabel.trim()) && (
+            <div
+              className="flex flex-wrap gap-3 mt-6"
+              style={block.align === 'CENTER' ? { justifyContent: 'center' } : undefined}
+            >
+              {block.ctaLabel.trim() && (
+                <ActionButton href={block.ctaHref} label={block.ctaLabel} className="btn light" />
+              )}
+              {block.secondaryCtaLabel.trim() && (
+                <ActionButton
+                  href={block.secondaryCtaHref}
+                  label={block.secondaryCtaLabel}
+                  className="btn light"
+                />
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function HomeFeatureGridSection({ block }: { block: HomeSectionBlock }) {
+  const cards = (block.cards ?? []).filter((c) => c.title.trim().length > 0);
+  if (cards.length === 0) return null;
+  const cols = block.columns === 2 || block.columns === 4 ? block.columns : 3;
+
+  return (
+    <div className={getSectionClasses(block, 'linen')}>
+      <div className="wrap">
+        <div className="sec-head">
+          <div>
+            {block.eyebrow.trim() && <span className="eyebrow">{block.eyebrow}</span>}
+            {block.title.trim() && <h2 className="h2">{block.title}</h2>}
+            {block.subtitle.trim() && <p className="lead mt-2">{block.subtitle}</p>}
+          </div>
+        </div>
+
+        <div className={`cms-feat-grid cols-${cols}`}>
+          {cards.map((card, idx) => (
+            <article key={`${card.title}-${idx}`} className="cms-feat-card">
+              {card.imageUrl?.trim() && (
+                <div className="cms-feat-img">
+                  <img src={card.imageUrl} alt={card.title} loading="lazy" />
+                </div>
+              )}
+              <div className="cms-feat-body-wrap">
+                {card.eyebrow.trim() && <span className="eyebrow">{card.eyebrow}</span>}
+                <h3 className="h3">{card.title}</h3>
+                {card.body.trim() && <p className="cms-feat-body">{card.body}</p>}
+                {card.linkLabel.trim() && (
+                  <ActionButton
+                    href={card.linkHref}
+                    label={`${card.linkLabel} →`}
+                    className="cms-feat-link"
+                  />
+                )}
+              </div>
+            </article>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function HomeRichTextSection({ block }: { block: HomeSectionBlock }) {
+  const paragraphs = (block.body ?? '')
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (!block.title.trim() && paragraphs.length === 0) return null;
+  const isDarkSurf = block.surface === 'DARK' || block.surface === 'ACCENT';
+
+  return (
+    <div className={getSectionClasses(block, 'canvas')}>
+      <div className="wrap">
+        <div className="cms-rich-text">
+          {block.eyebrow.trim() && <span className="eyebrow">{block.eyebrow}</span>}
+          {block.title.trim() && <h2 className="h2">{block.title}</h2>}
+          {block.subtitle.trim() && <p className="lead">{block.subtitle}</p>}
+          {paragraphs.length > 0 && (
+            <div className="cms-rich-body">
+              {paragraphs.map((p, idx) => (
+                <p key={idx}>{p}</p>
+              ))}
+            </div>
+          )}
+          {block.ctaLabel.trim() && (
+            <div className="pt-2">
+              <ActionButton
+                href={block.ctaHref}
+                label={block.ctaLabel}
+                className={isDarkSurf ? 'btn light' : 'btn'}
+              />
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function CmsBlockView({
+  block,
+  settings,
+  openingHours,
+}: {
+  block: HomeSectionBlock;
+  settings: PublicSettingsResponse;
+  openingHours: OpeningHoursItem[];
+}) {
+  switch (block.type) {
+    case 'GALLERY':
+      return <HomeGallerySection block={block} />;
+    case 'TESTIMONIALS':
+      return <HomeTestimonialsSection block={block} />;
+    case 'FAQ':
+      return <HomeFaqSection block={block} />;
+    case 'CTA_BANNER':
+      return <HomeCtaBannerSection block={block} />;
+    case 'LOCATION_HOURS':
+      return (
+        <HomeLocationHoursSection
+          block={block}
+          settings={settings}
+          openingHours={openingHours}
+        />
+      );
+    case 'RICH_SPLIT':
+      return <HomeRichSplitSection block={block} />;
+    case 'IMAGE_BANNER':
+      return <HomeImageBannerSection block={block} />;
+    case 'FEATURE_GRID':
+      return <HomeFeatureGridSection block={block} />;
+    case 'RICH_TEXT':
+      return <HomeRichTextSection block={block} />;
+    default:
+      return null;
+  }
 }

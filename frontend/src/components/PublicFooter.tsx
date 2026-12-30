@@ -127,6 +127,54 @@ export async function PublicFooter({ settings }: { settings: PublicSettingsRespo
                 {t('privacy_link')}
               </Link>
             </p>
+            {(() => {
+              const pageLinks = (settings.siteConfig?.customPages ?? [])
+                .filter((p) => p.published && p.showInFooter)
+                .map((p) => ({
+                  label: p.navLabel.trim() || p.title,
+                  href: `/p/${p.slug}`,
+                  newTab: false,
+                }));
+              const extraLinks = (settings.siteConfig?.customFooterLinks ?? [])
+                .filter((l) => l.label.trim() && l.href.trim())
+                .map((l) => ({
+                  label: l.label.trim(),
+                  href:
+                    l.href.startsWith('/') && !l.href.startsWith('//')
+                      ? l.href
+                      : /^https?:\/\//i.test(l.href)
+                        ? l.href
+                        : '/',
+                  newTab: l.newTab,
+                }));
+              const allFooterLinks = [...pageLinks, ...extraLinks];
+              if (allFooterLinks.length === 0) return null;
+              return (
+                <div className="flex flex-wrap gap-x-3 gap-y-1.5 mt-4 text-[13px]">
+                  {allFooterLinks.map((lnk, idx) =>
+                    lnk.newTab || /^https?:\/\//i.test(lnk.href) ? (
+                      <a
+                        key={`${lnk.href}-${idx}`}
+                        href={lnk.href}
+                        target={lnk.newTab ? '_blank' : undefined}
+                        rel={lnk.newTab ? 'noreferrer' : undefined}
+                        className="underline underline-offset-4 hover:text-white"
+                      >
+                        {lnk.label}
+                      </a>
+                    ) : (
+                      <Link
+                        key={`${lnk.href}-${idx}`}
+                        href={lnk.href}
+                        className="underline underline-offset-4 hover:text-white"
+                      >
+                        {lnk.label}
+                      </Link>
+                    ),
+                  )}
+                </div>
+              );
+            })()}
           </div>
         </div>
 

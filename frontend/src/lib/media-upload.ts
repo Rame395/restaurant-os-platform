@@ -1,6 +1,8 @@
 import {
+  MediaLibraryResponseSchema,
   MediaUploadResponseSchema,
   type MediaFolder,
+  type MediaLibraryResponse,
   type MediaUploadResponse,
 } from '@shabankyo/shared';
 import { ApiClientError } from './api-client';
@@ -50,4 +52,27 @@ export async function uploadAdminMedia(
   }
 
   return MediaUploadResponseSchema.parse(json);
+}
+
+export async function fetchAdminMediaLibrary(): Promise<MediaLibraryResponse> {
+  const tenantHeaders =
+    typeof window !== 'undefined' && window.location.host
+      ? { 'X-Tenant-Host': window.location.host }
+      : undefined;
+
+  const response = await fetch(`${getPublicApiUrl()}/api/v1/admin/media/library`, {
+    method: 'GET',
+    headers: tenantHeaders,
+    credentials: 'include',
+  });
+
+  if (!response.ok) {
+    throw new ApiClientError(
+      response.status,
+      'MEDIA_LIBRARY_ERROR',
+      `Failed to load media library (${response.status})`,
+    );
+  }
+
+  return MediaLibraryResponseSchema.parse(await response.json());
 }

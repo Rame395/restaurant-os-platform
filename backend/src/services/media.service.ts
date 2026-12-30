@@ -1,9 +1,12 @@
 import { randomBytes } from 'node:crypto';
-import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { GetObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import {
+  MediaLibraryResponseSchema,
   MediaStorageStatusResponseSchema,
   MediaUploadResponseSchema,
   type MediaFolder,
+  type MediaLibraryItem,
+  type MediaLibraryResponse,
   type MediaStorageStatusResponse,
   type MediaUploadResponse,
 } from '@shabankyo/shared';
@@ -285,4 +288,199 @@ export async function getTenantMediaObject(
     }
     throw err;
   }
+}
+
+export async function listTenantMediaLibrary(
+  ctx: RequestContext,
+  publicOrigin: string,
+  deps?: {
+    s3Client?: {
+      send: (cmd: ListObjectsV2Command) => Promise<{
+        Contents?: Array<{ Key?: string; Size?: number; LastModified?: Date }>;
+      }>;
+    };
+    config?: S3MediaConfig | null;
+  },
+): Promise<MediaLibraryResponse> {
+  const cfg = deps?.config !== undefined ? deps.config : getS3MediaConfig();
+  const seenUrls = new Set<string>();
+  const items: MediaLibraryItem[] = [];
+
+  const pushUnique = (item: MediaLibraryItem) => {
+    if (!item.url || seenUrls.has(item.url)) return;
+    seenUrls.add(item.url);
+    items.push(item);
+  };
+
+  if (cfg) {
+    const prefix = `tenants/${ctx.tenant.slug}/`;
+    const client = deps?.s3Client ?? getSharedS3Client(cfg);
+    try {
+      const out = await client.send(
+        new ListObjectsV2Command({
+          Bucket: cfg.bucket,
+          Prefix: prefix,
+          MaxKeys: 120,
+        }),
+      );
+      const objects = [...(out.Contents ?? [])].sort((a, b) => {
+        const at = a.LastModified ? a.LastModified.getTime() : 0;
+        const bt = b.LastModified ? b.LastModified.getTime() : 0;
+        return bt - at;
+      });
+      for (const obj of objects) {
+        const key = obj.Key;
+        if (!key || !key.startsWith(prefix) || !isAllowedMediaKey(key)) continue;
+        const parts = key.split('/');
+        const folder = parts[2] || 'brand';
+        const filename = parts[parts.length - 1] || key;
+        const url =
+          cfg.serveMode === 'direct' && cfg.publicBaseUrl
+            ? `${cfg.publicBaseUrl.replace(/\/$/, '')}/${key}`
+            : `${(publicOrigin || 'http://localhost:4000').replace(/\/$/, '')}/api/v1/media/${key}`;
+        pushUnique({
+          url,
+          key,
+          folder,
+          label: filename,
+          sizeBytes: typeof obj.Size === 'number' ? obj.Size : null,
+          lastModified: obj.LastModified ? obj.LastModified.toISOString() : null,
+          source: 's3',
+        });
+      }
+    } catch {
+      // Fall back cleanly to DB-referenced media if S3 listing fails
+    }
+  }
+
+  try {
+    const menuItems = await ctx.db.menuItem.findMany({
+      where: { imageUrl: { not: null } },
+      select: { name: true, imageUrl: true },
+      orderBy: { sortOrder: 'asc' },
+      take: 60,
+    });
+    for (const mi of menuItems) {
+      if (!mi.imageUrl) continue;
+      pushUnique({
+        url: mi.imageUrl,
+        key: `dish:${mi.name}`,
+        folder: 'dishes',
+        label: mi.name,
+        sizeBytes: null,
+        lastModified: null,
+        source: 'site',
+      });
+    }
+  } catch {
+    // Optional DB lookup fallback
+  }
+
+  try {
+    const settingsRow = await ctx.db.settings.findUnique({
+      where: { id: 'default' },
+      select: { siteConfig: true },
+    });
+    const rawSite = (settingsRow?.siteConfig ?? {}) as Record<string, unknown>;
+    const siteUrls: Array<{ label: string; url: unknown }> = [
+      { label: 'Brand Logo', url: rawSite.logoUrl },
+      { label: 'Hero Banner', url: rawSite.heroImageUrl },
+      { label: 'Story Photo 1', url: rawSite.storyImage1Url },
+      { label: 'Story Photo 2', url: rawSite.storyImage2Url },
+    ];
+    for (const entry of siteUrls) {
+      if (typeof entry.url === 'string' && entry.url.trim()) {
+        pushUnique({
+          url: entry.url,
+          key: `brand:${entry.label}`,
+          folder: 'brand',
+          label: entry.label,
+          sizeBytes: null,
+          lastModified: null,
+          source: 'site',
+        });
+      }
+    }
+    const inspectSections = (list: unknown) => {
+      if (!Array.isArray(list)) return;
+      for (const sec of list) {
+        if (!sec || typeof sec !== 'object') continue;
+        const s = sec as Record<string, unknown>;
+        if (typeof s.imageUrl === 'string' && s.imageUrl.trim()) {
+          pushUnique({
+            url: s.imageUrl,
+            key: `brand:${String(s.title || s.type || 'Section')}`,
+            folder: 'brand',
+            label: String(s.title || s.type || 'Section image'),
+            sizeBytes: null,
+            lastModified: null,
+            source: 'site',
+          });
+        }
+        if (Array.isArray(s.photos)) {
+          for (const p of s.photos) {
+            if (p && typeof p === 'object') {
+              const pr = p as Record<string, unknown>;
+              if (typeof pr.imageUrl === 'string' && pr.imageUrl.trim()) {
+                pushUnique({
+                  url: pr.imageUrl,
+                  key: `brand:${String(pr.caption || 'Gallery photo')}`,
+                  folder: 'brand',
+                  label: String(pr.caption || 'Gallery photo'),
+                  sizeBytes: null,
+                  lastModified: null,
+                  source: 'site',
+                });
+              }
+            }
+          }
+        }
+        if (Array.isArray(s.cards)) {
+          for (const c of s.cards) {
+            if (c && typeof c === 'object') {
+              const cr = c as Record<string, unknown>;
+              if (typeof cr.imageUrl === 'string' && cr.imageUrl.trim()) {
+                pushUnique({
+                  url: cr.imageUrl,
+                  key: `brand:${String(cr.title || 'Card image')}`,
+                  folder: 'brand',
+                  label: String(cr.title || 'Card image'),
+                  sizeBytes: null,
+                  lastModified: null,
+                  source: 'site',
+                });
+              }
+            }
+          }
+        }
+      }
+    };
+    inspectSections(rawSite.homeSections);
+    if (Array.isArray(rawSite.customPages)) {
+      for (const cp of rawSite.customPages) {
+        if (cp && typeof cp === 'object') {
+          const p = cp as Record<string, unknown>;
+          if (typeof p.heroImageUrl === 'string' && p.heroImageUrl.trim()) {
+            pushUnique({
+              url: p.heroImageUrl,
+              key: `brand:${String(p.title || p.slug || 'Page hero')}`,
+              folder: 'brand',
+              label: `${String(p.title || 'Page')} Hero`,
+              sizeBytes: null,
+              lastModified: null,
+              source: 'site',
+            });
+          }
+          inspectSections(p.sections);
+        }
+      }
+    }
+  } catch {
+    // Optional DB lookup fallback
+  }
+
+  return MediaLibraryResponseSchema.parse({
+    items,
+    provider: cfg ? 's3' : 'inline',
+  });
 }

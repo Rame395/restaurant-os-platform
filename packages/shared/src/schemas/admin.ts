@@ -655,3 +655,20 @@ export const MediaStorageStatusResponseSchema = z.object({
   maxPanoramaBytes: z.number().int(),
 });
 export type MediaStorageStatusResponse = z.infer<typeof MediaStorageStatusResponseSchema>;
+
+export const MediaLibraryItemSchema = z.object({
+  url: z.string().min(1),
+  key: z.string(),
+  folder: z.string(),
+  label: z.string(),
+  sizeBytes: z.number().int().nullable(),
+  lastModified: z.string().nullable(),
+  source: z.enum(['s3', 'site']),
+});
+export type MediaLibraryItem = z.infer<typeof MediaLibraryItemSchema>;
+
+export const MediaLibraryResponseSchema = z.object({
+  items: z.array(MediaLibraryItemSchema),
+  provider: z.enum(['s3', 'inline']),
+});
+export type MediaLibraryResponse = z.infer<typeof MediaLibraryResponseSchema>;

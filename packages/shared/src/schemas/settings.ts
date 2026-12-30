@@ -150,6 +150,34 @@ export const SiteFontPairingSchema = z.enum([
 ]);
 export type SiteFontPairing = z.infer<typeof SiteFontPairingSchema>;
 
+export const SiteHeadingFontSchema = z.enum([
+  'FRAUNCES',
+  'PLAYFAIR',
+  'CORMORANT',
+  'LORA',
+  'PLUS_JAKARTA',
+  'SPACE_GROTESK',
+  'OUTFIT',
+  'OSWALD',
+]);
+export type SiteHeadingFont = z.infer<typeof SiteHeadingFontSchema>;
+
+export const SiteBodyFontSchema = z.enum([
+  'PLUS_JAKARTA',
+  'INTER',
+  'DM_SANS',
+  'LORA',
+  'OUTFIT',
+  'SYSTEM',
+]);
+export type SiteBodyFont = z.infer<typeof SiteBodyFontSchema>;
+
+export const SiteTypeScaleSchema = z.enum(['COMPACT', 'STANDARD', 'LARGE']);
+export type SiteTypeScale = z.infer<typeof SiteTypeScaleSchema>;
+
+export const SiteButtonStyleSchema = z.enum(['SOLID', 'PILL', 'OUTLINE']);
+export type SiteButtonStyle = z.infer<typeof SiteButtonStyleSchema>;
+
 export const SiteCornerRadiusSchema = z.enum(['SHARP', 'SOFT', 'ROUNDED']);
 export type SiteCornerRadius = z.infer<typeof SiteCornerRadiusSchema>;
 
@@ -158,6 +186,21 @@ export type SiteHeaderStyle = z.infer<typeof SiteHeaderStyleSchema>;
 
 export const SiteSurfaceToneSchema = z.enum(['LIGHT', 'DARK', 'ACCENT']);
 export type SiteSurfaceTone = z.infer<typeof SiteSurfaceToneSchema>;
+
+export const SiteBlockSurfaceSchema = z.enum(['AUTO', 'CANVAS', 'LINEN', 'DARK', 'ACCENT']);
+export type SiteBlockSurface = z.infer<typeof SiteBlockSurfaceSchema>;
+
+export const SiteBlockAlignSchema = z.enum(['LEFT', 'CENTER']);
+export type SiteBlockAlign = z.infer<typeof SiteBlockAlignSchema>;
+
+export const SiteBlockSpacingSchema = z.enum(['COMPACT', 'NORMAL', 'SPACIOUS']);
+export type SiteBlockSpacing = z.infer<typeof SiteBlockSpacingSchema>;
+
+export const SiteImageHeightSchema = z.enum(['SHORT', 'MEDIUM', 'TALL']);
+export type SiteImageHeight = z.infer<typeof SiteImageHeightSchema>;
+
+export const SiteImagePositionSchema = z.enum(['LEFT', 'RIGHT']);
+export type SiteImagePosition = z.infer<typeof SiteImagePositionSchema>;
 
 export const AnnouncementBarSchema = z.object({
   enabled: z.boolean().default(false),
@@ -188,6 +231,23 @@ export const SiteFaqItemSchema = z.object({
 });
 export type SiteFaqItem = z.infer<typeof SiteFaqItemSchema>;
 
+export const SiteFeatureCardSchema = z.object({
+  eyebrow: z.string().trim().max(40).default(''),
+  title: z.string().trim().min(1).max(80),
+  body: z.string().trim().max(360).default(''),
+  imageUrl: z.string().max(350_000).nullable().default(null),
+  linkLabel: z.string().trim().max(40).default(''),
+  linkHref: z.string().trim().max(300).default(''),
+});
+export type SiteFeatureCard = z.infer<typeof SiteFeatureCardSchema>;
+
+export const SiteNavLinkSchema = z.object({
+  label: z.string().trim().min(1).max(40),
+  href: z.string().trim().min(1).max(300),
+  newTab: z.boolean().default(false),
+});
+export type SiteNavLink = z.infer<typeof SiteNavLinkSchema>;
+
 export const HomeSectionTypeSchema = z.enum([
   'HERO',
   'HIGHLIGHTS',
@@ -201,6 +261,10 @@ export const HomeSectionTypeSchema = z.enum([
   'FAQ',
   'CTA_BANNER',
   'LOCATION_HOURS',
+  'RICH_SPLIT',
+  'IMAGE_BANNER',
+  'FEATURE_GRID',
+  'RICH_TEXT',
 ]);
 export type HomeSectionType = z.infer<typeof HomeSectionTypeSchema>;
 
@@ -208,18 +272,52 @@ export const HomeSectionBlockSchema = z.object({
   id: z.string().min(1).max(64),
   type: HomeSectionTypeSchema,
   visible: z.boolean().default(true),
+  surface: SiteBlockSurfaceSchema.default('AUTO'),
+  align: SiteBlockAlignSchema.default('LEFT'),
+  spacing: SiteBlockSpacingSchema.default('NORMAL'),
   eyebrow: z.string().trim().max(80).default(''),
   title: z.string().trim().max(120).default(''),
   subtitle: z.string().trim().max(320).default(''),
+  body: z.string().trim().max(3000).default(''),
+  bullets: z.array(z.string().trim().min(1).max(160)).max(8).default([]),
+  imageUrl: z.string().max(350_000).nullable().default(null),
+  imageCaption: z.string().trim().max(140).default(''),
+  imagePosition: SiteImagePositionSchema.default('RIGHT'),
+  imageHeight: SiteImageHeightSchema.default('MEDIUM'),
   ctaLabel: z.string().trim().max(40).default(''),
   ctaHref: z.string().trim().max(300).default(''),
+  secondaryCtaLabel: z.string().trim().max(40).default(''),
+  secondaryCtaHref: z.string().trim().max(300).default(''),
   tone: SiteSurfaceToneSchema.default('DARK'),
   columns: z.number().int().min(2).max(4).default(3),
-  photos: z.array(SiteGalleryPhotoSchema).max(6).default([]),
+  photos: z.array(SiteGalleryPhotoSchema).max(12).default([]),
+  cards: z.array(SiteFeatureCardSchema).max(8).default([]),
   testimonials: z.array(SiteTestimonialItemSchema).max(6).default([]),
   faqs: z.array(SiteFaqItemSchema).max(8).default([]),
 });
 export type HomeSectionBlock = z.infer<typeof HomeSectionBlockSchema>;
+
+export const CustomPageSchema = z.object({
+  id: z.string().min(1).max(64),
+  slug: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Page slug must use lowercase letters, numbers, and hyphens')
+    .min(2)
+    .max(60),
+  title: z.string().trim().min(1).max(120),
+  navLabel: z.string().trim().max(40).default(''),
+  eyebrow: z.string().trim().max(60).default(''),
+  subtitle: z.string().trim().max(320).default(''),
+  heroImageUrl: z.string().max(350_000).nullable().default(null),
+  published: z.boolean().default(true),
+  showInNav: z.boolean().default(true),
+  showInFooter: z.boolean().default(true),
+  seoDescription: z.string().trim().max(240).default(''),
+  sections: z.array(HomeSectionBlockSchema).max(20).default([]),
+});
+export type CustomPage = z.infer<typeof CustomPageSchema>;
 
 export const SiteHighlightCardSchema = z.object({
   eyebrow: z.string().trim().max(24).default(''),
@@ -239,10 +337,17 @@ export type SitePrinciple = z.infer<typeof SitePrincipleSchema>;
 export const SiteConfigSchema = z.object({
   layoutMode: HomeLayoutModeSchema.default('EDITORIAL'),
   fontPairing: SiteFontPairingSchema.default('EDITORIAL_SERIF'),
+  headingFont: SiteHeadingFontSchema.nullable().default(null),
+  bodyFont: SiteBodyFontSchema.nullable().default(null),
+  typeScale: SiteTypeScaleSchema.default('STANDARD'),
+  buttonStyle: SiteButtonStyleSchema.default('SOLID'),
   cornerRadius: SiteCornerRadiusSchema.default('SOFT'),
   headerStyle: SiteHeaderStyleSchema.default('LIGHT'),
   announcement: AnnouncementBarSchema.default({}),
   homeSections: z.array(HomeSectionBlockSchema).max(20).default([]),
+  customNavLinks: z.array(SiteNavLinkSchema).max(6).default([]),
+  customFooterLinks: z.array(SiteNavLinkSchema).max(6).default([]),
+  customPages: z.array(CustomPageSchema).max(15).default([]),
   logoUrl: z.string().max(350_000).nullable().default(null),
   cuisineTags: z.array(z.string().trim().min(1).max(40)).max(6).default([]),
   heroEyebrow: z.string().trim().max(80).default(''),
@@ -269,6 +374,27 @@ export const SiteConfigSchema = z.object({
   footerBlurb: z.string().trim().max(240).default(''),
 });
 export type SiteConfig = z.infer<typeof SiteConfigSchema>;
+
+const LEGACY_FONT_PAIRING_MAP: Record<
+  SiteFontPairing,
+  { headingFont: SiteHeadingFont; bodyFont: SiteBodyFont }
+> = {
+  EDITORIAL_SERIF: { headingFont: 'FRAUNCES', bodyFont: 'PLUS_JAKARTA' },
+  MODERN_SANS: { headingFont: 'PLUS_JAKARTA', bodyFont: 'INTER' },
+  WARM_BISTRO: { headingFont: 'LORA', bodyFont: 'PLUS_JAKARTA' },
+  BOLD_STREET: { headingFont: 'SPACE_GROTESK', bodyFont: 'DM_SANS' },
+};
+
+export function resolveEffectiveFonts(
+  site?: Partial<SiteConfig> | null,
+): { headingFont: SiteHeadingFont; bodyFont: SiteBodyFont } {
+  const pairing = site?.fontPairing ?? 'EDITORIAL_SERIF';
+  const fallback = LEGACY_FONT_PAIRING_MAP[pairing] ?? LEGACY_FONT_PAIRING_MAP.EDITORIAL_SERIF;
+  return {
+    headingFont: site?.headingFont ?? fallback.headingFont,
+    bodyFont: site?.bodyFont ?? fallback.bodyFont,
+  };
+}
 
 function makeCoreBlock(type: HomeSectionType, visible = true): HomeSectionBlock {
   return HomeSectionBlockSchema.parse({

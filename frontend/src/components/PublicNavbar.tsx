@@ -43,12 +43,34 @@ export function PublicNavbar() {
   const ann = site?.announcement;
   const isDarkNav = site?.headerStyle === 'DARK';
   const showAnnouncement = Boolean(ann?.enabled && ann.text.trim());
-  const safeAnnHref =
-    ann?.linkHref &&
-    ((ann.linkHref.startsWith('/') && !ann.linkHref.startsWith('//')) ||
-      /^https?:\/\//i.test(ann.linkHref))
-      ? ann.linkHref
-      : '/menu';
+  const safeHrefOrDefault = (raw: string | undefined, fallback = '/menu') =>
+    raw &&
+    ((raw.startsWith('/') && !raw.startsWith('//')) || /^https?:\/\//i.test(raw))
+      ? raw
+      : fallback;
+  const safeAnnHref = safeHrefOrDefault(ann?.linkHref, '/menu');
+
+  const customPageNav = (site?.customPages ?? [])
+    .filter((p) => p.published && p.showInNav)
+    .map((p) => ({
+      href: `/p/${p.slug}`,
+      label: p.navLabel.trim() || p.title,
+      newTab: false,
+    }));
+
+  const customLinksNav = (site?.customNavLinks ?? [])
+    .filter((l) => l.label.trim() && l.href.trim())
+    .map((l) => ({
+      href: safeHrefOrDefault(l.href, '/'),
+      label: l.label.trim(),
+      newTab: l.newTab,
+    }));
+
+  const fullNavItems = [
+    ...navItems.map(([href, label]) => ({ href, label, newTab: false })),
+    ...customPageNav,
+    ...customLinksNav,
+  ];
 
   const isActive = (href: string) => (href === '/' ? pathname === '/' : pathname.startsWith(href));
 
@@ -92,11 +114,26 @@ export function PublicNavbar() {
           </Link>
 
           <nav className="nav-links" aria-label="Main">
-            {navItems.map(([href, label]) => (
-              <Link key={href} href={href} className={isActive(href) ? 'active' : ''}>
-                {label}
-              </Link>
-            ))}
+            {fullNavItems.map((item, idx) =>
+              item.newTab || /^https?:\/\//i.test(item.href) ? (
+                <a
+                  key={`${item.href}-${idx}`}
+                  href={item.href}
+                  target={item.newTab ? '_blank' : undefined}
+                  rel={item.newTab ? 'noreferrer' : undefined}
+                >
+                  {item.label}
+                </a>
+              ) : (
+                <Link
+                  key={`${item.href}-${idx}`}
+                  href={item.href}
+                  className={isActive(item.href) ? 'active' : ''}
+                >
+                  {item.label}
+                </Link>
+              ),
+            )}
           </nav>
 
           <div className="nav-right">
@@ -157,16 +194,29 @@ export function PublicNavbar() {
             </Link>
           )}
         </div>
-        {navItems.map(([href, label]) => (
-          <Link
-            key={href}
-            className={`m ${isActive(href) ? 'active' : ''}`}
-            href={href}
-            onClick={() => setMobileOpen(false)}
-          >
-            {label}
-          </Link>
-        ))}
+        {fullNavItems.map((item, idx) =>
+          item.newTab || /^https?:\/\//i.test(item.href) ? (
+            <a
+              key={`${item.href}-${idx}`}
+              className="m"
+              href={item.href}
+              target={item.newTab ? '_blank' : undefined}
+              rel={item.newTab ? 'noreferrer' : undefined}
+              onClick={() => setMobileOpen(false)}
+            >
+              {item.label}
+            </a>
+          ) : (
+            <Link
+              key={`${item.href}-${idx}`}
+              className={`m ${isActive(item.href) ? 'active' : ''}`}
+              href={item.href}
+              onClick={() => setMobileOpen(false)}
+            >
+              {item.label}
+            </Link>
+          ),
+        )}
         <div className="lang" role="group" aria-label="Language">
           {LANGS.map(([code, label]) => (
             <button

@@ -965,4 +965,195 @@ describe('admin.service', () => {
     expect(menuRes.items[1]!.path).toBe(`/menu?table=18&sig=${menuRes.items[1]!.sig}`);
     expect(verifyTableQrToken('t1', 18, menuRes.items[1]!.sig)).toBe(true);
   });
+
+  it('persists independent fonts, button styles, custom nav links, and custom pages while rejecting duplicates and unsafe URLs', async () => {
+    let persistedSiteConfig: Record<string, unknown> | null = null;
+    const txMock = {
+      settings: {
+        update: vi.fn().mockImplementation(async ({ data }) => {
+          persistedSiteConfig = data.siteConfig as Record<string, unknown>;
+          return {};
+        }),
+      },
+      auditLog: { create: vi.fn().mockResolvedValue({}) },
+    };
+
+    const ctx = makeCtx({
+      settings: {
+        findUnique: vi.fn().mockImplementation(async () => ({
+          id: 'default',
+          name: 'Sakura Kitchen',
+          tagline: 'Fresh',
+          phone: '01234567890',
+          email: 'hello@sakura.local',
+          addressLine1: '10 High St',
+          cityPostcode: 'SW1A 1AA',
+          country: 'UK',
+          vatNumber: null,
+          vatRateBp: 2000,
+          currency: 'GBP',
+          currencySymbol: '£',
+          pricesIncludeVat: true,
+          bookingMinutes: 120,
+          bookingSlotIntervalMin: 30,
+          bookingCutoffMin: 30,
+          noShowGraceMin: 20,
+          autoAcceptOnlineOrders: true,
+          requireTableCleaning: false,
+          allowGuestTablePick: true,
+          kdsWarnMinutes: 15,
+          kdsLateMinutes: 25,
+          kdsCompletedHideMinutes: 10,
+          displayFadeMinutes: 5,
+          retentionDays: 365,
+          timezone: 'Europe/London',
+          themeTokens: {
+            canvas: '#F9F6F0',
+            linen: '#F1ECE1',
+            white: '#FFFFFF',
+            crimson: '#9E1B1B',
+            crimsonDark: '#7F1515',
+            ink: '#1A1918',
+            stone: '#66615A',
+            line: '#DDD6C9',
+            ok: '#2E6F40',
+            reserved: '#B4690E',
+            occupied: '#9E1B1B',
+            ready: '#1D4ED8',
+          },
+          guestHubConfig: {},
+          printConfig: {},
+          siteConfig: persistedSiteConfig ?? {},
+          qrOrderGuardConfig: {},
+          socialLinks: {},
+        })),
+      },
+      featureFlags: {
+        findUnique: vi.fn().mockResolvedValue({
+          publicSite: true,
+          kds: true,
+          waiterPad: true,
+          printStation: true,
+          hallScreen: true,
+          onlineOrdering: true,
+          reservations: true,
+          offers: true,
+          story: true,
+          stripe: false,
+          threeHero: false,
+          floor360: true,
+          guestHub: true,
+          serviceCalls: true,
+        }),
+      },
+      $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(txMock)),
+    });
+
+    await expect(
+      updateAdminSettings(ctx, {
+        siteConfig: {
+          customNavLinks: [{ label: 'Bad', href: 'javascript:alert(1)', newTab: false }],
+        } as never,
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+
+    await expect(
+      updateAdminSettings(ctx, {
+        siteConfig: {
+          customPages: [
+            { id: 'p1', slug: 'catering', title: 'Catering 1', sections: [] },
+            { id: 'p2', slug: 'catering', title: 'Catering 2', sections: [] },
+          ],
+        } as never,
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+
+    const saved = await updateAdminSettings(ctx, {
+      siteConfig: {
+        layoutMode: 'SPLIT_HERO',
+        headingFont: 'PLAYFAIR',
+        bodyFont: 'INTER',
+        typeScale: 'LARGE',
+        buttonStyle: 'PILL',
+        cornerRadius: 'ROUNDED',
+        customNavLinks: [{ label: 'Instagram', href: 'https://instagram.com/sakura', newTab: true }],
+        customFooterLinks: [{ label: 'Halal Info', href: '/p/halal-guide', newTab: false }],
+        customPages: [
+          {
+            id: 'pg-catering',
+            slug: 'catering',
+            title: 'Private Events & Catering',
+            navLabel: 'Catering',
+            eyebrow: 'EVENTS',
+            subtitle: 'Bespoke banquet platters',
+            heroImageUrl: 'https://cdn.example.com/catering.jpg',
+            published: true,
+            showInNav: true,
+            showInFooter: true,
+            seoDescription: 'Event catering across town.',
+            sections: [
+              {
+                id: 'b-split',
+                type: 'RICH_SPLIT',
+                visible: true,
+                surface: 'LINEN',
+                align: 'LEFT',
+                spacing: 'SPACIOUS',
+                eyebrow: 'Party Trays',
+                title: 'Platters for 15–100 guests',
+                subtitle: 'Delivered hot',
+                body: 'Freshly cooked to order.\n\nCustom dietary options included.',
+                bullets: ['Free setup', 'Vegan options'],
+                imageUrl: 'https://cdn.example.com/tray.jpg',
+                imageCaption: 'Banquet tray',
+                imagePosition: 'LEFT',
+                ctaLabel: 'Enquire now',
+                ctaHref: '/contact',
+              },
+              {
+                id: 'b-grid',
+                type: 'FEATURE_GRID',
+                visible: true,
+                columns: 3,
+                cards: [
+                  {
+                    eyebrow: '01',
+                    title: 'Live Station',
+                    body: 'Chef-prepared counters.',
+                    imageUrl: 'https://cdn.example.com/station.jpg',
+                    linkLabel: 'Book',
+                    linkHref: '/contact',
+                  },
+                ],
+              },
+              {
+                id: 'b-banner',
+                type: 'IMAGE_BANNER',
+                visible: true,
+                imageUrl: 'https://cdn.example.com/banner.jpg',
+                imageHeight: 'TALL',
+                title: 'Private room available',
+              },
+              {
+                id: 'b-text',
+                type: 'RICH_TEXT',
+                visible: true,
+                title: 'Booking policy',
+                body: '48 hours notice required.',
+              },
+            ],
+          },
+        ],
+      } as never,
+    });
+
+    expect(saved.siteConfig.headingFont).toBe('PLAYFAIR');
+    expect(saved.siteConfig.bodyFont).toBe('INTER');
+    expect(saved.siteConfig.typeScale).toBe('LARGE');
+    expect(saved.siteConfig.buttonStyle).toBe('PILL');
+    expect(saved.siteConfig.customNavLinks).toHaveLength(1);
+    expect(saved.siteConfig.customPages).toHaveLength(1);
+    expect(saved.siteConfig.customPages[0]?.sections).toHaveLength(4);
+    expect(saved.siteConfig.customPages[0]?.sections[0]?.type).toBe('RICH_SPLIT');
+  });
 });

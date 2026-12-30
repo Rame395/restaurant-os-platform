@@ -62,6 +62,7 @@ import {
   type CreateSpecialDayRequest,
   type CreateStaffRequest,
   type FloorFixture,
+  type HomeSectionBlock,
   type PanoramaSpot,
   type SaveFloor360Calibration,
   type TableQrLinkResponse,
@@ -2269,6 +2270,35 @@ function sanitizeSafeNavLink(raw: string | null | undefined, fallback = ''): str
   throw new ValidationError('Link must be a relative path (starting with /) or an http(s) URL');
 }
 
+function sanitizeSectionBlock(sec: HomeSectionBlock, contextLabel: string): HomeSectionBlock {
+  return {
+    ...sec,
+    ctaHref: sanitizeSafeNavLink(sec.ctaHref, ''),
+    secondaryCtaHref: sanitizeSafeNavLink(sec.secondaryCtaHref, ''),
+    imageUrl: sanitizeMediaImageUrl(sec.imageUrl, 350_000, `${contextLabel} image`),
+    photos: (sec.photos ?? [])
+      .map((photo, idx) => ({
+        ...photo,
+        imageUrl:
+          sanitizeMediaImageUrl(
+            photo.imageUrl,
+            350_000,
+            `${contextLabel} photo #${idx + 1}`,
+          ) ?? '',
+      }))
+      .filter((photo) => photo.imageUrl.length > 0),
+    cards: (sec.cards ?? []).map((card, idx) => ({
+      ...card,
+      imageUrl: sanitizeMediaImageUrl(
+        card.imageUrl,
+        350_000,
+        `${contextLabel} card #${idx + 1} image`,
+      ),
+      linkHref: sanitizeSafeNavLink(card.linkHref, ''),
+    })),
+  };
+}
+
 export async function updateAdminSettings(
   ctx: RequestContext,
   input: UpdateAdminSettingsRequest,
@@ -2341,21 +2371,37 @@ export async function updateAdminSettings(
                 linkHref: sanitizeSafeNavLink(siteConfig.announcement.linkHref, '/menu'),
               }
             : undefined,
-          homeSections: (siteConfig.homeSections ?? []).map((sec) => ({
-            ...sec,
-            ctaHref: sanitizeSafeNavLink(sec.ctaHref, ''),
-            photos: (sec.photos ?? [])
-              .map((photo, idx) => ({
-                ...photo,
-                imageUrl:
-                  sanitizeMediaImageUrl(
-                    photo.imageUrl,
-                    350_000,
-                    `Gallery photo #${idx + 1}`,
-                  ) ?? '',
-              }))
-              .filter((photo) => photo.imageUrl.length > 0),
+          homeSections: (siteConfig.homeSections ?? []).map((sec, idx) =>
+            sanitizeSectionBlock(sec, `Home section #${idx + 1}`),
+          ),
+          customNavLinks: (siteConfig.customNavLinks ?? []).map((link) => ({
+            ...link,
+            href: sanitizeSafeNavLink(link.href, '/'),
           })),
+          customFooterLinks: (siteConfig.customFooterLinks ?? []).map((link) => ({
+            ...link,
+            href: sanitizeSafeNavLink(link.href, '/'),
+          })),
+          customPages: (() => {
+            const seenSlugs = new Set<string>();
+            return (siteConfig.customPages ?? []).map((page) => {
+              if (seenSlugs.has(page.slug)) {
+                throw new ValidationError(`Duplicate custom page URL slug: "${page.slug}"`);
+              }
+              seenSlugs.add(page.slug);
+              return {
+                ...page,
+                heroImageUrl: sanitizeMediaImageUrl(
+                  page.heroImageUrl,
+                  350_000,
+                  `Page "${page.title}" hero image`,
+                ),
+                sections: (page.sections ?? []).map((sec, sIdx) =>
+                  sanitizeSectionBlock(sec, `Page "${page.title}" block #${sIdx + 1}`),
+                ),
+              };
+            });
+          })(),
         }
       : undefined;
     const cleanSocialLinks = socialLinks

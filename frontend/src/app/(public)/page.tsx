@@ -4,13 +4,7 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import { getDefaultHomeSections, type HomeSectionBlock } from '@shabankyo/shared';
 import { ArtworkFrame } from '@/components/ArtworkFrame';
 import { HeroThreeEnhancement } from '@/components/HeroThreeEnhancement';
-import {
-  HomeCtaBannerSection,
-  HomeFaqSection,
-  HomeGallerySection,
-  HomeLocationHoursSection,
-  HomeTestimonialsSection,
-} from '@/components/HomeCustomBlocks';
+import { CmsBlockView } from '@/components/HomeCustomBlocks';
 import { HomeSpecials } from '@/components/HomeSpecials';
 import { HomeStoryAccordion } from '@/components/HomeStoryAccordion';
 import { Icon } from '@/components/Icon';
@@ -379,16 +373,16 @@ export default async function HomePage() {
           case 'BOOKING_CALLOUT':
             return <div key={block.id}>{renderBookingCallout(block)}</div>;
           case 'GALLERY':
-            return <HomeGallerySection key={block.id} block={block} />;
           case 'TESTIMONIALS':
-            return <HomeTestimonialsSection key={block.id} block={block} />;
           case 'FAQ':
-            return <HomeFaqSection key={block.id} block={block} />;
           case 'CTA_BANNER':
-            return <HomeCtaBannerSection key={block.id} block={block} />;
           case 'LOCATION_HOURS':
+          case 'RICH_SPLIT':
+          case 'IMAGE_BANNER':
+          case 'FEATURE_GRID':
+          case 'RICH_TEXT':
             return (
-              <HomeLocationHoursSection
+              <CmsBlockView
                 key={block.id}
                 block={block}
                 settings={settings}

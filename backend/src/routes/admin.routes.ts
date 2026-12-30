@@ -27,6 +27,7 @@ import { requirePermission } from '../middleware/auth.js';
 import { ValidationError } from '../lib/errors.js';
 import {
   getMediaStorageStatus,
+  listTenantMediaLibrary,
   uploadTenantMedia,
 } from '../services/media.service.js';
 import {
@@ -345,7 +346,7 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
   app.get('/api/v1/admin/settings', { preHandler: [settingsGuard] }, async (request) => {
     return getAdminSettings(request.ctx);
   });
-  app.put('/api/v1/admin/settings', { preHandler: [settingsGuard] }, async (request) => {
+  app.put('/api/v1/admin/settings', { preHandler: [settingsGuard], bodyLimit: 4 * 1024 * 1024 }, async (request) => {
     const body = UpdateAdminSettingsRequestSchema.parse(request.body);
     return updateAdminSettings(request.ctx, body);
   });
@@ -374,6 +375,22 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
     { preHandler: [requirePermission('ADMIN_MENU', 'ADMIN_SETTINGS', 'ADMIN_TABLES_HOURS')] },
     async () => {
       return getMediaStorageStatus();
+    },
+  );
+  app.get(
+    '/api/v1/admin/media/library',
+    { preHandler: [requirePermission('ADMIN_MENU', 'ADMIN_SETTINGS', 'ADMIN_TABLES_HOURS')] },
+    async (request) => {
+      const hostHeader = Array.isArray(request.headers.host)
+        ? request.headers.host[0]
+        : request.headers.host;
+      const protoHeader = request.headers['x-forwarded-proto'];
+      const proto =
+        (Array.isArray(protoHeader) ? protoHeader[0] : protoHeader)?.split(',')[0]?.trim() ||
+        request.protocol ||
+        'http';
+      const publicOrigin = hostHeader ? `${proto}://${hostHeader}` : 'http://localhost:4000';
+      return listTenantMediaLibrary(request.ctx, publicOrigin);
     },
   );
   app.post(
