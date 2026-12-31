@@ -157,6 +157,13 @@ function nextLineStatus(current: OrderLineStatus): OrderLineStatus {
   return 'PREPARING';
 }
 
+function serviceTypeBadgeClass(type: OrderType): string {
+  if (type === 'DINE_IN') return 'type-dine';
+  if (type === 'TAKEAWAY') return 'type-takeaway';
+  if (type === 'DELIVERY') return 'type-delivery';
+  return 'type-collection';
+}
+
 function lineStatusLabel(status: OrderLineStatus): string {
   if (status === 'READY' || status === 'SERVED') return 'Ready ✓';
   if (status === 'PREPARING') return 'Cooking';
@@ -688,6 +695,55 @@ export function KitchenClient() {
         }
       />
 
+      <div className="k-summary-bar" aria-label="Kitchen status summary">
+        <div className="k-summary-metrics">
+          <span className="k-metric">
+            Active Orders <b className="num">{kpis.activeCount}</b>
+          </span>
+          <span
+            className={`k-metric ${
+              kpis.avgWaitMin >= lateMin ? 'is-late' : kpis.avgWaitMin >= warnMin ? 'is-warn' : ''
+            }`}
+          >
+            Avg Prep Time <b className="num">{kpis.avgWaitMin}m</b>
+          </span>
+          <span className={`k-metric ${kpis.lateCount > 0 ? 'is-late' : ''}`}>
+            Late ({lateMin}m+) <b className="num">{kpis.lateCount}</b>
+          </span>
+        </div>
+
+        <div className="k-summary-allday" aria-label="Live all-day dish queue">
+          <span className="k-summary-allday-label">All-Day:</span>
+          {allDayItems.length === 0 ? (
+            <span className="k-summary-idle">0 dishes pending</span>
+          ) : (
+            <>
+              {allDayItems.slice(0, 8).map((item) => (
+                <button
+                  key={`${item.name}-${item.prepStation}`}
+                  type="button"
+                  className="k-summary-pill"
+                  onClick={() => setShowAllDay((v) => !v)}
+                  title={`${STATION_LABELS[item.prepStation]} · Click to view full All-Day breakdown`}
+                >
+                  <b className="num">{item.qty}×</b>
+                  <span>{item.name}</span>
+                </button>
+              ))}
+              {allDayItems.length > 8 && (
+                <button
+                  type="button"
+                  className="k-summary-pill"
+                  onClick={() => setShowAllDay((v) => !v)}
+                >
+                  +{allDayItems.length - 8} more
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+
       <div className="kbar">
         <div className="k-stations" role="group" aria-label="Prep stations">
           {STATIONS.map((st) => (
@@ -704,18 +760,6 @@ export function KitchenClient() {
         </div>
 
         <div className="k-filters">
-          <div className="k-kpis">
-            <span className="k-kpi">
-              Active <b className="num">{kpis.activeCount}</b>
-            </span>
-            <span className="k-kpi">
-              Avg wait <b className="num">{kpis.avgWaitMin}m</b>
-            </span>
-            <span className={`k-kpi ${kpis.lateCount > 0 ? 'is-late' : ''}`}>
-              Late ({lateMin}m+) <b className="num">{kpis.lateCount}</b>
-            </span>
-          </div>
-
           <select
             className="k-sel"
             aria-label="Filter order type"
@@ -819,13 +863,15 @@ export function KitchenClient() {
                     <span className="klane-dot" />
                     <span>{col.title}</span>
                   </div>
-                  <i className="num">{matchingOrders.length}</i>
+                  <i className={`num ${matchingOrders.length > 0 ? 'has-items' : ''}`}>
+                    {matchingOrders.length}
+                  </i>
                 </div>
 
                 {matchingOrders.length === 0 ? (
                   <div className="k-empty-box">
                     <span className="k-empty-dot" aria-hidden="true">
-                      <Icon name="clock" className="w-3.5 h-3.5 stroke-current fill-none" />
+                      <Icon name="clock" className="w-4 h-4 stroke-current fill-none" />
                     </span>
                     <span>{emptyMsg}</span>
                   </div>
@@ -835,7 +881,9 @@ export function KitchenClient() {
                       const elapsedMs = Math.max(0, nowMs - new Date(o.receivedAt).getTime());
                       const mins = Math.floor(elapsedMs / 60_000);
                       const timerCls =
-                        mins >= lateMin ? 'late' : mins >= warnMin ? 'warn' : '';
+                        mins >= lateMin ? 'late' : mins >= warnMin ? 'warn' : 'ok';
+                      const urgencyCls =
+                        mins >= lateMin ? 'is-late' : mins >= warnMin ? 'is-warn' : '';
 
                       const typeTag =
                         o.type === 'DINE_IN'
@@ -871,7 +919,7 @@ export function KitchenClient() {
                       return (
                         <article
                           key={o.id}
-                          className={`kt kt-compact kt-clickable ${o.isUpdated ? 'is-updated' : ''}`}
+                          className={`kt kt-compact kt-clickable ${urgencyCls} ${o.isUpdated ? 'is-updated' : ''}`}
                           data-testid={`kt-${o.orderNumber}`}
                           onClick={() => setSelectedOrderId(o.id)}
                           title="Click to inspect full order & check off dishes"
@@ -879,7 +927,9 @@ export function KitchenClient() {
                           <div className="kt-h">
                             <div className="flex items-center gap-2 min-w-0">
                               <b>#{o.orderNumber}</b>
-                              <span className="kt-tag">{typeTag}</span>
+                              <span className={`kt-tag ${serviceTypeBadgeClass(o.type)}`}>
+                                {typeTag}
+                              </span>
                               {o.isUpdated && <span className="kt-tag upd">UPDATED</span>}
                             </div>
                             <span className={`kt-time num ${timerCls}`}>
@@ -953,7 +1003,7 @@ export function KitchenClient() {
                             {(o.status === 'RECEIVED' || o.status === 'PREPARING') && (
                               <button
                                 type="button"
-                                className="back"
+                                className="back void"
                                 disabled={isBusy}
                                 onClick={() => {
                                   setCancelTarget(o);
@@ -984,20 +1034,28 @@ export function KitchenClient() {
             <div className="klane-title flex-wrap">
               <span className="klane-dot" />
               <span>Recently completed ({completedHideMin}m)</span>
-              <i className="num">{recentCompletedOrders.length}</i>
+              <i className={`num ${recentCompletedOrders.length > 0 ? 'has-items' : ''}`}>
+                {recentCompletedOrders.length}
+              </i>
               {archivedCompletedCount > 0 && (
-                <span className="text-[12px] font-normal text-[#9CA3AF]">
+                <span
+                  className="text-[13.5px] font-medium"
+                  style={{ color: 'var(--kds-text-2)' }}
+                >
                   · {archivedCompletedCount} older in Recall
                 </span>
               )}
               {recentCompletedOrders.length === 0 && !doneCollapsed && (
-                <span className="text-[12px] font-normal text-[#6B7280] ml-2">
+                <span
+                  className="text-[13.5px] font-medium ml-2"
+                  style={{ color: 'var(--kds-text-2)' }}
+                >
                   No orders completed in the last {completedHideMin}m
                 </span>
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2.5 flex-wrap">
               {recentCompletedOrders.length > 0 && (
                 <button
                   type="button"
@@ -1059,11 +1117,11 @@ export function KitchenClient() {
                     className="kt-done-card"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <b className="text-[14px] font-semibold num">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <b className="text-[16px] font-bold num">
                           #{o.orderNumber}
                         </b>
-                        <span className="px-1.5 py-0.5 rounded-[4px] border border-white/10 text-[10.5px] font-medium opacity-80 truncate">
+                        <span className={`kt-tag ${serviceTypeBadgeClass(o.type)} truncate`}>
                           {typeTag}
                         </span>
                       </div>
@@ -1072,21 +1130,24 @@ export function KitchenClient() {
                       </span>
                     </div>
 
-                    <div className="flex items-baseline justify-between gap-2 text-[12px]">
-                      <span className="opacity-85 truncate">{preview}</span>
-                      <span className="text-[11px] opacity-60 whitespace-nowrap">
+                    <div className="flex items-baseline justify-between gap-2 text-[13.5px] font-medium">
+                      <span className="truncate">{preview}</span>
+                      <span
+                        className="text-[12px] whitespace-nowrap"
+                        style={{ color: 'var(--kds-text-2)' }}
+                      >
                         {ago}
                       </span>
                     </div>
 
                     <div
-                      className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/10"
+                      className="flex items-center justify-between gap-2.5 pt-2 border-t border-white/10"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <button
                         type="button"
                         onClick={() => setSelectedOrderId(o.id)}
-                        className="text-[12px] font-medium opacity-75 hover:opacity-100"
+                        className="kt-done-details-btn"
                       >
                         Details →
                       </button>
@@ -1260,6 +1321,9 @@ export function KitchenClient() {
         const { nextLabel, nextStatus } = getColumnActionForOrder(order.status);
         const undoTo = UNDO_TARGET[order.status];
         const elapsedMs = Math.max(0, nowMs - Date.parse(order.receivedAt));
+        const elapsedMins = Math.floor(elapsedMs / 60_000);
+        const modalTimerCls =
+          elapsedMins >= lateMin ? 'late' : elapsedMins >= warnMin ? 'warn' : 'ok';
         const orderAllergens = Array.from(
           new Set<Allergen>(order.lines.flatMap((l) => l.allergens)),
         );
@@ -1304,10 +1368,10 @@ export function KitchenClient() {
                   <h2 id="kDetailTitle" className="num">
                     Order #{order.orderNumber}
                   </h2>
-                  <span className="kt-tag">
+                  <span className={`kt-tag ${serviceTypeBadgeClass(order.type)}`}>
                     {order.type === 'DINE_IN'
                       ? `Dine-In${order.tableNumber ? ` · Table ${order.tableNumber}` : ''}`
-                      : order.type}
+                      : order.type[0] + order.type.slice(1).toLowerCase()}
                   </span>
                   <span className="kt-tag src">
                     {order.source === 'ONLINE' ? 'Online' : order.source === 'QR' ? 'QR' : 'Till'}
@@ -1319,7 +1383,9 @@ export function KitchenClient() {
                   {order.isUpdated && <span className="kt-tag upd">UPDATED</span>}
                 </div>
                 <div className="flex items-center gap-3">
-                  <span className="kt-time num">Elapsed {formatElapsed(elapsedMs)}</span>
+                  <span className={`kt-time num ${modalTimerCls}`}>
+                    Elapsed {formatElapsed(elapsedMs)}
+                  </span>
                   <button
                     type="button"
                     className="xbtn"
