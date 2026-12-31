@@ -24,6 +24,24 @@ type KdsColKey = 'new' | 'prep' | 'ready' | 'done';
 const SOUND_STORAGE_KEY = 'sbk_kds_sound';
 const COMPLETED_COLLAPSED_KEY = 'sbk_kds_done_collapsed';
 const COMPLETED_CLEARED_KEY = 'sbk_kds_done_cleared_at';
+const KDS_THEME_KEY = 'sbk_kds_theme';
+const KDS_LAYOUT_KEY = 'sbk_kds_layout';
+
+const STATION_LABELS: Record<'ALL' | PrepStation, string> = {
+  ALL: 'All',
+  WOK: 'Wok',
+  FRYER: 'Fryer',
+  COLD: 'Cold',
+  GRILL: 'Grill',
+  DESSERT: 'Dessert',
+  PASS: 'Pass',
+};
+
+const EMPTY_LANE_COPY: Record<'new' | 'prep' | 'ready', string> = {
+  new: 'No queued orders',
+  prep: 'Nothing cooking right now',
+  ready: 'No orders waiting at pass',
+};
 
 const KCOLS: Array<{
   key: KdsColKey;
@@ -169,6 +187,8 @@ export function KitchenClient() {
   // Completed strip & Recall drawer state
   const [doneCollapsed, setDoneCollapsed] = useState(false);
   const [clearedAtMs, setClearedAtMs] = useState(0);
+  const [kdsTheme, setKdsTheme] = useState<'dark' | 'light'>('dark');
+  const [kdsLayout, setKdsLayout] = useState<'cols' | 'rows'>('cols');
   const [recallOpen, setRecallOpen] = useState(false);
   const [recallSearch, setRecallSearch] = useState('');
   const [recallWindow, setRecallWindow] = useState<'all' | '15m' | '60m' | 'earlier'>('all');
@@ -206,6 +226,12 @@ export function KitchenClient() {
     }
     if (window.localStorage.getItem(COMPLETED_COLLAPSED_KEY) === 'true') {
       setDoneCollapsed(true);
+    }
+    if (window.localStorage.getItem(KDS_THEME_KEY) === 'light') {
+      setKdsTheme('light');
+    }
+    if (window.localStorage.getItem(KDS_LAYOUT_KEY) === 'rows') {
+      setKdsLayout('rows');
     }
     const savedClearRaw = Number(window.localStorage.getItem(COMPLETED_CLEARED_KEY) || '0');
     if (
@@ -593,29 +619,51 @@ export function KitchenClient() {
     }
   };
 
+  const toggleKdsTheme = () => {
+    setKdsTheme((prev) => {
+      const next = prev === 'dark' ? 'light' : 'dark';
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(KDS_THEME_KEY, next);
+      }
+      return next;
+    });
+  };
+
+  const toggleKdsLayout = (next: 'cols' | 'rows') => {
+    setKdsLayout(next);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(KDS_LAYOUT_KEY, next);
+    }
+  };
+
   if (!user) {
     return (
-      <div className="min-h-screen bg-ink text-white flex items-center justify-center p-6 font-semibold">
+      <div className="kds-shell min-h-screen flex items-center justify-center p-6 font-semibold">
         Loading Kitchen Display…
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-ink flex flex-col">
+    <div className={`kds-shell min-h-screen flex flex-col${kdsTheme === 'light' ? ' is-light' : ''}`}>
       <StaffBar
         user={user}
         rightSlot={
           <>
+            <span className="kds-clock num" aria-label="Current kitchen clock">
+              {formatLondonTime(new Date(nowMs).toISOString())}
+            </span>
             <span
-              data-testid="sse-status"
-              className={`sbtn ${streamStatus === 'live' ? 'text-white border-ok' : ''}`}
+              className={`sbtn kds-live-pill${streamStatus === 'live' ? ' is-live' : ''}`}
             >
-              <span>{streamStatus === 'live' ? 'Live' : streamStatus}</span>
+              <span className="kds-live-dot" aria-hidden="true" />
+              <span data-testid="sse-status">
+                {streamStatus === 'live' ? 'Live' : streamStatus}
+              </span>
             </span>
             <button
               type="button"
-              className={`sbtn ${soundOn ? 'text-white border-ok bg-ok/20' : ''}`}
+              className="sbtn"
               onClick={toggleSoundPref}
             >
               <span>{soundOn ? 'Sound: On' : 'Sound: Off'}</span>
@@ -626,25 +674,21 @@ export function KitchenClient() {
               onClick={() => playKitchenSound('new_order')}
               title="Play test bell"
             >
-              <span>Test Bell</span>
+              <span>Test bell</span>
+            </button>
+            <button
+              type="button"
+              className="sbtn"
+              onClick={toggleKdsTheme}
+              title={kdsTheme === 'dark' ? 'Switch to daylight theme' : 'Switch to dark theme'}
+            >
+              <span>{kdsTheme === 'dark' ? 'Daylight' : 'Dark'}</span>
             </button>
           </>
         }
       />
 
       <div className="kbar">
-        <div className="k-kpis">
-          <span className="k-kpi">
-            Active <b className="num">{kpis.activeCount}</b>
-          </span>
-          <span className={`k-kpi ${kpis.lateCount > 0 ? 'is-late' : ''}`}>
-            Late ({lateMin}m+) <b className="num">{kpis.lateCount}</b>
-          </span>
-          <span className="k-kpi">
-            Avg Wait <b className="num">{kpis.avgWaitMin}m</b>
-          </span>
-        </div>
-
         <div className="k-stations" role="group" aria-label="Prep stations">
           {STATIONS.map((st) => (
             <button
@@ -653,13 +697,25 @@ export function KitchenClient() {
               onClick={() => setStation(st)}
               className={`k-st-btn ${station === st ? 'active' : ''}`}
             >
-              <span>{st}</span>
+              <span>{STATION_LABELS[st]}</span>
               <i className="num">{stationDishCounts[st]}</i>
             </button>
           ))}
         </div>
 
         <div className="k-filters">
+          <div className="k-kpis">
+            <span className="k-kpi">
+              Active <b className="num">{kpis.activeCount}</b>
+            </span>
+            <span className="k-kpi">
+              Avg wait <b className="num">{kpis.avgWaitMin}m</b>
+            </span>
+            <span className={`k-kpi ${kpis.lateCount > 0 ? 'is-late' : ''}`}>
+              Late ({lateMin}m+) <b className="num">{kpis.lateCount}</b>
+            </span>
+          </div>
+
           <select
             className="k-sel"
             aria-label="Filter order type"
@@ -678,7 +734,7 @@ export function KitchenClient() {
             className="k-search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search #order, table, dish…"
+            placeholder="Search order or dish"
             aria-label="Search kitchen orders"
           />
 
@@ -699,14 +755,31 @@ export function KitchenClient() {
           >
             Recall (<span className="num">{allCompletedOrders.length}</span>)
           </button>
+
+          <div className="k-view-seg" role="group" aria-label="Board layout">
+            <button
+              type="button"
+              className={kdsLayout === 'cols' ? 'active' : ''}
+              onClick={() => toggleKdsLayout('cols')}
+            >
+              Columns
+            </button>
+            <button
+              type="button"
+              className={kdsLayout === 'rows' ? 'active' : ''}
+              onClick={() => toggleKdsLayout('rows')}
+            >
+              Rows
+            </button>
+          </div>
         </div>
       </div>
 
       {showAllDay && (
         <div className="k-allday" data-testid="k-allday-panel">
           <div className="k-allday-h">
-            <span>Active Dish Production Summary (Queued + Preparing)</span>
-            <small>{allDayTotalQty} total items remaining</small>
+            <span>Active dish production summary</span>
+            <small>{allDayTotalQty} items remaining</small>
           </div>
           {allDayItems.length === 0 ? (
             <p className="k-empty">No pending dishes across active stations.</p>
@@ -716,7 +789,7 @@ export function KitchenClient() {
                 <div key={`${item.name}-${item.prepStation}`} className="k-allday-chip">
                   <b className="num">{item.qty}×</b>
                   <span>{item.name}</span>
-                  <em>{item.prepStation}</em>
+                  <em>{STATION_LABELS[item.prepStation]}</em>
                 </div>
               ))}
             </div>
@@ -728,164 +801,11 @@ export function KitchenClient() {
         <div className="px-4 pt-2 text-[13px] font-semibold text-[#FCA5A5]">{error}</div>
       )}
 
-      <div className="kwrap flex-1">
-        <div className="kds-vertical">
-          {KCOLS.map((col) => {
-            if (col.key === 'done') {
-              return (
-                <section
-                  key={col.key}
-                  className="klane"
-                  data-s={col.key}
-                  data-testid="kcol-done"
-                >
-                  <div className="klane-h flex-wrap gap-2">
-                    <div className="klane-title flex-wrap">
-                      <span className="klane-dot" />
-                      <span>Recently Completed (Last {completedHideMin}m)</span>
-                      <i className="num">{recentCompletedOrders.length}</i>
-                      {archivedCompletedCount > 0 && (
-                        <span className="text-[11px] font-semibold tracking-normal normal-case text-[#A8A095]">
-                          · {archivedCompletedCount} older in Recall
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      {recentCompletedOrders.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={clearCompletedScreen}
-                          className="h-7 px-2.5 rounded-[4px] border border-[#4A4642] bg-[#262421] text-[#D9D3C8] hover:border-white hover:text-white text-[11px] font-bold tracking-[0.06em] uppercase"
-                        >
-                          Clear screen
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setRecallOpen(true)}
-                        className="h-7 px-2.5 rounded-[4px] border border-[#4A4642] bg-[#262421] text-[#D9D3C8] hover:border-white hover:text-white text-[11px] font-bold tracking-[0.06em] uppercase"
-                      >
-                        Recall ({allCompletedOrders.length})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={toggleDoneCollapsed}
-                        className="h-7 px-2.5 rounded-[4px] border border-[#4A4642] bg-[#262421] text-[#D9D3C8] hover:border-white hover:text-white text-[11px] font-bold tracking-[0.06em] uppercase"
-                      >
-                        {doneCollapsed ? 'Expand' : 'Collapse'}
-                      </button>
-                    </div>
-                  </div>
-
-                  {doneCollapsed ? (
-                    <p className="k-empty">
-                      Completed strip collapsed ({recentCompletedOrders.length} recent ·{' '}
-                      {allCompletedOrders.length} total today).
-                    </p>
-                  ) : recentCompletedOrders.length === 0 ? (
-                    <div className="flex flex-wrap items-center justify-between gap-2 py-1 text-[13px] text-[#8B857C]">
-                      <span>
-                        No orders completed in the last {completedHideMin} minutes.
-                      </span>
-                      {allCompletedOrders.length > 0 && (
-                        <div className="flex items-center gap-2">
-                          {clearedAtMs > 0 && (
-                            <button
-                              type="button"
-                              onClick={restoreClearedScreen}
-                              className="text-[12px] font-bold text-[#D9D3C8] underline hover:text-white"
-                            >
-                              Restore cleared
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => setRecallOpen(true)}
-                            className="text-[12px] font-bold text-[#84D49B] underline hover:text-white"
-                          >
-                            View {allCompletedOrders.length} in Recall →
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
-                      {recentCompletedOrders.slice(0, 8).map((o) => {
-                        const typeTag =
-                          o.type === 'DINE_IN'
-                            ? `Dine-In${o.tableNumber ? ` · T${o.tableNumber}` : ''}`
-                            : o.type[0] + o.type.slice(1).toLowerCase();
-                        const cookDur = formatCookDuration(o.receivedAt, o.completedAt);
-                        const ago = formatRelativeAgo(o.completedAt ?? o.receivedAt, nowMs);
-                        const headPreview = o.lines
-                          .slice(0, 2)
-                          .map((l) => `${l.qty}× ${l.name}`)
-                          .join(', ');
-                        const extra = Math.max(0, o.lines.length - 2);
-                        const preview = extra > 0 ? `${headPreview} +${extra}` : headPreview;
-                        const isBusy = Boolean(busyOrderIds[o.id]);
-
-                        return (
-                          <article
-                            key={o.id}
-                            data-testid={`kt-${o.orderNumber}`}
-                            onClick={() => setSelectedOrderId(o.id)}
-                            title="Click to inspect full order or recall"
-                            className="bg-[#24221F] border border-[#3E3A35] hover:border-[#8B857C] rounded-[4px] p-2.5 text-[#E9E4DA] flex flex-col gap-2 cursor-pointer transition-colors"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-1.5 min-w-0">
-                                <b className="text-[15px] font-bold text-white num">
-                                  #{o.orderNumber}
-                                </b>
-                                <span className="px-1.5 py-0.5 rounded-[3px] bg-[#322F2B] text-[#D9D3C8] text-[10px] font-bold uppercase tracking-[0.05em] truncate">
-                                  {typeTag}
-                                </span>
-                              </div>
-                              <span className="px-1.5 py-0.5 rounded-[3px] bg-[#1D3B27] text-[#84D49B] text-[11px] font-bold whitespace-nowrap num">
-                                Done in {cookDur}
-                              </span>
-                            </div>
-
-                            <div className="flex items-baseline justify-between gap-2 text-[12px]">
-                              <span className="text-[#D9D3C8] truncate">{preview}</span>
-                              <span className="text-[11px] text-[#9E978D] whitespace-nowrap">
-                                {ago}
-                              </span>
-                            </div>
-
-                            <div
-                              className="flex items-center justify-between gap-2 pt-1 border-t border-[#322F2B]"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <button
-                                type="button"
-                                onClick={() => setSelectedOrderId(o.id)}
-                                className="text-[11.5px] font-semibold text-[#A8A095] hover:text-white"
-                              >
-                                Details →
-                              </button>
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => void moveOrder(o, 'READY', true)}
-                                className="h-7 px-2.5 rounded-[3px] border border-[#4A4642] bg-[#1B1917] text-[#E9E4DA] hover:border-white hover:text-white text-[11.5px] font-bold disabled:opacity-45"
-                              >
-                                Undo
-                              </button>
-                            </div>
-                          </article>
-                        );
-                      })}
-                    </div>
-                  )}
-                </section>
-              );
-            }
-
+      <div className="kwrap">
+        <div className={kdsLayout === 'cols' ? 'kds-board-cols' : 'kds-board-rows'}>
+          {KCOLS.filter((c) => c.key !== 'done').map((col) => {
             const matchingOrders = filteredOrders.filter((o) => col.statuses.includes(o.status));
-            const list = matchingOrders;
+            const emptyMsg = EMPTY_LANE_COPY[col.key as 'new' | 'prep' | 'ready'];
 
             return (
               <section
@@ -902,21 +822,20 @@ export function KitchenClient() {
                   <i className="num">{matchingOrders.length}</i>
                 </div>
 
-                {list.length === 0 ? (
-                  <p className="k-empty">Nothing here.</p>
+                {matchingOrders.length === 0 ? (
+                  <div className="k-empty-box">
+                    <span className="k-empty-dot" aria-hidden="true">
+                      <Icon name="clock" className="w-3.5 h-3.5 stroke-current fill-none" />
+                    </span>
+                    <span>{emptyMsg}</span>
+                  </div>
                 ) : (
-                  <div className="klane-grid">
-                    {list.map((o) => {
+                  <div className={kdsLayout === 'cols' ? 'klane-col-stack' : 'klane-grid'}>
+                    {matchingOrders.map((o) => {
                       const elapsedMs = Math.max(0, nowMs - new Date(o.receivedAt).getTime());
                       const mins = Math.floor(elapsedMs / 60_000);
                       const timerCls =
-                        col.key === 'done'
-                          ? ''
-                          : mins >= lateMin
-                            ? 'late'
-                            : mins >= warnMin
-                              ? 'warn'
-                              : '';
+                        mins >= lateMin ? 'late' : mins >= warnMin ? 'warn' : '';
 
                       const typeTag =
                         o.type === 'DINE_IN'
@@ -964,7 +883,7 @@ export function KitchenClient() {
                               {o.isUpdated && <span className="kt-tag upd">UPDATED</span>}
                             </div>
                             <span className={`kt-time num ${timerCls}`}>
-                              {col.key === 'done' ? 'Done' : formatElapsed(elapsedMs)}
+                              {formatElapsed(elapsedMs)}
                             </span>
                           </div>
 
@@ -983,7 +902,7 @@ export function KitchenClient() {
                                 className="kt-allergy-pill"
                                 title={orderAllergens.join(', ')}
                               >
-                                ALLERGY ({orderAllergens.length})
+                                Allergy ({orderAllergens.length})
                               </span>
                             )}
                           </div>
@@ -991,10 +910,10 @@ export function KitchenClient() {
                           <div className="kt-summary">
                             <div className="kt-summary-top">
                               <span className="kt-dish-preview">{dishPreview}</span>
-                              <span className="kt-open-cue">Click to open →</span>
+                              <span className="kt-open-cue">Open →</span>
                             </div>
 
-                            {totalQty > 0 && col.key !== 'done' && (
+                            {totalQty > 0 && (
                               <div className="kt-prog">
                                 <div className="kt-prog-bar">
                                   <span
@@ -1054,6 +973,138 @@ export function KitchenClient() {
             );
           })}
         </div>
+
+        {/* Sleek Completed Dock at Bottom */}
+        <section
+          className="klane klane-done"
+          data-s="done"
+          data-testid="kcol-done"
+        >
+          <div className="klane-h flex-wrap gap-2" style={{ paddingBottom: recentCompletedOrders.length > 0 && !doneCollapsed ? 10 : 0, borderBottom: recentCompletedOrders.length > 0 && !doneCollapsed ? '1px solid var(--kds-border)' : '0' }}>
+            <div className="klane-title flex-wrap">
+              <span className="klane-dot" />
+              <span>Recently completed ({completedHideMin}m)</span>
+              <i className="num">{recentCompletedOrders.length}</i>
+              {archivedCompletedCount > 0 && (
+                <span className="text-[12px] font-normal text-[#9CA3AF]">
+                  · {archivedCompletedCount} older in Recall
+                </span>
+              )}
+              {recentCompletedOrders.length === 0 && !doneCollapsed && (
+                <span className="text-[12px] font-normal text-[#6B7280] ml-2">
+                  No orders completed in the last {completedHideMin}m
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              {recentCompletedOrders.length > 0 && (
+                <button
+                  type="button"
+                  onClick={clearCompletedScreen}
+                  className="klane-done-btn"
+                >
+                  Clear screen
+                </button>
+              )}
+              {allCompletedOrders.length > 0 && clearedAtMs > 0 && recentCompletedOrders.length === 0 && (
+                <button
+                  type="button"
+                  onClick={restoreClearedScreen}
+                  className="klane-done-btn"
+                >
+                  Restore
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setRecallOpen(true)}
+                className="klane-done-btn"
+              >
+                Recall ({allCompletedOrders.length})
+              </button>
+              <button
+                type="button"
+                onClick={toggleDoneCollapsed}
+                className="klane-done-btn"
+              >
+                {doneCollapsed ? 'Expand' : 'Collapse'}
+              </button>
+            </div>
+          </div>
+
+          {!doneCollapsed && recentCompletedOrders.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
+              {recentCompletedOrders.slice(0, 8).map((o) => {
+                const typeTag =
+                  o.type === 'DINE_IN'
+                    ? `Dine-In${o.tableNumber ? ` · T${o.tableNumber}` : ''}`
+                    : o.type[0] + o.type.slice(1).toLowerCase();
+                const cookDur = formatCookDuration(o.receivedAt, o.completedAt);
+                const ago = formatRelativeAgo(o.completedAt ?? o.receivedAt, nowMs);
+                const headPreview = o.lines
+                  .slice(0, 2)
+                  .map((l) => `${l.qty}× ${l.name}`)
+                  .join(', ');
+                const extra = Math.max(0, o.lines.length - 2);
+                const preview = extra > 0 ? `${headPreview} +${extra}` : headPreview;
+                const isBusy = Boolean(busyOrderIds[o.id]);
+
+                return (
+                  <article
+                    key={o.id}
+                    data-testid={`kt-${o.orderNumber}`}
+                    onClick={() => setSelectedOrderId(o.id)}
+                    title="Click to inspect full order or recall"
+                    className="kt-done-card"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <b className="text-[14px] font-semibold num">
+                          #{o.orderNumber}
+                        </b>
+                        <span className="px-1.5 py-0.5 rounded-[4px] border border-white/10 text-[10.5px] font-medium opacity-80 truncate">
+                          {typeTag}
+                        </span>
+                      </div>
+                      <span className="kt-done-badge num">
+                        Done in {cookDur}
+                      </span>
+                    </div>
+
+                    <div className="flex items-baseline justify-between gap-2 text-[12px]">
+                      <span className="opacity-85 truncate">{preview}</span>
+                      <span className="text-[11px] opacity-60 whitespace-nowrap">
+                        {ago}
+                      </span>
+                    </div>
+
+                    <div
+                      className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/10"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setSelectedOrderId(o.id)}
+                        className="text-[12px] font-medium opacity-75 hover:opacity-100"
+                      >
+                        Details →
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => void moveOrder(o, 'READY', true)}
+                        className="klane-done-btn"
+                      >
+                        Undo
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
       </div>
 
       {/* Completed Orders Recall Drawer / Modal */}
