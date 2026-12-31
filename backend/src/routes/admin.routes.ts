@@ -1,11 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
+  AdminCategoryDiscountInputSchema,
   AdminCombinableGroupInputSchema,
   AdminFloorInputSchema,
   AdminFloorLayoutSaveSchema,
   AdminFloorUpdateSchema,
   AdminMenuCategoryInputSchema,
+  AdminMenuCategoryUpdateSchema,
   AdminMenuItemInputSchema,
   AdminModifierGroupInputSchema,
   AdminOfferInputSchema,
@@ -39,6 +41,7 @@ import {
   uploadTenantMedia,
 } from '../services/media.service.js';
 import {
+  applyCategoryDiscount,
   createCombinableGroup,
   createDiningTable,
   createFloor,
@@ -77,6 +80,7 @@ import {
   updateAdminSettings,
   updateDiningTable,
   updateFloor,
+  updateMenuCategory,
   updateMenuItem,
   updateOffer,
   updateOpeningHours,
@@ -88,6 +92,10 @@ import {
   getAdminReport,
   listAuditLogs,
 } from '../services/reports.service.js';
+
+const CategoryDeleteQuerySchema = z.object({
+  reassignToCategoryId: z.string().min(1).optional(),
+});
 
 const IdParamSchema = z.object({ id: z.string().min(1) });
 const ReportQuerySchema = z.object({
@@ -156,13 +164,32 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
     const created = await createMenuCategory(request.ctx, body);
     return reply.status(201).send(created);
   });
+  app.put(
+    '/api/v1/admin/menu/categories/:id',
+    { preHandler: [menuGuard] },
+    async (request) => {
+      const { id } = IdParamSchema.parse(request.params);
+      const body = AdminMenuCategoryUpdateSchema.parse(request.body);
+      return updateMenuCategory(request.ctx, id, body);
+    },
+  );
   app.delete(
     '/api/v1/admin/menu/categories/:id',
     { preHandler: [menuGuard] },
     async (request) => {
       const { id } = IdParamSchema.parse(request.params);
-      await deleteMenuCategory(request.ctx, id);
+      const { reassignToCategoryId } = CategoryDeleteQuerySchema.parse(request.query);
+      await deleteMenuCategory(request.ctx, id, reassignToCategoryId);
       return { ok: true };
+    },
+  );
+  app.post(
+    '/api/v1/admin/menu/categories/:id/discount',
+    { preHandler: [menuGuard] },
+    async (request) => {
+      const { id } = IdParamSchema.parse(request.params);
+      const body = AdminCategoryDiscountInputSchema.parse(request.body);
+      return applyCategoryDiscount(request.ctx, id, body);
     },
   );
   app.post(

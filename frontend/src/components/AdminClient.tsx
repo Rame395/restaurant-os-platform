@@ -3,11 +3,8 @@
 import {
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
-  type ChangeEvent,
-  type DragEvent,
   type FormEvent,
 } from 'react';
 import { useRouter } from 'next/navigation';
@@ -16,9 +13,7 @@ import {
   AdminFeedbackItemSchema,
   AdminFeedbackListResponseSchema,
   AdminHoursResponseSchema,
-  AdminMenuCategoryViewSchema,
   AdminMenuResponseSchema,
-  AdminModifierGroupViewSchema,
   AdminOffersResponseSchema,
   AdminPromosResponseSchema,
   AdminReportResponseSchema,
@@ -26,7 +21,6 @@ import {
   AdminStaffListResponseSchema,
   AdminTablesResponseSchema,
   ALL_STAFF_PERMISSIONS,
-  AllergenSchema,
   AuthSessionResponseSchema,
   CreateDeviceTokenResponseSchema,
   DeviceTokenListResponseSchema,
@@ -41,7 +35,6 @@ import {
   type AdminFeedbackItem,
   type AdminFeedbackListResponse,
   type AdminHoursResponse,
-  type AdminMenuItemView,
   type AdminMenuResponse,
   type AdminOffersResponse,
   type AdminPromosResponse,
@@ -50,7 +43,6 @@ import {
   type AdminStaffListResponse,
   type AdminStaffView,
   type AdminTablesResponse,
-  type Allergen,
   type AuthUser,
   type DeviceTokenView,
   type FeedbackStatus,
@@ -65,13 +57,13 @@ import {
 } from '@shabankyo/shared';
 import { AdminApiKeysPanel } from '@/components/AdminApiKeysPanel';
 import { AdminFloorDesigner } from '@/components/AdminFloorDesigner';
+import { AdminMenuWorkspace } from '@/components/AdminMenuWorkspace';
 import { AdminQrStandPrinter } from '@/components/AdminQrStandPrinter';
 import { AdminWebsiteCustomizer } from '@/components/AdminWebsiteCustomizer';
-import { ArtworkFrame } from '@/components/ArtworkFrame';
 import { StaffBar } from '@/components/StaffBar';
 import { apiFetch, ApiClientError } from '@/lib/api-client';
 import { getPublicApiUrl } from '@/lib/env';
-import { uploadAdminMedia } from '@/lib/media-upload';
+import { compressImageDataUrl, uploadAdminMedia } from '@/lib/media-upload';
 
 type AdminTab =
   | 'menu'
@@ -87,7 +79,6 @@ type AdminTab =
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const STATIONS: PrepStation[] = ['WOK', 'FRYER', 'COLD', 'GRILL', 'DESSERT', 'PASS'];
-const ALL_ALLERGENS: Allergen[] = [...AllergenSchema.options];
 
 function generateRandomPin(): string {
   return String(Math.floor(1000 + Math.random() * 9000));
@@ -188,81 +179,6 @@ function PermissionPicker({
   );
 }
 
-function toDatetimeLocalValue(iso: string | null | undefined): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-function createEmptyDishForm(defaultCategoryId = '') {
-  return {
-    categoryId: defaultCategoryId,
-    name: '',
-    description: '',
-    pricePounds: '',
-    offerMode: 'NONE' as 'NONE' | 'PRICE' | 'PERCENT',
-    offerPricePounds: '',
-    offerPercentOff: '15',
-    offerLabel: '',
-    offerStartsAt: '',
-    offerEndsAt: '',
-    subgroup: '',
-    sortOrder: '',
-    stockRemaining: '',
-    imageUrl: '',
-    prepStation: 'WOK' as PrepStation,
-    isAvailable: true,
-    isSpecial: false,
-    allergens: [] as Allergen[],
-    modifierGroupIds: [] as string[],
-    transJa: '',
-    transZh: '',
-    transTh: '',
-  };
-}
-
-async function compressDishImageFile(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Could not read selected image file'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('Unsupported or corrupted image file'));
-      img.onload = () => {
-        const presets: Array<[number, number]> = [
-          [640, 0.82],
-          [480, 0.72],
-          [360, 0.64],
-        ];
-        for (const [maxDim, quality] of presets) {
-          const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-          const width = Math.max(1, Math.round(img.width * scale));
-          const height = Math.max(1, Math.round(img.height * scale));
-          const canvas = document.createElement('canvas');
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) {
-            reject(new Error('Canvas context unavailable'));
-            return;
-          }
-          ctx.drawImage(img, 0, 0, width, height);
-          const dataUrl = canvas.toDataURL('image/jpeg', quality);
-          if (dataUrl.length <= 340_000) {
-            resolve(dataUrl);
-            return;
-          }
-        }
-        reject(new Error('Compressed image is too large; use a smaller image or URL'));
-      };
-      img.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
-  });
-}
-
 export function AdminClient() {
   const router = useRouter();
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -286,31 +202,7 @@ export function AdminClient() {
   const [feedbackFilter, setFeedbackFilter] = useState<'ALL' | FeedbackStatus>('ALL');
   const [hubHeroUploading, setHubHeroUploading] = useState(false);
   const [tentOrigin, setTentOrigin] = useState<string>('');
-
-  // Filter / Form states
-  const [menuQ, setMenuQ] = useState('');
-  const [menuCatFilter, setMenuCatFilter] = useState('all');
-  const [menuStationFilter, setMenuStationFilter] = useState<'all' | PrepStation>('all');
-  const [menuAvailFilter, setMenuAvailFilter] = useState<'all' | 'available' | '86'>('all');
-  const [editingDishId, setEditingDishId] = useState<string | null>(null);
-  const [dishForm, setDishForm] = useState(() => createEmptyDishForm());
-  const [photoDragging, setPhotoDragging] = useState(false);
-  const [photoUploading, setPhotoUploading] = useState(false);
   const [mediaStatus, setMediaStatus] = useState<MediaStorageStatusResponse | null>(null);
-
-  const [showNewCat, setShowNewCat] = useState(false);
-  const [catForm, setCatForm] = useState({ name: '', key: '', sortOrder: '20' });
-
-  const [showNewMod, setShowNewMod] = useState(false);
-  const [modForm, setModForm] = useState({
-    name: '',
-    required: false,
-    multiSelect: false,
-    options: [
-      { label: '', pricePounds: '0', isDefault: true },
-      { label: '', pricePounds: '0', isDefault: false },
-    ],
-  });
 
   const [zoneForm, setZoneForm] = useState({ key: '', name: '', sortOrder: '10' });
   const [tableForm, setTableForm] = useState({ tableNumber: '', seats: '4', zoneId: '' });
@@ -381,15 +273,20 @@ export function AdminClient() {
   const loadTab = useCallback(
     async (target: AdminTab, period = reportPeriod, date = reportDate, action = auditActionFilter) => {
       if (target === 'menu') {
-        const [res, ms] = await Promise.all([
+        const [res, ms, s] = await Promise.all([
           apiFetch('/api/v1/admin/menu', { schema: AdminMenuResponseSchema }),
           apiFetch('/api/v1/admin/media/status', { schema: MediaStorageStatusResponseSchema }).catch(
             () => null,
           ),
+          settingsData
+            ? Promise.resolve(null)
+            : apiFetch('/api/v1/admin/settings', { schema: AdminSettingsResponseSchema }).catch(
+                () => null,
+              ),
         ]);
         setMenuData(res);
         if (ms) setMediaStatus(ms);
-        setDishForm((f) => ({ ...f, categoryId: f.categoryId || (res.categories[0]?.id ?? '') }));
+        if (s) setSettingsData(s);
       } else if (target === 'tables') {
         const res = await apiFetch('/api/v1/admin/tables', { schema: AdminTablesResponseSchema });
         setTablesData(res);
@@ -514,37 +411,9 @@ export function AdminClient() {
     void loadTab(next).catch(fail);
   };
 
-  const existingSubgroups = useMemo(() => {
-    if (!menuData) return [];
-    return Array.from(
-      new Set(menuData.items.map((i) => i.subgroup?.trim()).filter((x): x is string => Boolean(x))),
-    ).sort();
-  }, [menuData]);
-
-  const modifierGroupMap = useMemo(() => {
-    if (!menuData) return new Map<string, AdminMenuResponse['modifierGroups'][number]>();
-    return new Map(menuData.modifierGroups.map((g) => [g.id, g]));
-  }, [menuData]);
-
-  const filteredDishes = useMemo(() => {
-    if (!menuData) return [];
-    const q = menuQ.trim().toLowerCase();
-    return menuData.items.filter(
-      (i) =>
-        (menuCatFilter === 'all' || i.categoryKey === menuCatFilter) &&
-        (menuStationFilter === 'all' || i.prepStation === menuStationFilter) &&
-        (menuAvailFilter === 'all' ||
-          (menuAvailFilter === 'available' ? i.isAvailable : !i.isAvailable)) &&
-        (!q ||
-          i.name.toLowerCase().includes(q) ||
-          i.slug.includes(q) ||
-          (i.description?.toLowerCase().includes(q) ?? false)),
-    );
-  }, [menuData, menuQ, menuCatFilter, menuStationFilter, menuAvailFilter]);
-
   if (!user) {
     return (
-      <div className="min-h-screen bg-linen flex items-center justify-center p-6 text-stone font-semibold">
+      <div className="admin-shell min-h-screen bg-linen flex items-center justify-center p-6 text-stone font-semibold">
         Loading admin console…
       </div>
     );
@@ -558,7 +427,7 @@ export function AdminClient() {
 
   if (!canAccessAdmin) {
     return (
-      <div className="min-h-screen bg-linen flex flex-col">
+      <div className="admin-shell min-h-screen bg-linen flex flex-col">
         <StaffBar user={user} />
         <main className="admin-wrap">
           <div className="panel" data-testid="admin-denied">
@@ -571,252 +440,6 @@ export function AdminClient() {
       </div>
     );
   }
-
-  /* Handlers */
-  const resetDishComposer = () => {
-    setEditingDishId(null);
-    setDishForm(createEmptyDishForm(menuData?.categories[0]?.id ?? ''));
-  };
-
-  const loadDishIntoComposer = (item: AdminMenuItemView, asDuplicate = false) => {
-    setEditingDishId(asDuplicate ? null : item.id);
-    const offerMode: 'NONE' | 'PRICE' | 'PERCENT' =
-      item.offerPriceMinor != null
-        ? 'PRICE'
-        : item.offerPercentOff != null
-          ? 'PERCENT'
-          : 'NONE';
-    setDishForm({
-      categoryId: item.categoryId,
-      name: asDuplicate ? `${item.name} (Copy)` : item.name,
-      description: item.description ?? '',
-      pricePounds: item.priceMinor != null ? (item.priceMinor / 100).toFixed(2) : '',
-      offerMode,
-      offerPricePounds:
-        item.offerPriceMinor != null ? (item.offerPriceMinor / 100).toFixed(2) : '',
-      offerPercentOff:
-        item.offerPercentOff != null ? String(item.offerPercentOff) : '15',
-      offerLabel: item.offerLabel ?? '',
-      offerStartsAt: toDatetimeLocalValue(item.offerStartsAt),
-      offerEndsAt: toDatetimeLocalValue(item.offerEndsAt),
-      subgroup: item.subgroup ?? '',
-      sortOrder: asDuplicate ? '' : String(item.sortOrder),
-      stockRemaining: item.stockRemaining != null ? String(item.stockRemaining) : '',
-      imageUrl: item.imageUrl ?? '',
-      prepStation: item.prepStation,
-      isAvailable: item.isAvailable,
-      isSpecial: item.isSpecial,
-      allergens: [...item.allergens],
-      modifierGroupIds: [...item.modifierGroupIds],
-      transJa: item.translations.ja ?? '',
-      transZh: item.translations.zh ?? '',
-      transTh: item.translations.th ?? '',
-    });
-  };
-
-  const processDishPhotoFile = async (file: File) => {
-    if (!file.type.startsWith('image/')) {
-      fail(new Error('Please select an image file (PNG, JPG, WebP, GIF)'));
-      return;
-    }
-    setPhotoUploading(true);
-    try {
-      const uploaded = await uploadAdminMedia(file, 'dishes');
-      if (uploaded) {
-        setDishForm((f) => ({ ...f, imageUrl: uploaded.url }));
-        flash(`Uploaded "${file.name}" to cloud media storage`);
-        return;
-      }
-      const dataUrl = await compressDishImageFile(file);
-      setDishForm((f) => ({ ...f, imageUrl: dataUrl }));
-      flash(`Loaded photo "${file.name}"`);
-    } catch (err) {
-      fail(err);
-    } finally {
-      setPhotoUploading(false);
-    }
-  };
-
-  const handlePhotoUpload = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    await processDishPhotoFile(file);
-  };
-
-  const handlePhotoDrop = async (e: DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    setPhotoDragging(false);
-    const file = e.dataTransfer.files?.[0];
-    if (!file) return;
-    await processDishPhotoFile(file);
-  };
-
-  const submitCategory = async () => {
-    try {
-      const derivedKey = (
-        catForm.key.trim() ||
-        catForm.name
-          .toLowerCase()
-          .replace(/&/g, 'and')
-          .replace(/[^a-z0-9]+/g, '-')
-          .replace(/^-|-$/g, '')
-      ).slice(0, 40);
-      const created = await apiFetch('/api/v1/admin/menu/categories', {
-        method: 'POST',
-        schema: AdminMenuCategoryViewSchema,
-        body: {
-          key: derivedKey,
-          name: catForm.name.trim(),
-          sortOrder: Number(catForm.sortOrder) || 20,
-          isActive: true,
-        },
-      });
-      flash(`Created category "${created.name}"`);
-      setCatForm({ name: '', key: '', sortOrder: '20' });
-      setShowNewCat(false);
-      await loadTab('menu');
-      setDishForm((f) => ({ ...f, categoryId: created.id }));
-    } catch (err) {
-      fail(err);
-    }
-  };
-
-  const submitModifierGroup = async () => {
-    try {
-      const cleanOptions = modForm.options
-        .filter((o) => o.label.trim().length > 0)
-        .map((o) => {
-          const pounds = parseFloat(o.pricePounds);
-          return {
-            label: o.label.trim(),
-            priceMinor: Number.isFinite(pounds) && pounds > 0 ? Math.round(pounds * 100) : 0,
-            isDefault: o.isDefault,
-          };
-        });
-      const created = await apiFetch('/api/v1/admin/menu/modifier-groups', {
-        method: 'POST',
-        schema: AdminModifierGroupViewSchema,
-        body: {
-          name: modForm.name.trim(),
-          required: modForm.required,
-          multiSelect: modForm.multiSelect,
-          options: cleanOptions,
-        },
-      });
-      flash(`Created modifier group "${created.name}"`);
-      setModForm({
-        name: '',
-        required: false,
-        multiSelect: false,
-        options: [
-          { label: '', pricePounds: '0', isDefault: true },
-          { label: '', pricePounds: '0', isDefault: false },
-        ],
-      });
-      setShowNewMod(false);
-      await loadTab('menu');
-      setDishForm((f) => ({
-        ...f,
-        modifierGroupIds: Array.from(new Set([...f.modifierGroupIds, created.id])),
-      }));
-    } catch (err) {
-      fail(err);
-    }
-  };
-
-  const submitDish = async (e: FormEvent) => {
-    e.preventDefault();
-    try {
-      const pricePounds = parseFloat(dishForm.pricePounds);
-      const parsedOfferPrice = parseFloat(dishForm.offerPricePounds);
-      const parsedOfferPct = parseInt(dishForm.offerPercentOff, 10);
-      const parsedSort = parseInt(dishForm.sortOrder, 10);
-      const parsedStock = parseInt(dishForm.stockRemaining, 10);
-      const translations: Record<string, string> = {};
-      if (dishForm.transJa.trim()) translations.ja = dishForm.transJa.trim();
-      if (dishForm.transZh.trim()) translations.zh = dishForm.transZh.trim();
-      if (dishForm.transTh.trim()) translations.th = dishForm.transTh.trim();
-
-      const offerPriceMinor =
-        dishForm.offerMode === 'PRICE' &&
-        dishForm.offerPricePounds.trim() &&
-        Number.isFinite(parsedOfferPrice)
-          ? Math.round(parsedOfferPrice * 100)
-          : null;
-      const offerPercentOff =
-        dishForm.offerMode === 'PERCENT' &&
-        Number.isFinite(parsedOfferPct) &&
-        parsedOfferPct >= 1 &&
-        parsedOfferPct <= 90
-          ? parsedOfferPct
-          : null;
-      const startDate =
-        dishForm.offerMode !== 'NONE' && dishForm.offerStartsAt.trim()
-          ? new Date(dishForm.offerStartsAt)
-          : null;
-      const endDate =
-        dishForm.offerMode !== 'NONE' && dishForm.offerEndsAt.trim()
-          ? new Date(dishForm.offerEndsAt)
-          : null;
-
-      const body = {
-        categoryId: dishForm.categoryId,
-        name: dishForm.name.trim(),
-        description: dishForm.description.trim() || null,
-        priceMinor:
-          dishForm.pricePounds.trim() && Number.isFinite(pricePounds)
-            ? Math.round(pricePounds * 100)
-            : null,
-        offerPriceMinor,
-        offerPercentOff,
-        offerLabel: dishForm.offerMode !== 'NONE' ? dishForm.offerLabel.trim() || null : null,
-        offerStartsAt:
-          startDate && !Number.isNaN(startDate.getTime()) ? startDate.toISOString() : null,
-        offerEndsAt:
-          endDate && !Number.isNaN(endDate.getTime()) ? endDate.toISOString() : null,
-        subgroup: dishForm.subgroup.trim() || null,
-        imageUrl: dishForm.imageUrl.trim() || null,
-        stockRemaining:
-          dishForm.stockRemaining.trim() && Number.isFinite(parsedStock) && parsedStock >= 0
-            ? parsedStock
-            : null,
-        ...(dishForm.sortOrder.trim() && Number.isFinite(parsedSort) && parsedSort >= 0
-          ? { sortOrder: parsedSort }
-          : {}),
-        prepStation: dishForm.prepStation,
-        isAvailable: dishForm.isAvailable,
-        isSpecial: dishForm.isSpecial,
-        allergens: dishForm.allergens,
-        translations,
-        modifierGroupIds: dishForm.modifierGroupIds,
-      };
-      if (editingDishId) {
-        await apiFetch(`/api/v1/admin/menu/items/${editingDishId}`, { method: 'PUT', body });
-        flash(`Updated "${dishForm.name}"`);
-      } else {
-        await apiFetch('/api/v1/admin/menu/items', { method: 'POST', body });
-        flash(`Added "${dishForm.name}"`);
-      }
-      resetDishComposer();
-      await loadTab('menu');
-    } catch (err) {
-      fail(err);
-    }
-  };
-
-  const toggle86 = async (item: AdminMenuItemView) => {
-    try {
-      await apiFetch(`/api/v1/admin/menu/items/${item.id}/availability`, {
-        method: 'PATCH',
-        body: { isAvailable: !item.isAvailable },
-      });
-      flash(`${item.name} marked ${!item.isAvailable ? 'Available' : "86'd"}`);
-      await loadTab('menu');
-    } catch (err) {
-      fail(err);
-    }
-  };
 
   const submitPromo = async (e: FormEvent) => {
     e.preventDefault();
@@ -863,7 +486,7 @@ export function AdminClient() {
   };
 
   return (
-    <div className="min-h-screen bg-linen flex flex-col">
+    <div className="admin-shell min-h-screen bg-linen flex flex-col">
       <StaffBar user={user} />
 
       <main className="admin-wrap">
@@ -916,973 +539,15 @@ export function AdminClient() {
 
         {/* 1. Menu & 86 */}
         {tab === 'menu' && menuData && (
-          <div className="admin-split admin-split-wide">
-            <form className="panel form" onSubmit={(e) => void submitDish(e)}>
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="h3">{editingDishId ? 'Edit dish' : 'Add dish'}</h2>
-                <button type="button" className="mini" onClick={resetDishComposer}>
-                  Reset
-                </button>
-              </div>
-
-              <label className="field">
-                <span>Dish Name *</span>
-                <input
-                  required
-                  value={dishForm.name}
-                  onChange={(e) => setDishForm((f) => ({ ...f, name: e.target.value }))}
-                  placeholder="e.g. Spicy Mango Crispy Duck"
-                />
-              </label>
-
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <span className="text-[11px] font-bold tracking-[0.12em] uppercase text-stone">
-                    Category
-                  </span>
-                  <button
-                    type="button"
-                    className="mini"
-                    onClick={() => setShowNewCat((v) => !v)}
-                  >
-                    {showNewCat ? 'Close' : '+ New Category'}
-                  </button>
-                </div>
-                <label className="field">
-                  <select
-                    aria-label="Category"
-                    value={dishForm.categoryId}
-                    onChange={(e) => setDishForm((f) => ({ ...f, categoryId: e.target.value }))}
-                  >
-                    {menuData.categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                {showNewCat && (
-                  <div className="admin-subpanel mt-2">
-                    <div className="grid2">
-                      <label className="field">
-                        <span>Category name</span>
-                        <input
-                          value={catForm.name}
-                          onChange={(e) => setCatForm((f) => ({ ...f, name: e.target.value }))}
-                          placeholder="e.g. Ramen Bowls"
-                        />
-                      </label>
-                      <label className="field">
-                        <span>Key (optional)</span>
-                        <input
-                          value={catForm.key}
-                          onChange={(e) => setCatForm((f) => ({ ...f, key: e.target.value }))}
-                          placeholder="ramen-bowls"
-                        />
-                      </label>
-                    </div>
-                    <button
-                      type="button"
-                      className="btn sm"
-                      onClick={() => void submitCategory()}
-                    >
-                      Add category
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              <label className="field">
-                <span>Description (shown on menu)</span>
-                <textarea
-                  rows={2}
-                  maxLength={400}
-                  value={dishForm.description}
-                  onChange={(e) => setDishForm((f) => ({ ...f, description: e.target.value }))}
-                  placeholder="Ingredients, cooking style, portion notes…"
-                />
-              </label>
-
-              <div className="grid2">
-                <label className="field">
-                  <span>Price (£, blank = Ask us)</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={dishForm.pricePounds}
-                    onChange={(e) => setDishForm((f) => ({ ...f, pricePounds: e.target.value }))}
-                    placeholder="9.99"
-                  />
-                </label>
-                <label className="field">
-                  <span>Prep Station</span>
-                  <select
-                    value={dishForm.prepStation}
-                    onChange={(e) =>
-                      setDishForm((f) => ({ ...f, prepStation: e.target.value as PrepStation }))
-                    }
-                  >
-                    {STATIONS.map((s) => (
-                      <option key={s} value={s}>
-                        {s}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-
-              <div className="admin-subpanel">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <span className="text-[11px] font-bold tracking-[0.12em] uppercase text-stone">
-                    Dish Discount / Offer (Optional)
-                  </span>
-                  {dishForm.offerMode !== 'NONE' && (
-                    <button
-                      type="button"
-                      className="mini"
-                      onClick={() =>
-                        setDishForm((f) => ({
-                          ...f,
-                          offerMode: 'NONE',
-                          offerPricePounds: '',
-                          offerLabel: '',
-                          offerStartsAt: '',
-                          offerEndsAt: '',
-                        }))
-                      }
-                    >
-                      Clear offer
-                    </button>
-                  )}
-                </div>
-
-                <div className="seg sm">
-                  {(
-                    [
-                      ['NONE', 'No offer'],
-                      ['PRICE', 'Sale price (£)'],
-                      ['PERCENT', '% Off'],
-                    ] as const
-                  ).map(([mode, lbl]) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      className={dishForm.offerMode === mode ? 'active' : ''}
-                      onClick={() => setDishForm((f) => ({ ...f, offerMode: mode }))}
-                    >
-                      {lbl}
-                    </button>
-                  ))}
-                </div>
-
-                {dishForm.offerMode !== 'NONE' && (() => {
-                  const baseP = parseFloat(dishForm.pricePounds);
-                  const baseMinor =
-                    dishForm.pricePounds.trim() && Number.isFinite(baseP) && baseP > 0
-                      ? Math.round(baseP * 100)
-                      : null;
-                  const saleP = parseFloat(dishForm.offerPricePounds);
-                  const pctNum = parseInt(dishForm.offerPercentOff, 10);
-                  const previewSaleMinor =
-                    dishForm.offerMode === 'PRICE'
-                      ? dishForm.offerPricePounds.trim() && Number.isFinite(saleP)
-                        ? Math.round(saleP * 100)
-                        : null
-                      : baseMinor != null && Number.isFinite(pctNum) && pctNum >= 1 && pctNum <= 90
-                        ? Math.round((baseMinor * (100 - pctNum)) / 100)
-                        : null;
-
-                  return (
-                    <div className="grid gap-3 pt-1">
-                      {dishForm.offerMode === 'PRICE' ? (
-                        <div className="grid2">
-                          <label className="field">
-                            <span>Sale price (£)</span>
-                            <input
-                              type="number"
-                              min="0"
-                              step="0.01"
-                              value={dishForm.offerPricePounds}
-                              onChange={(e) =>
-                                setDishForm((f) => ({ ...f, offerPricePounds: e.target.value }))
-                              }
-                              placeholder="7.99"
-                            />
-                          </label>
-                          <label className="field">
-                            <span>Offer badge label (optional)</span>
-                            <input
-                              maxLength={40}
-                              value={dishForm.offerLabel}
-                              onChange={(e) =>
-                                setDishForm((f) => ({ ...f, offerLabel: e.target.value }))
-                              }
-                              placeholder="e.g. Lunch Deal, Happy Hour"
-                            />
-                          </label>
-                        </div>
-                      ) : (
-                        <div className="grid gap-2">
-                          <div className="flex flex-wrap gap-1.5">
-                            {[10, 15, 20, 25, 30].map((pct) => (
-                              <button
-                                key={pct}
-                                type="button"
-                                className={`h-[30px] px-2.5 rounded-[4px] border text-[12px] font-semibold ${
-                                  dishForm.offerPercentOff === String(pct)
-                                    ? 'bg-ink border-ink text-white'
-                                    : 'bg-white border-line text-ink hover:border-ink'
-                                }`}
-                                onClick={() =>
-                                  setDishForm((f) => ({ ...f, offerPercentOff: String(pct) }))
-                                }
-                              >
-                                {pct}% off
-                              </button>
-                            ))}
-                          </div>
-                          <div className="grid2">
-                            <label className="field">
-                              <span>Discount % (1–90)</span>
-                              <input
-                                type="number"
-                                min="1"
-                                max="90"
-                                step="1"
-                                value={dishForm.offerPercentOff}
-                                onChange={(e) =>
-                                  setDishForm((f) => ({ ...f, offerPercentOff: e.target.value }))
-                                }
-                              />
-                            </label>
-                            <label className="field">
-                              <span>Offer badge label (optional)</span>
-                              <input
-                                maxLength={40}
-                                value={dishForm.offerLabel}
-                                onChange={(e) =>
-                                  setDishForm((f) => ({ ...f, offerLabel: e.target.value }))
-                                }
-                                placeholder="e.g. Lunch Deal, Happy Hour"
-                              />
-                            </label>
-                          </div>
-                        </div>
-                      )}
-
-                      {baseMinor != null &&
-                        previewSaleMinor != null &&
-                        previewSaleMinor < baseMinor && (
-                          <div className="text-[12.5px] font-medium text-ok">
-                            Customer pays {formatMoney(previewSaleMinor)} (regular{' '}
-                            <span className="line-through text-stone">
-                              {formatMoney(baseMinor)}
-                            </span>{' '}
-                            · saves {formatMoney(baseMinor - previewSaleMinor)})
-                          </div>
-                        )}
-
-                      <div className="grid2">
-                        <label className="field">
-                          <span>Starts at (optional)</span>
-                          <input
-                            type="datetime-local"
-                            value={dishForm.offerStartsAt}
-                            onChange={(e) =>
-                              setDishForm((f) => ({ ...f, offerStartsAt: e.target.value }))
-                            }
-                          />
-                        </label>
-                        <label className="field">
-                          <span>Ends at (optional)</span>
-                          <input
-                            type="datetime-local"
-                            value={dishForm.offerEndsAt}
-                            onChange={(e) =>
-                              setDishForm((f) => ({ ...f, offerEndsAt: e.target.value }))
-                            }
-                          />
-                        </label>
-                      </div>
-                    </div>
-                  );
-                })()}
-              </div>
-
-              <div className="grid2">
-                <label className="field">
-                  <span>Subgroup (optional)</span>
-                  <input
-                    list="admin-subgroups"
-                    value={dishForm.subgroup}
-                    onChange={(e) => setDishForm((f) => ({ ...f, subgroup: e.target.value }))}
-                    placeholder="e.g. curries, stir"
-                  />
-                  <datalist id="admin-subgroups">
-                    {existingSubgroups.map((sg) => (
-                      <option key={sg} value={sg} />
-                    ))}
-                  </datalist>
-                </label>
-                <label className="field">
-                  <span>Sort Order (optional)</span>
-                  <input
-                    type="number"
-                    min="0"
-                    max="9999"
-                    value={dishForm.sortOrder}
-                    onChange={(e) => setDishForm((f) => ({ ...f, sortOrder: e.target.value }))}
-                    placeholder="Auto"
-                  />
-                </label>
-                <label className="field">
-                  <span>Portions Left (Auto-86, blank = unlimited)</span>
-                  <input
-                    type="number"
-                    min="0"
-                    max="10000"
-                    value={dishForm.stockRemaining}
-                    onChange={(e) => setDishForm((f) => ({ ...f, stockRemaining: e.target.value }))}
-                    placeholder="Unlimited"
-                  />
-                </label>
-              </div>
-
-              <div className="admin-subpanel">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <span className="text-[11px] font-bold tracking-[0.12em] uppercase text-stone">
-                    Dish Photo (URL, Drag &amp; Drop, or Upload)
-                  </span>
-                  <div className="flex items-center gap-2">
-                    {mediaStatus && (
-                      <span
-                        className={`text-[10.5px] font-bold px-2 py-0.5 rounded-[3px] border ${
-                          mediaStatus.configured
-                            ? 'border-ok text-ok bg-white'
-                            : 'border-line text-stone bg-white'
-                        }`}
-                      >
-                        {mediaStatus.configured ? 'Cloud S3 CDN' : 'Local inline'}
-                      </span>
-                    )}
-                    {dishForm.imageUrl && (
-                      <button
-                        type="button"
-                        className="mini"
-                        onClick={() => setDishForm((f) => ({ ...f, imageUrl: '' }))}
-                      >
-                        Clear
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <input
-                  className="inp"
-                  value={dishForm.imageUrl}
-                  onChange={(e) => setDishForm((f) => ({ ...f, imageUrl: e.target.value }))}
-                  placeholder="https://… or drop/upload a photo below"
-                />
-                <div
-                  className={`admin-dropzone ${photoDragging ? 'is-drag' : ''}`}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setPhotoDragging(true);
-                  }}
-                  onDragLeave={() => setPhotoDragging(false)}
-                  onDrop={(e) => void handlePhotoDrop(e)}
-                >
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <span className="text-[12px] text-stone">
-                      {photoUploading
-                        ? 'Uploading to cloud storage…'
-                        : 'Drop an image here or browse from device'}
-                    </span>
-                    <label className="mini inline-flex items-center cursor-pointer">
-                      <span>{photoUploading ? 'Uploading…' : 'Upload Photo'}</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        disabled={photoUploading}
-                        className="hidden"
-                        onChange={(e) => void handlePhotoUpload(e)}
-                      />
-                    </label>
-                  </div>
-                  <div className="dish hov" style={{ maxWidth: 240 }}>
-                    <ArtworkFrame
-                      artKey={
-                        dishForm.name
-                          .toLowerCase()
-                          .replace(/&/g, 'and')
-                          .replace(/[^a-z0-9]+/g, '-')
-                          .replace(/^-|-$/g, '') || 'rice'
-                      }
-                      label={dishForm.name || 'Dish preview'}
-                      imageUrl={dishForm.imageUrl.trim() || null}
-                      isSpecial={dishForm.isSpecial}
-                    />
-                  </div>
-                  <small className="text-[11px] text-stone">
-                    Hover to test menu animation (framed in Shabankyo ceramic plate).
-                  </small>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap gap-4 text-[13px] font-semibold">
-                <label className="flex items-center gap-1.5">
-                  <input
-                    type="checkbox"
-                    checked={dishForm.isAvailable}
-                    onChange={(e) =>
-                      setDishForm((f) => ({ ...f, isAvailable: e.target.checked }))
-                    }
-                  />
-                  Available on menu
-                </label>
-                <label className="flex items-center gap-1.5">
-                  <input
-                    type="checkbox"
-                    checked={dishForm.isSpecial}
-                    onChange={(e) => setDishForm((f) => ({ ...f, isSpecial: e.target.checked }))}
-                  />
-                  House Special
-                </label>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <span className="text-[11px] font-bold tracking-[0.12em] uppercase text-stone">
-                    Allergens (14 UK Declarable · {dishForm.allergens.length} selected)
-                  </span>
-                  {dishForm.allergens.length > 0 && (
-                    <button
-                      type="button"
-                      className="mini"
-                      onClick={() => setDishForm((f) => ({ ...f, allergens: [] }))}
-                    >
-                      Clear
-                    </button>
-                  )}
-                </div>
-                <div className="admin-allergens">
-                  {ALL_ALLERGENS.map((al) => {
-                    const active = dishForm.allergens.includes(al);
-                    return (
-                      <button
-                        key={al}
-                        type="button"
-                        className={`admin-chip ${active ? 'active' : ''}`}
-                        onClick={() =>
-                          setDishForm((f) => ({
-                            ...f,
-                            allergens: active
-                              ? f.allergens.filter((x) => x !== al)
-                              : [...f.allergens, al],
-                          }))
-                        }
-                      >
-                        {al}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <span className="text-[11px] font-bold tracking-[0.12em] uppercase text-stone">
-                    Modifiers &amp; Add-ons ({dishForm.modifierGroupIds.length} active)
-                  </span>
-                  <button
-                    type="button"
-                    className="mini"
-                    onClick={() => setShowNewMod((v) => !v)}
-                  >
-                    {showNewMod ? 'Close' : '+ New Modifier Group'}
-                  </button>
-                </div>
-                <div className="grid gap-1.5">
-                  {menuData.modifierGroups.map((g) => {
-                    const checked = dishForm.modifierGroupIds.includes(g.id);
-                    return (
-                      <label key={g.id} className={`admin-mod-card ${checked ? 'active' : ''}`}>
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={(e) => {
-                            const on = e.target.checked;
-                            setDishForm((f) => ({
-                              ...f,
-                              modifierGroupIds: on
-                                ? [...f.modifierGroupIds, g.id]
-                                : f.modifierGroupIds.filter((id) => id !== g.id),
-                            }));
-                          }}
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <b className="text-[13px]">{g.name}</b>
-                            {g.required && <span className="k-st">Required</span>}
-                            {g.multiSelect && <span className="k-st">Multi</span>}
-                          </div>
-                          <small className="text-[11.5px] text-stone block truncate">
-                            {g.options
-                              .map((o) =>
-                                o.priceMinor > 0
-                                  ? `${o.label} (+${formatMoney(o.priceMinor)})`
-                                  : o.label,
-                              )
-                              .join(' · ')}
-                          </small>
-                        </div>
-                      </label>
-                    );
-                  })}
-                </div>
-
-                {showNewMod && (
-                  <div className="admin-subpanel mt-2">
-                    <label className="field">
-                      <span>Group name (e.g. Broth, Toppings, Portion)</span>
-                      <input
-                        value={modForm.name}
-                        onChange={(e) => setModForm((f) => ({ ...f, name: e.target.value }))}
-                        placeholder="Extra Toppings"
-                      />
-                    </label>
-                    <div className="flex flex-wrap gap-4 text-[12.5px] font-semibold">
-                      <label className="flex items-center gap-1.5">
-                        <input
-                          type="checkbox"
-                          checked={modForm.required}
-                          onChange={(e) =>
-                            setModForm((f) => ({ ...f, required: e.target.checked }))
-                          }
-                        />
-                        Required choice
-                      </label>
-                      <label className="flex items-center gap-1.5">
-                        <input
-                          type="checkbox"
-                          checked={modForm.multiSelect}
-                          onChange={(e) =>
-                            setModForm((f) => ({ ...f, multiSelect: e.target.checked }))
-                          }
-                        />
-                        Allow multiple selections
-                      </label>
-                    </div>
-                    <div className="grid gap-2">
-                      {modForm.options.map((opt, idx) => (
-                        <div key={idx} className="grid grid-cols-[1fr_82px_auto_auto] gap-1.5 items-center">
-                          <input
-                            className="inp"
-                            placeholder={`Option ${idx + 1} label`}
-                            value={opt.label}
-                            onChange={(e) =>
-                              setModForm((f) => {
-                                const next = [...f.options];
-                                next[idx] = { ...next[idx]!, label: e.target.value };
-                                return { ...f, options: next };
-                              })
-                            }
-                          />
-                          <input
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            className="inp"
-                            title="Extra price (£)"
-                            value={opt.pricePounds}
-                            onChange={(e) =>
-                              setModForm((f) => {
-                                const next = [...f.options];
-                                next[idx] = { ...next[idx]!, pricePounds: e.target.value };
-                                return { ...f, options: next };
-                              })
-                            }
-                          />
-                          <label className="text-[11px] flex items-center gap-1">
-                            <input
-                              type="checkbox"
-                              checked={opt.isDefault}
-                              onChange={(e) =>
-                                setModForm((f) => {
-                                  const next = [...f.options];
-                                  next[idx] = { ...next[idx]!, isDefault: e.target.checked };
-                                  return { ...f, options: next };
-                                })
-                              }
-                            />
-                            Def
-                          </label>
-                          {modForm.options.length > 1 && (
-                            <button
-                              type="button"
-                              className="mini"
-                              onClick={() =>
-                                setModForm((f) => ({
-                                  ...f,
-                                  options: f.options.filter((_, i) => i !== idx),
-                                }))
-                              }
-                            >
-                              ×
-                            </button>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        className="mini"
-                        onClick={() =>
-                          setModForm((f) => ({
-                            ...f,
-                            options: [...f.options, { label: '', pricePounds: '0', isDefault: false }],
-                          }))
-                        }
-                      >
-                        + Add option
-                      </button>
-                      <button
-                        type="button"
-                        className="btn sm ml-auto"
-                        onClick={() => void submitModifierGroup()}
-                      >
-                        Create group
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <details className="admin-subpanel">
-                <summary className="text-[12px] font-bold uppercase tracking-[0.1em] text-stone cursor-pointer">
-                  Multi-language Dish Names (Optional)
-                </summary>
-                <div className="grid gap-2 pt-2">
-                  <label className="field">
-                    <span>Japanese (ja)</span>
-                    <input
-                      value={dishForm.transJa}
-                      onChange={(e) => setDishForm((f) => ({ ...f, transJa: e.target.value }))}
-                    />
-                  </label>
-                  <label className="field">
-                    <span>Chinese (zh)</span>
-                    <input
-                      value={dishForm.transZh}
-                      onChange={(e) => setDishForm((f) => ({ ...f, transZh: e.target.value }))}
-                    />
-                  </label>
-                  <label className="field">
-                    <span>Thai (th)</span>
-                    <input
-                      value={dishForm.transTh}
-                      onChange={(e) => setDishForm((f) => ({ ...f, transTh: e.target.value }))}
-                    />
-                  </label>
-                </div>
-              </details>
-
-              <div className="flex gap-2">
-                <button type="submit" className="btn flex-1">
-                  {editingDishId ? 'Save dish' : 'Add dish'}
-                </button>
-                {editingDishId && (
-                  <button type="button" className="btn ghost" onClick={resetDishComposer}>
-                    Cancel
-                  </button>
-                )}
-              </div>
-            </form>
-
-            <div className="grid gap-5">
-              <div className="panel">
-                <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-                  <h2 className="h3">Menu &amp; 86 availability ({filteredDishes.length})</h2>
-                  <div className="flex gap-2 flex-wrap">
-                    <input
-                      className="inp"
-                      placeholder="Filter dishes…"
-                      value={menuQ}
-                      onChange={(e) => setMenuQ(e.target.value)}
-                      style={{ width: 170 }}
-                    />
-                    <select
-                      className="inp"
-                      value={menuCatFilter}
-                      onChange={(e) => setMenuCatFilter(e.target.value)}
-                      style={{ width: 155 }}
-                    >
-                      <option value="all">All categories</option>
-                      {menuData.categories.map((c) => (
-                        <option key={c.id} value={c.key}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      className="inp"
-                      aria-label="Filter prep station"
-                      value={menuStationFilter}
-                      onChange={(e) => setMenuStationFilter(e.target.value as 'all' | PrepStation)}
-                      style={{ width: 120 }}
-                    >
-                      <option value="all">All stations</option>
-                      {STATIONS.map((s) => (
-                        <option key={s} value={s}>
-                          {s}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      className="inp"
-                      aria-label="Filter availability"
-                      value={menuAvailFilter}
-                      onChange={(e) =>
-                        setMenuAvailFilter(e.target.value as 'all' | 'available' | '86')
-                      }
-                      style={{ width: 120 }}
-                    >
-                      <option value="all">All status</option>
-                      <option value="available">Available</option>
-                      <option value="86">86&apos;d only</option>
-                    </select>
-                  </div>
-                </div>
-                <div style={{ overflowX: 'auto' }}>
-                  <table className="hist">
-                    <thead>
-                      <tr>
-                        <th>Dish</th>
-                        <th>Category</th>
-                        <th>Station</th>
-                        <th className="r">Price</th>
-                        <th>Status (86)</th>
-                        <th />
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredDishes.map((item) => (
-                        <tr key={item.id}>
-                          <td>
-                            <div className="flex items-start gap-2.5">
-                              {item.imageUrl && (
-                                /* eslint-disable-next-line @next/next/no-img-element */
-                                <img
-                                  src={item.imageUrl}
-                                  alt={item.name}
-                                  className="admin-thumb"
-                                />
-                              )}
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <b>{item.name}</b>
-                                  {item.isSpecial && <span className="k-st">SPECIAL</span>}
-                                  {item.stockRemaining != null && (
-                                    <span className="k-st">{item.stockRemaining} left</span>
-                                  )}
-                                </div>
-                                {item.description && (
-                                  <small className="text-[11.5px] text-stone block truncate max-w-[260px]">
-                                    {item.description}
-                                  </small>
-                                )}
-                                {(item.allergens.length > 0 || item.modifierGroupIds.length > 0) && (
-                                  <div className="flex flex-wrap gap-1 mt-1">
-                                    {item.modifierGroupIds.map((gid) => {
-                                      const g = modifierGroupMap.get(gid);
-                                      return g ? (
-                                        <span key={gid} className="k-st">
-                                          {g.name}
-                                        </span>
-                                      ) : null;
-                                    })}
-                                    {item.allergens.map((a) => (
-                                      <span key={a} className="admin-tag-allergy">
-                                        {a}
-                                      </span>
-                                    ))}
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                          </td>
-                          <td>
-                            <span>{item.categoryName}</span>
-                            {item.subgroup && (
-                              <small className="block text-[11px] text-stone">{item.subgroup}</small>
-                            )}
-                          </td>
-                          <td>{item.prepStation}</td>
-                          <td className="r">
-                            {item.priceMinor == null ? (
-                              'Ask us'
-                            ) : item.hasActiveOffer && item.effectivePriceMinor != null ? (
-                              <div className="inline-flex flex-col items-end gap-0.5">
-                                <span className="text-crimson font-semibold">
-                                  {formatMoney(item.effectivePriceMinor)}
-                                </span>
-                                <div className="inline-flex items-center gap-1">
-                                  <span className="price-orig">
-                                    {formatMoney(item.priceMinor)}
-                                  </span>
-                                  {item.offerBadge && (
-                                    <span className="offer-chip">{item.offerBadge}</span>
-                                  )}
-                                </div>
-                              </div>
-                            ) : (
-                              <div>
-                                <span>{formatMoney(item.priceMinor)}</span>
-                                {(item.offerPriceMinor != null ||
-                                  item.offerPercentOff != null) && (
-                                  <small className="block text-[10.5px] text-stone">
-                                    Scheduled offer
-                                  </small>
-                                )}
-                              </div>
-                            )}
-                          </td>
-                          <td>
-                            <button
-                              type="button"
-                              data-testid={`toggle-86-${item.slug}`}
-                              onClick={() => void toggle86(item)}
-                              className={`pill ${item.isAvailable ? 'paid' : 'unpaid'}`}
-                              style={{ cursor: 'pointer', background: 'var(--white)' }}
-                            >
-                              {item.isAvailable ? 'AVAILABLE' : "86'D"}
-                            </button>
-                          </td>
-                          <td className="r" style={{ whiteSpace: 'nowrap' }}>
-                            <button
-                              type="button"
-                              className="mini"
-                              onClick={() => loadDishIntoComposer(item, false)}
-                            >
-                              Edit
-                            </button>{' '}
-                            <button
-                              type="button"
-                              className="mini"
-                              onClick={() => loadDishIntoComposer(item, true)}
-                              title="Duplicate dish into composer"
-                            >
-                              Copy
-                            </button>{' '}
-                            <button
-                              type="button"
-                              className="mini"
-                              onClick={async () => {
-                                try {
-                                  await apiFetch(`/api/v1/admin/menu/items/${item.id}`, {
-                                    method: 'DELETE',
-                                  });
-                                  if (editingDishId === item.id) {
-                                    resetDishComposer();
-                                  }
-                                  flash(`Deleted "${item.name}"`);
-                                  await loadTab('menu');
-                                } catch (err) {
-                                  fail(err);
-                                }
-                              }}
-                            >
-                              Delete
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              <details className="panel">
-                <summary className="h3 cursor-pointer">
-                  Categories ({menuData.categories.length}) &amp; Modifier Groups (
-                  {menuData.modifierGroups.length})
-                </summary>
-                <div className="grid2 mt-4">
-                  <div>
-                    <h3 className="text-[12px] font-bold uppercase tracking-[0.1em] text-stone mb-2">
-                      Menu Categories
-                    </h3>
-                    <div className="grid gap-1.5">
-                      {menuData.categories.map((c) => (
-                        <div
-                          key={c.id}
-                          className="flex items-center justify-between gap-2 p-2 border border-line rounded-[4px] bg-canvas text-[13px]"
-                        >
-                          <span>
-                            <b>{c.name}</b> <small className="text-stone">({c.key})</small>
-                          </span>
-                          <button
-                            type="button"
-                            className="mini"
-                            onClick={async () => {
-                              try {
-                                await apiFetch(`/api/v1/admin/menu/categories/${c.id}`, {
-                                  method: 'DELETE',
-                                });
-                                flash(`Deleted category "${c.name}"`);
-                                await loadTab('menu');
-                              } catch (err) {
-                                fail(err);
-                              }
-                            }}
-                          >
-                            Delete
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                  <div>
-                    <h3 className="text-[12px] font-bold uppercase tracking-[0.1em] text-stone mb-2">
-                      Modifier Groups
-                    </h3>
-                    <div className="grid gap-1.5">
-                      {menuData.modifierGroups.map((g) => (
-                        <div
-                          key={g.id}
-                          className="flex items-center justify-between gap-2 p-2 border border-line rounded-[4px] bg-canvas text-[13px]"
-                        >
-                          <div className="min-w-0">
-                            <b>{g.name}</b>{' '}
-                            <small className="text-stone">({g.options.length} options)</small>
-                          </div>
-                          <button
-                            type="button"
-                            className="mini"
-                            onClick={async () => {
-                              try {
-                                await apiFetch(`/api/v1/admin/menu/modifier-groups/${g.id}`, {
-                                  method: 'DELETE',
-                                });
-                                flash(`Deleted modifier group "${g.name}"`);
-                                await loadTab('menu');
-                              } catch (err) {
-                                fail(err);
-                              }
-                            }}
-                          >
-                            Delete
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </details>
-            </div>
-          </div>
+          <AdminMenuWorkspace
+            menuData={menuData}
+            currencySymbol={settingsData?.currencySymbol ?? '£'}
+            mediaStatus={mediaStatus}
+            onReloadMenu={() => loadTab('menu')}
+            onFlash={flash}
+            onFail={fail}
+            onOpenPromosTab={() => switchTab('promos')}
+          />
         )}
 
         {/* 2. Floors, Tables & Zones */}
@@ -3457,7 +2122,7 @@ export function AdminClient() {
                           setHubHeroUploading(true);
                           try {
                             const uploaded = await uploadAdminMedia(file, 'hub');
-                            const url = uploaded ? uploaded.url : await compressDishImageFile(file);
+                            const url = uploaded ? uploaded.url : await compressImageDataUrl(file);
                             setSettingsData((prev) =>
                               prev
                                 ? {
@@ -3833,7 +2498,7 @@ export function AdminClient() {
                               const uploaded = await uploadAdminMedia(file, 'hub');
                               const url = uploaded
                                 ? uploaded.url
-                                : await compressDishImageFile(file);
+                                : await compressImageDataUrl(file);
                               setSettingsData((prev) =>
                                 prev
                                   ? {

@@ -46,6 +46,27 @@ export const AdminMenuCategoryInputSchema = z.object({
 });
 export type AdminMenuCategoryInput = z.infer<typeof AdminMenuCategoryInputSchema>;
 
+export const AdminMenuCategoryUpdateSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  sortOrder: z.number().int().min(0).max(999).optional(),
+  isActive: z.boolean().optional(),
+});
+export type AdminMenuCategoryUpdate = z.infer<typeof AdminMenuCategoryUpdateSchema>;
+
+export const AdminCategoryDiscountInputSchema = z.object({
+  mode: z.enum(['CLEAR', 'PERCENT']),
+  offerPercentOff: z.number().int().min(1).max(90).nullable().optional(),
+  offerLabel: z.string().trim().max(40).nullable().optional(),
+  offerStartsAt: z.string().datetime().nullable().optional(),
+  offerEndsAt: z.string().datetime().nullable().optional(),
+});
+export type AdminCategoryDiscountInput = z.infer<typeof AdminCategoryDiscountInputSchema>;
+
+export const AdminCategoryDiscountResponseSchema = z.object({
+  updatedCount: z.number().int().nonnegative(),
+});
+export type AdminCategoryDiscountResponse = z.infer<typeof AdminCategoryDiscountResponseSchema>;
+
 export const AdminModifierOptionViewSchema = z.object({
   id: z.string(),
   key: z.string(),

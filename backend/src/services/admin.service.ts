@@ -36,7 +36,10 @@ import {
   type AdminFloorUpdate,
   type AdminFloorView,
   type AdminHoursResponse,
+  type AdminCategoryDiscountInput,
+  type AdminCategoryDiscountResponse,
   type AdminMenuCategoryInput,
+  type AdminMenuCategoryUpdate,
   type AdminMenuCategoryView,
   type AdminMenuItemInput,
   type AdminMenuItemView,
@@ -657,17 +660,89 @@ export async function createMenuCategory(
   });
 }
 
-export async function deleteMenuCategory(ctx: RequestContext, id: string): Promise<void> {
+export async function updateMenuCategory(
+  ctx: RequestContext,
+  id: string,
+  input: AdminMenuCategoryUpdate,
+): Promise<AdminMenuCategoryView> {
+  const existing = await ctx.db.menuCategory.findUnique({ where: { id } });
+  if (!existing) throw new NotFoundError('Menu category not found');
+
+  const existingTranslations =
+    existing.translations && typeof existing.translations === 'object'
+      ? (existing.translations as Record<string, string>)
+      : {};
+
+  const updated = await ctx.db.$transaction(async (tx) => {
+    const category = await tx.menuCategory.update({
+      where: { id },
+      data: {
+        name: input.name,
+        ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
+        ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+        translations: {
+          ...existingTranslations,
+          en: input.name,
+        },
+      },
+    });
+    await writeAudit(
+      tx as unknown as Parameters<typeof writeAudit>[0],
+      ctx,
+      'MENU_CATEGORY_UPDATED',
+      'MenuCategory',
+      id,
+      { key: category.key, name: category.name, sortOrder: category.sortOrder },
+    );
+    return category;
+  });
+
+  realtimeBus.publish(ctx.tenant.id, 'pos', 'MENU_UPDATED', { categoryKey: updated.key });
+  return AdminMenuCategoryViewSchema.parse({
+    id: updated.id,
+    key: updated.key,
+    name: updated.name,
+    sortOrder: updated.sortOrder,
+    isActive: updated.isActive,
+    translations:
+      updated.translations && typeof updated.translations === 'object'
+        ? (updated.translations as Record<string, string>)
+        : {},
+  });
+}
+
+export async function deleteMenuCategory(
+  ctx: RequestContext,
+  id: string,
+  reassignToCategoryId?: string,
+): Promise<void> {
   const existing = await ctx.db.menuCategory.findUnique({
     where: { id },
     include: { _count: { select: { items: true } } },
   });
   if (!existing) throw new NotFoundError('Menu category not found');
   if (existing._count.items > 0) {
-    throw new ConflictError('Move or delete all dishes in this category before removing it');
+    if (!reassignToCategoryId) {
+      throw new ConflictError(
+        `Cannot delete "${existing.name}" because it still contains ${existing._count.items} dish${existing._count.items === 1 ? '' : 'es'}. Move or delete them first.`,
+      );
+    }
+    if (reassignToCategoryId === id) {
+      throw new ValidationError('Choose a different category to move dishes into');
+    }
+    const target = await ctx.db.menuCategory.findUnique({ where: { id: reassignToCategoryId } });
+    if (!target) {
+      throw new NotFoundError('Target category not found');
+    }
   }
 
   await ctx.db.$transaction(async (tx) => {
+    if (existing._count.items > 0 && reassignToCategoryId) {
+      await tx.menuItem.updateMany({
+        where: { categoryId: id },
+        data: { categoryId: reassignToCategoryId },
+      });
+    }
     await tx.menuCategory.delete({ where: { id } });
     await writeAudit(
       tx as unknown as Parameters<typeof writeAudit>[0],
@@ -675,11 +750,79 @@ export async function deleteMenuCategory(ctx: RequestContext, id: string): Promi
       'MENU_CATEGORY_DELETED',
       'MenuCategory',
       id,
-      { key: existing.key, name: existing.name },
+      {
+        key: existing.key,
+        name: existing.name,
+        movedItemCount: existing._count.items,
+        reassignedToCategoryId: reassignToCategoryId ?? null,
+      },
     );
   });
 
   realtimeBus.publish(ctx.tenant.id, 'pos', 'MENU_UPDATED', { categoryKey: existing.key });
+}
+
+export async function applyCategoryDiscount(
+  ctx: RequestContext,
+  categoryId: string,
+  input: AdminCategoryDiscountInput,
+): Promise<AdminCategoryDiscountResponse> {
+  const existing = await ctx.db.menuCategory.findUnique({ where: { id: categoryId } });
+  if (!existing) throw new NotFoundError('Menu category not found');
+
+  if (input.mode === 'PERCENT') {
+    if (input.offerPercentOff == null || input.offerPercentOff < 1 || input.offerPercentOff > 90) {
+      throw new ValidationError('Discount percentage must be between 1% and 90%');
+    }
+    const startsAt = input.offerStartsAt ? new Date(input.offerStartsAt) : null;
+    const endsAt = input.offerEndsAt ? new Date(input.offerEndsAt) : null;
+    if (startsAt && endsAt && startsAt.getTime() >= endsAt.getTime()) {
+      throw new ValidationError('Offer end time must be after start time');
+    }
+  }
+
+  const updatedCount = await ctx.db.$transaction(async (tx) => {
+    const res =
+      input.mode === 'CLEAR'
+        ? await tx.menuItem.updateMany({
+            where: { categoryId },
+            data: {
+              offerPriceMinor: null,
+              offerPercentOff: null,
+              offerLabel: null,
+              offerStartsAt: null,
+              offerEndsAt: null,
+            },
+          })
+        : await tx.menuItem.updateMany({
+            where: { categoryId, priceMinor: { gt: 0 } },
+            data: {
+              offerPriceMinor: null,
+              offerPercentOff: input.offerPercentOff!,
+              offerLabel: input.offerLabel?.trim() || null,
+              offerStartsAt: input.offerStartsAt ? new Date(input.offerStartsAt) : null,
+              offerEndsAt: input.offerEndsAt ? new Date(input.offerEndsAt) : null,
+            },
+          });
+
+    await writeAudit(
+      tx as unknown as Parameters<typeof writeAudit>[0],
+      ctx,
+      'MENU_CATEGORY_DISCOUNT_UPDATED',
+      'MenuCategory',
+      categoryId,
+      {
+        categoryName: existing.name,
+        mode: input.mode,
+        offerPercentOff: input.offerPercentOff ?? null,
+        updatedCount: res.count,
+      },
+    );
+    return res.count;
+  });
+
+  realtimeBus.publish(ctx.tenant.id, 'pos', 'MENU_UPDATED', { categoryKey: existing.key });
+  return { updatedCount };
 }
 
 export async function createModifierGroup(
