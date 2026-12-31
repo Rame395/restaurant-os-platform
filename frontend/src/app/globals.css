@@ -3750,3 +3750,14 @@ article.dish {
 }
 .studio-tpl-card:hover { border-color: var(--ink); }
 .studio-tpl-card.active { border-color: var(--crimson); background: var(--canvas); box-shadow: inset 0 0 0 1px var(--crimson); }
+
+/* Guest Hub (/hub) — keep tenant brand accent (--crimson) while ensuring crisp neutral paper, text, and visible input borders */
+.hub-shell {
+  --canvas: #F7F6F3;
+  --linen: #ECEAE4;
+  --white: #FFFFFF;
+  --ink: #18181B;
+  --stone: #52525B;
+  --line: #D4D4D8;
+  --ok: #15803D;
+}
