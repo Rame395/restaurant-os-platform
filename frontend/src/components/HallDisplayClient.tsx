@@ -8,6 +8,7 @@ import {
 } from '@shabankyo/shared';
 import { BrandLogo } from '@/components/BrandLogo';
 import { apiFetch, ApiClientError } from '@/lib/api-client';
+import { initKitchenAudioUnlock, playKitchenSound } from '@/lib/kitchen-audio';
 import { connectDisplayStream, type StreamStatus } from '@/lib/realtime';
 
 const STORAGE_KEY = 'sbk_display_token';
@@ -30,44 +31,16 @@ export function HallDisplayClient() {
   const [highlightedUntil, setHighlightedUntil] = useState<Record<string, number>>({});
   const knownReadyIdsRef = useRef<Set<string> | null>(null);
   const soundOnRef = useRef(false);
-  const audioCtxRef = useRef<AudioContext | null>(null);
 
   useEffect(() => {
     soundOnRef.current = soundOn;
   }, [soundOn]);
 
+  useEffect(() => initKitchenAudioUnlock(), []);
+
   const playReadyChime = useCallback(() => {
     if (!soundOnRef.current || typeof window === 'undefined') return;
-    try {
-      const AudioCtor =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtor) return;
-      if (!audioCtxRef.current) {
-        audioCtxRef.current = new AudioCtor();
-      }
-      const ac = audioCtxRef.current;
-      if (ac.state === 'suspended') {
-        void ac.resume();
-      }
-      const t0 = ac.currentTime;
-      const playTone = (freq: number, start: number, dur: number) => {
-        const osc = ac.createOscillator();
-        const gain = ac.createGain();
-        osc.type = 'sine';
-        osc.frequency.value = freq;
-        gain.gain.setValueAtTime(0.14, start);
-        gain.gain.exponentialRampToValueAtTime(0.001, start + dur);
-        osc.connect(gain);
-        gain.connect(ac.destination);
-        osc.start(start);
-        osc.stop(start + dur);
-      };
-      playTone(659.25, t0, 0.22);
-      playTone(880, t0 + 0.18, 0.34);
-    } catch {
-      // Ignore Web Audio errors when autoplay is blocked
-    }
+    playKitchenSound('hall_ready', { force: true, volumeOverride: 'loud' });
   }, []);
 
   const toggleSound = () => {

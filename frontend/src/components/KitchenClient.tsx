@@ -16,7 +16,15 @@ import {
 import { Icon } from '@/components/Icon';
 import { StaffBar } from '@/components/StaffBar';
 import { apiFetch, ApiClientError } from '@/lib/api-client';
-import { initKitchenAudioUnlock, playKitchenSound, type KitchenSoundKind } from '@/lib/kitchen-audio';
+import {
+  cycleAlertVolume,
+  formatAlertVolumeLabel,
+  getAlertVolume,
+  initKitchenAudioUnlock,
+  playKitchenSound,
+  type AlertVolume,
+  type KitchenSoundKind,
+} from '@/lib/kitchen-audio';
 import { connectRealtimeStream, type StreamStatus } from '@/lib/realtime';
 
 type KdsColKey = 'new' | 'prep' | 'ready' | 'done';
@@ -200,9 +208,9 @@ export function KitchenClient() {
   const [recallSearch, setRecallSearch] = useState('');
   const [recallWindow, setRecallWindow] = useState<'all' | '15m' | '60m' | 'earlier'>('all');
 
-  const [soundOn, setSoundOn] = useState(true);
-  const soundOnRef = useRef(true);
-  soundOnRef.current = soundOn;
+  const [alertVolume, setAlertVolume] = useState<AlertVolume>('loud');
+  const alertVolumeRef = useRef<AlertVolume>('loud');
+  alertVolumeRef.current = alertVolume;
 
   const [streamStatus, setStreamStatus] = useState<StreamStatus>('connecting');
   const [error, setError] = useState<string | null>(null);
@@ -216,21 +224,16 @@ export function KitchenClient() {
   const [cancelErr, setCancelErr] = useState<string | null>(null);
 
   const triggerSound = useCallback((kind: KitchenSoundKind) => {
-    if (soundOnRef.current) {
-      playKitchenSound(kind);
+    if (alertVolumeRef.current !== 'off') {
+      playKitchenSound(kind, { volumeOverride: alertVolumeRef.current });
     }
   }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const saved = window.localStorage.getItem(SOUND_STORAGE_KEY);
-    if (saved === 'false') {
-      setSoundOn(false);
-      soundOnRef.current = false;
-    } else {
-      setSoundOn(true);
-      soundOnRef.current = true;
-    }
+    const savedVol = getAlertVolume();
+    setAlertVolume(savedVol);
+    alertVolumeRef.current = savedVol;
     if (window.localStorage.getItem(COMPLETED_COLLAPSED_KEY) === 'true') {
       setDoneCollapsed(true);
     }
@@ -323,14 +326,11 @@ export function KitchenClient() {
   }, [cancelTarget, selectedOrderId, recallOpen]);
 
   const toggleSoundPref = () => {
-    const next = !soundOn;
-    setSoundOn(next);
-    soundOnRef.current = next;
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(SOUND_STORAGE_KEY, String(next));
-    }
-    if (next) {
-      playKitchenSound('new_order');
+    const next = cycleAlertVolume();
+    setAlertVolume(next);
+    alertVolumeRef.current = next;
+    if (next !== 'off') {
+      playKitchenSound('start_prep', { force: true, volumeOverride: next });
     }
   };
 
@@ -672,13 +672,19 @@ export function KitchenClient() {
               type="button"
               className="sbtn"
               onClick={toggleSoundPref}
+              title="Cycle alert volume: Loud / Normal / Off"
             >
-              <span>{soundOn ? 'Sound: On' : 'Sound: Off'}</span>
+              <span>{formatAlertVolumeLabel(alertVolume)}</span>
             </button>
             <button
               type="button"
               className="sbtn"
-              onClick={() => playKitchenSound('new_order')}
+              onClick={() =>
+                playKitchenSound('new_order', {
+                  force: true,
+                  volumeOverride: alertVolume === 'off' ? 'loud' : alertVolume,
+                })
+              }
               title="Play test bell"
             >
               <span>Test bell</span>

@@ -12,6 +12,7 @@ import { initKitchenAudioUnlock, playKitchenSound } from '@/lib/kitchen-audio';
 import { connectRealtimeStream } from '@/lib/realtime';
 
 const ESCALATION_MS = 3 * 60_000;
+const REMINDER_INTERVAL_MS = 25_000;
 
 function formatElapsed(createdAtIso: string, nowMs: number): { label: string; isUrgent: boolean } {
   const diff = Math.max(0, nowMs - new Date(createdAtIso).getTime());
@@ -25,7 +26,9 @@ export function ServiceCallsBanner() {
   const [calls, setCalls] = useState<ServiceCallView[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [reminderMuted, setReminderMuted] = useState(false);
   const escalatedIdsRef = useRef<Set<string>>(new Set());
+  const hasOpenCalls = calls.some((c) => c.status === 'OPEN');
 
   const loadCalls = useCallback(async () => {
     try {
@@ -79,6 +82,18 @@ export function ServiceCallsBanner() {
     }
   }, [calls, nowMs]);
 
+  useEffect(() => {
+    if (!hasOpenCalls) {
+      setReminderMuted(false);
+      return;
+    }
+    if (reminderMuted) return;
+    const reminder = window.setInterval(() => {
+      playKitchenSound('service_call');
+    }, REMINDER_INTERVAL_MS);
+    return () => window.clearInterval(reminder);
+  }, [hasOpenCalls, reminderMuted]);
+
   const act = async (id: string, action: 'ack' | 'resolve') => {
     setBusyId(id);
     try {
@@ -97,6 +112,17 @@ export function ServiceCallsBanner() {
         <div className="svc-banner-title">
           <span className="dot" style={{ background: 'var(--crimson)' }} />
           <b>Table Calls ({calls.length})</b>
+          {hasOpenCalls && (
+            <button
+              type="button"
+              className="svc-btn ack"
+              style={{ marginLeft: 8 }}
+              onClick={() => setReminderMuted((v) => !v)}
+              title="Pause or resume repeat chime for open table calls"
+            >
+              {reminderMuted ? 'Sound muted' : 'Mute bell'}
+            </button>
+          )}
         </div>
         <div className="svc-list">
           {calls.map((c) => {

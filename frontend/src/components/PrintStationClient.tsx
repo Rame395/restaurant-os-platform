@@ -24,6 +24,14 @@ import { StaffBar } from '@/components/StaffBar';
 import { PendingOrdersBanner } from '@/components/PendingOrdersBanner';
 import { apiFetch, ApiClientError } from '@/lib/api-client';
 import { getPublicApiUrl } from '@/lib/env';
+import {
+  cycleAlertVolume,
+  formatAlertVolumeLabel,
+  getAlertVolume,
+  initKitchenAudioUnlock,
+  playKitchenSound,
+  type AlertVolume,
+} from '@/lib/kitchen-audio';
 import { connectRealtimeStream } from '@/lib/realtime';
 
 const LS_AUTO_KEY = 'sbk_print_auto_v1';
@@ -34,31 +42,6 @@ const STALE_WAIT_MS = 45_000;
 type StationFilter = 'ALL' | 'KOT' | 'BOT';
 type StatusTab = 'PENDING' | 'FAILED' | 'PRINTED';
 type AutoPrintMode = 'BROWSER' | 'RAWBT';
-
-function playPrintChime(): void {
-  if (typeof window === 'undefined') return;
-  try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(880, now);
-    osc.frequency.setValueAtTime(1174.66, now + 0.11);
-    gain.gain.setValueAtTime(0.16, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.36);
-  } catch {
-    // Ignore WebAudio restrictions before user interaction
-  }
-}
 
 export function PrintStationClient() {
   const router = useRouter();
@@ -76,6 +59,7 @@ export function PrintStationClient() {
   const [activePrintJob, setActivePrintJob] = useState<PrintJobView | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [alertVolume, setAlertVolume] = useState<AlertVolume>('loud');
 
   const printedLockRef = useRef<Set<string>>(new Set());
   const autoPrintRef = useRef(autoPrint);
@@ -162,6 +146,8 @@ export function PrintStationClient() {
 
   useEffect(() => {
     let active = true;
+    const cleanupAudio = initKitchenAudioUnlock();
+    setAlertVolume(getAlertVolume());
     let cleanupSse: (() => void) | undefined;
     let pollTimer: number | undefined;
 
@@ -186,7 +172,7 @@ export function PrintStationClient() {
                 const matchesStation =
                   stationFilterRef.current === 'ALL' || job.jobType === stationFilterRef.current;
                 if (matchesStation) {
-                  playPrintChime();
+                  playKitchenSound('print_job');
                   if (
                     autoPrintRef.current &&
                     job.status === 'PENDING' &&
@@ -225,10 +211,19 @@ export function PrintStationClient() {
 
     return () => {
       active = false;
+      cleanupAudio();
       cleanupSse?.();
       if (pollTimer) window.clearInterval(pollTimer);
     };
   }, [fetchQueue, router, triggerBrowserPrint]);
+
+  const toggleSoundPref = () => {
+    const next = cycleAlertVolume();
+    setAlertVolume(next);
+    if (next !== 'off') {
+      playKitchenSound('print_job', { force: true, volumeOverride: next });
+    }
+  };
 
   const toggleAutoPrint = () => {
     const next = !autoPrint;
@@ -237,7 +232,7 @@ export function PrintStationClient() {
       window.localStorage.setItem(LS_AUTO_KEY, next ? '1' : '0');
     }
     if (next) {
-      playPrintChime();
+      playKitchenSound('print_job');
       setNotice(
         'Auto-Print enabled for incoming slips. Tip: Launch Chrome with --kiosk-printing for zero-dialog silent counter printing.',
       );
@@ -458,6 +453,28 @@ export function PrintStationClient() {
 
             <button type="button" className="btn dark sm" onClick={() => void handleSendTestKot()}>
               Test Print Slip
+            </button>
+
+            <button
+              type="button"
+              className="mini"
+              onClick={toggleSoundPref}
+              title="Cycle print bell volume: Loud / Normal / Off"
+            >
+              {formatAlertVolumeLabel(alertVolume)}
+            </button>
+
+            <button
+              type="button"
+              className="mini"
+              onClick={() =>
+                playKitchenSound('print_job', {
+                  force: true,
+                  volumeOverride: alertVolume === 'off' ? 'loud' : alertVolume,
+                })
+              }
+            >
+              Test Bell
             </button>
 
             <button

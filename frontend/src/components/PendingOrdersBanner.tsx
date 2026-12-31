@@ -8,6 +8,7 @@ import {
   type StaffOrderView,
 } from '@shabankyo/shared';
 import { apiFetch, ApiClientError } from '@/lib/api-client';
+import { initKitchenAudioUnlock, playKitchenSound } from '@/lib/kitchen-audio';
 import { connectRealtimeStream } from '@/lib/realtime';
 
 interface PendingOrdersBannerProps {
@@ -15,31 +16,7 @@ interface PendingOrdersBannerProps {
   onOrderChanged?: () => void;
 }
 
-function playPendingAlertChime(): void {
-  if (typeof window === 'undefined') return;
-  try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'square';
-    osc.frequency.setValueAtTime(660, now);
-    osc.frequency.setValueAtTime(880, now + 0.1);
-    osc.frequency.setValueAtTime(660, now + 0.2);
-    gain.gain.setValueAtTime(0.08, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.4);
-  } catch {
-    // Ignore WebAudio blocks prior to user click
-  }
-}
+const REMINDER_INTERVAL_MS = 25_000;
 
 export function PendingOrdersBanner({
   currencySymbol = '£',
@@ -48,6 +25,7 @@ export function PendingOrdersBanner({
   const [pending, setPending] = useState<StaffOrderView[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [reminderMuted, setReminderMuted] = useState(false);
   const prevCountRef = useRef(0);
 
   const loadPending = useCallback(async () => {
@@ -57,7 +35,7 @@ export function PendingOrdersBanner({
         .filter((o) => o.requiresApproval && o.status === 'RECEIVED')
         .sort((a, b) => Date.parse(a.receivedAt) - Date.parse(b.receivedAt));
       if (list.length > prevCountRef.current) {
-        playPendingAlertChime();
+        playKitchenSound('pending_approval');
       }
       prevCountRef.current = list.length;
       setPending(list);
@@ -68,6 +46,7 @@ export function PendingOrdersBanner({
 
   useEffect(() => {
     let active = true;
+    const cleanupAudio = initKitchenAudioUnlock();
     void loadPending();
 
     const cleanup = connectRealtimeStream(['pos'], {
@@ -79,7 +58,7 @@ export function PendingOrdersBanner({
           event.type === 'ORDER_CANCELLED'
         ) {
           if (event.type === 'ORDER_PENDING_APPROVAL') {
-            playPendingAlertChime();
+            playKitchenSound('pending_approval');
           }
           void loadPending();
         }
@@ -92,10 +71,23 @@ export function PendingOrdersBanner({
 
     return () => {
       active = false;
+      cleanupAudio();
       cleanup();
       window.clearInterval(timer);
     };
   }, [loadPending]);
+
+  useEffect(() => {
+    if (pending.length === 0) {
+      setReminderMuted(false);
+      return;
+    }
+    if (reminderMuted) return;
+    const reminder = window.setInterval(() => {
+      playKitchenSound('pending_approval');
+    }, REMINDER_INTERVAL_MS);
+    return () => window.clearInterval(reminder);
+  }, [pending.length, reminderMuted]);
 
   const handleApprove = async (orderId: string) => {
     setBusyId(orderId);
@@ -148,7 +140,17 @@ export function PendingOrdersBanner({
             Verify QR / online order before printing KOT &amp; sending to kitchen
           </span>
         </div>
-        {error && <span className="text-[12.5px] font-semibold text-crimson">{error}</span>}
+        <div className="flex items-center gap-2">
+          {error && <span className="text-[12.5px] font-semibold text-crimson">{error}</span>}
+          <button
+            type="button"
+            onClick={() => setReminderMuted((v) => !v)}
+            className="mini"
+            title="Pause or resume repeat till bell for pending orders"
+          >
+            {reminderMuted ? 'Bell muted' : 'Mute bell'}
+          </button>
+        </div>
       </div>
 
       <div className="flex flex-wrap gap-2.5">
