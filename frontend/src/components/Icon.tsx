@@ -17,7 +17,16 @@ export type IconName =
   | 'chart'
   | 'ig'
   | 'fb'
-  | 'tt';
+  | 'tt'
+  | 'utensils'
+  | 'bell'
+  | 'wifi'
+  | 'calendar'
+  | 'grid'
+  | 'message'
+  | 'tag'
+  | 'gift'
+  | 'chevron';
 
 interface IconProps {
   name: IconName;
@@ -103,6 +112,61 @@ export function Icon({ name, className = 'ic' }: IconProps) {
           <path d="M14 4c.3 2.5 2 4.2 4.5 4.5" />
         </>
       )}
+      {name === 'utensils' && (
+        <>
+          <path d="M5 4v6a3 3 0 0 0 3 3h0a3 3 0 0 0 3-3V4" />
+          <path d="M8 4v16" />
+          <path d="M16 4v16" />
+          <path d="M16 4c2 0 3 2 3 5v3h-3" />
+        </>
+      )}
+      {name === 'bell' && (
+        <>
+          <path d="M5 17h14" />
+          <path d="M7 17a5 5 0 0 1 10 0" />
+          <path d="M12 9v3" />
+          <path d="M10 9h4" />
+          <path d="M4 20h16" />
+        </>
+      )}
+      {name === 'wifi' && (
+        <>
+          <path d="M5 12.5a10 10 0 0 1 14 0" />
+          <path d="M8.2 15.5a5.5 5.5 0 0 1 7.6 0" />
+          <path d="M12 18.8h.01" />
+        </>
+      )}
+      {name === 'calendar' && (
+        <>
+          <rect x="4" y="5" width="16" height="15" rx="2" />
+          <path d="M8 3v4M16 3v4M4 10h16" />
+        </>
+      )}
+      {name === 'grid' && (
+        <>
+          <rect x="4" y="4" width="16" height="16" rx="2" />
+          <path d="M9.33 4v16M14.67 4v16M4 9.33h16M4 14.67h16" />
+        </>
+      )}
+      {name === 'message' && (
+        <path d="M5 6h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-6l-4 3v-3H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z" />
+      )}
+      {name === 'tag' && (
+        <>
+          <path d="M12 4H6a2 2 0 0 0-2 2v6l8.5 8.5a2 2 0 0 0 2.8 0l4.2-4.2a2 2 0 0 0 0-2.8L12 4z" />
+          <circle cx="8.5" cy="8.5" r="1.2" />
+        </>
+      )}
+      {name === 'gift' && (
+        <>
+          <rect x="4" y="8" width="16" height="4" rx="1" />
+          <path d="M6 12v7a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-7" />
+          <path d="M12 8v12" />
+          <path d="M12 8H8.5a2 2 0 1 1 0-4C11 4 12 8 12 8z" />
+          <path d="M12 8h3.5a2 2 0 1 0 0-4C13 4 12 8 12 8z" />
+        </>
+      )}
+      {name === 'chevron' && <path d="m9 6 6 6-6 6" />}
     </svg>
   );
 }
