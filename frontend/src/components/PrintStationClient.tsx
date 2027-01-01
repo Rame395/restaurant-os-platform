@@ -15,6 +15,8 @@ import {
   PrintQueueResponseSchema,
   PrintRawBtResponseSchema,
   formatMoney,
+  getDefaultLandingRoute,
+  resolveEffectivePermissions,
   type AuthUser,
   type PrintJobStatus,
   type PrintJobView,
@@ -43,9 +45,29 @@ type StationFilter = 'ALL' | 'KOT' | 'BOT';
 type StatusTab = 'PENDING' | 'FAILED' | 'PRINTED';
 type AutoPrintMode = 'BROWSER' | 'RAWBT';
 
+function formatWaitLabel(iso: string, nowMs: number): { label: string; isStale: boolean } {
+  const diffMs = Math.max(0, nowMs - Date.parse(iso));
+  const isStale = diffMs >= STALE_WAIT_MS;
+  const mins = Math.floor(diffMs / 60_000);
+  if (mins < 1) {
+    const secs = Math.floor(diffMs / 1000);
+    return {
+      label: isStale ? `Waiting ${secs}s` : '<1m',
+      isStale,
+    };
+  }
+  if (mins < 60) {
+    return { label: isStale ? `Overdue · ${mins}m` : `${mins}m`, isStale };
+  }
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return { label: `Overdue · ${h}h ${m}m`, isStale: true };
+}
+
 export function PrintStationClient() {
   const router = useRouter();
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [accessDenied, setAccessDenied] = useState(false);
   const [queue, setQueue] = useState<PrintQueueResponse | null>(null);
   const [statusTab, setStatusTab] = useState<StatusTab>('PENDING');
   const [stationFilter, setStationFilter] = useState<StationFilter>('ALL');
@@ -98,6 +120,7 @@ export function PrintStationClient() {
       schema: PrintQueueResponseSchema,
     });
     setQueue(res);
+    setNowMs(Date.now());
     return res;
   }, []);
 
@@ -158,7 +181,15 @@ export function PrintStationClient() {
           router.replace('/staff/login');
           return;
         }
+        const perms =
+          auth.user.permissions && auth.user.permissions.length > 0
+            ? auth.user.permissions
+            : resolveEffectivePermissions(auth.user.role);
         setUser(auth.user);
+        if (!perms.includes('PRINT_STATION')) {
+          setAccessDenied(true);
+          return;
+        }
         await fetchQueue();
         if (!active) return;
 
@@ -215,7 +246,7 @@ export function PrintStationClient() {
       cleanupSse?.();
       if (pollTimer) window.clearInterval(pollTimer);
     };
-  }, [fetchQueue, router, triggerBrowserPrint]);
+  }, [fetchQueue, router, triggerBrowserPrint, updateJobStatus]);
 
   const toggleSoundPref = () => {
     const next = cycleAlertVolume();
@@ -234,7 +265,7 @@ export function PrintStationClient() {
     if (next) {
       playKitchenSound('print_job');
       setNotice(
-        'Auto-Print enabled for incoming slips. Tip: Launch Chrome with --kiosk-printing for zero-dialog silent counter printing.',
+        'Auto-Print enabled for incoming slips. Tip: Launch Chrome with --kiosk-printing for silent counter printing.',
       );
     } else {
       setNotice('Auto-Print paused.');
@@ -255,36 +286,61 @@ export function PrintStationClient() {
     }
   };
 
+  const stationJobs = useMemo(() => {
+    if (!queue) return [];
+    return queue.jobs.filter((j) => stationFilter === 'ALL' || j.jobType === stationFilter);
+  }, [queue, stationFilter]);
+
+  const pendingFiltered = useMemo(
+    () => stationJobs.filter((j) => j.status === 'PENDING'),
+    [stationJobs],
+  );
+
+  const failedFiltered = useMemo(
+    () => stationJobs.filter((j) => j.status === 'FAILED'),
+    [stationJobs],
+  );
+
+  const printedFilteredCount = useMemo(
+    () => stationJobs.filter((j) => j.status === 'PRINTED').length,
+    [stationJobs],
+  );
+
+  const stalePendingCount = useMemo(
+    () =>
+      pendingFiltered.filter((j) => nowMs - Date.parse(j.createdAt) >= STALE_WAIT_MS).length,
+    [pendingFiltered, nowMs],
+  );
+
+  const visibleJobs = useMemo(
+    () => stationJobs.filter((j) => j.status === statusTab),
+    [stationJobs, statusTab],
+  );
+
   const handlePrintAllPending = async () => {
-    if (!queue) return;
-    const pendingList = queue.jobs.filter(
-      (j) =>
-        j.status === 'PENDING' &&
-        (stationFilter === 'ALL' || j.jobType === stationFilter),
-    );
-    if (pendingList.length === 0) return;
+    if (pendingFiltered.length === 0) return;
     setPrintingAll(true);
     setError(null);
     try {
-      for (let idx = 0; idx < pendingList.length; idx++) {
-        const job = pendingList[idx]!;
+      for (let idx = 0; idx < pendingFiltered.length; idx++) {
+        const job = pendingFiltered[idx]!;
         if (autoPrintMode === 'RAWBT') {
           const raw = await apiFetch(`/api/v1/print/jobs/${job.id}/rawbt`, {
             schema: PrintRawBtResponseSchema,
           });
           window.location.href = raw.rawBtUri;
           await updateJobStatus(job.id, 'PRINTED');
-          if (idx < pendingList.length - 1) {
+          if (idx < pendingFiltered.length - 1) {
             await new Promise((r) => setTimeout(r, 2000));
           }
         } else {
           await triggerBrowserPrint(job, true);
-          if (idx < pendingList.length - 1) {
+          if (idx < pendingFiltered.length - 1) {
             await new Promise((r) => setTimeout(r, 600));
           }
         }
       }
-      setNotice(`Dispatched ${pendingList.length} pending slip(s)`);
+      setNotice(`Dispatched ${pendingFiltered.length} pending slip(s)`);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Batch print interrupted');
     } finally {
@@ -333,48 +389,65 @@ export function PrintStationClient() {
     setStatusTab('PENDING');
   };
 
-  const pendingFiltered = useMemo(() => {
-    if (!queue) return [];
-    return queue.jobs.filter(
-      (j) =>
-        j.status === 'PENDING' &&
-        (stationFilter === 'ALL' || j.jobType === stationFilter),
-    );
-  }, [queue, stationFilter]);
-
-  const stalePendingCount = useMemo(
-    () =>
-      pendingFiltered.filter((j) => nowMs - Date.parse(j.createdAt) >= STALE_WAIT_MS).length,
-    [pendingFiltered, nowMs],
-  );
-
-  const visibleJobs = useMemo(() => {
-    if (!queue) return [];
-    return queue.jobs.filter((j) => {
-      if (stationFilter !== 'ALL' && j.jobType !== stationFilter) return false;
-      return j.status === statusTab;
-    });
-  }, [queue, stationFilter, statusTab]);
-
   if (!user) {
     return (
-      <div className="min-h-screen bg-linen flex items-center justify-center p-6 text-stone font-semibold">
+      <div className="admin-shell min-h-screen bg-linen flex items-center justify-center p-6 text-stone font-semibold">
         Loading Print Station…
       </div>
     );
   }
 
+  if (accessDenied) {
+    const perms =
+      user.permissions && user.permissions.length > 0
+        ? user.permissions
+        : resolveEffectivePermissions(user.role);
+    return (
+      <div className="admin-shell min-h-screen bg-linen flex flex-col">
+        <StaffBar user={user} stationMode />
+        <main className="admin-wrap">
+          <div className="panel grid gap-3 max-w-lg" data-testid="print-denied">
+            <h1 className="h3">Print Station Access Required</h1>
+            <p className="text-[14px] text-stone">
+              Your account ({user.role}) does not include Print Station access. Ask a manager to
+              enable Printer Queue for your account, or use <strong>Switch PIN</strong> above.
+            </p>
+            <div>
+              <button
+                type="button"
+                className="btn dark sm"
+                onClick={() => router.replace(getDefaultLandingRoute(perms))}
+              >
+                Go to My Workspace
+              </button>
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
   return (
-    <div className="min-h-screen bg-linen flex flex-col">
+    <div className="admin-shell min-h-screen bg-linen flex flex-col">
       <StaffBar
         user={user}
+        stationMode
         rightSlot={
           <span
-            className={`hidden md:inline-flex items-center px-2.5 py-1 rounded-[4px] text-[11px] font-bold uppercase tracking-[0.06em] ${
-              connected ? 'bg-ok text-white' : 'bg-crimson text-white'
-            }`}
+            className={`sbtn hidden sm:inline-flex`}
+            style={{ cursor: 'default' }}
           >
-            {connected ? 'Live Queue' : 'Reconnecting'}
+            <span
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: 999,
+                background: connected ? '#10B981' : '#EF4444',
+                flex: 'none',
+              }}
+              aria-hidden="true"
+            />
+            <span>{connected ? 'Live Queue' : 'Reconnecting'}</span>
           </span>
         }
       />
@@ -385,225 +458,288 @@ export function PrintStationClient() {
       />
 
       <main className="admin-wrap">
-        {/* Top Controls Panel */}
-        <div className="panel flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="h3" style={{ marginBottom: 2 }}>
-              Kitchen &amp; Bar Print Station (KOT / BOT)
-            </h1>
-            <p className="text-[13px] text-stone">
-              Paper width: <b>{queue?.printConfig.paperWidthMm ?? '80'}mm</b> · Split KOT/BOT:{' '}
-              <b>{queue?.printConfig.splitKotAndBot ? 'Yes' : 'Single slip'}</b> · Supports USB/LAN
-              Chrome printing &amp; Android Bluetooth (RawBT).
-            </p>
+        {/* Top Station Panel */}
+        <div className="panel grid gap-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="grid gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="h3" style={{ margin: 0 }}>
+                  Kitchen &amp; Bar Print Station
+                </h1>
+                <span className="stf-badge is-ops num">
+                  {queue?.printConfig.paperWidthMm ?? '80'}mm paper
+                </span>
+                <span className="stf-badge is-ops">
+                  {queue?.printConfig.splitKotAndBot
+                    ? 'Split Kitchen (KOT) / Bar (BOT)'
+                    : 'Combined Kitchen + Bar Slip'}
+                </span>
+              </div>
+              <p className="text-[13px] text-stone">
+                Print kitchen and bar dockets to USB/LAN thermal printers or Android Bluetooth
+                (RawBT).
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {pendingFiltered.length > 0 && (
+                <button
+                  type="button"
+                  className="btn sm"
+                  disabled={printingAll}
+                  onClick={() => void handlePrintAllPending()}
+                >
+                  {printingAll
+                    ? 'Printing…'
+                    : `Print All Pending (${pendingFiltered.length})`}
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={() => void handleSendTestKot()}
+              >
+                Test Slip
+              </button>
+              <button type="button" className="mini" onClick={() => void fetchQueue()}>
+                Refresh
+              </button>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="seg sm" style={{ width: 'auto' }}>
-              {(['ALL', 'KOT', 'BOT'] as StationFilter[]).map((st) => (
+          {/* Structured Controls Bar */}
+          <div className="ps-controls-bar">
+            <div className="ps-ctrl-group">
+              <span className="ps-ctrl-lbl">Station</span>
+              <div className="ps-seg-bar" role="group" aria-label="Filter slips by station">
+                {(['ALL', 'KOT', 'BOT'] as StationFilter[]).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    className={`ps-seg-btn${stationFilter === st ? ' active' : ''}`}
+                    onClick={() => changeStationFilter(st)}
+                  >
+                    {st === 'ALL'
+                      ? 'All Slips'
+                      : st === 'KOT'
+                        ? 'Kitchen (KOT)'
+                        : 'Bar (BOT)'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="ps-ctrl-group">
+              <span className="ps-ctrl-lbl">Printer Output</span>
+              <div className="ps-seg-bar" role="group" aria-label="Printer output mode">
                 <button
-                  key={st}
                   type="button"
-                  className={stationFilter === st ? 'active' : ''}
-                  onClick={() => changeStationFilter(st)}
+                  className={`ps-seg-btn${autoPrintMode === 'BROWSER' ? ' active' : ''}`}
+                  onClick={() => changeAutoPrintMode('BROWSER')}
+                  title="Print using counter USB / LAN browser dialog or --kiosk-printing"
                 >
-                  {st === 'ALL' ? 'All Slips' : st === 'KOT' ? 'KOT (Kitchen)' : 'BOT (Bar)'}
+                  USB / Browser
                 </button>
-              ))}
-            </div>
+                <button
+                  type="button"
+                  className={`ps-seg-btn${autoPrintMode === 'RAWBT' ? ' active' : ''}`}
+                  onClick={() => changeAutoPrintMode('RAWBT')}
+                  title="Send directly to Android RawBT Bluetooth thermal printer"
+                >
+                  Bluetooth RawBT
+                </button>
+              </div>
 
-            <button
-              type="button"
-              onClick={toggleAutoPrint}
-              className={`btn sm ${autoPrint ? '' : 'ghost'}`}
-              style={autoPrint ? { background: 'var(--ok)', borderColor: 'var(--ok)' } : undefined}
-            >
-              {autoPrint ? 'Auto-Print: ON' : 'Auto-Print: OFF'}
-            </button>
-
-            <div className="seg sm" style={{ width: 'auto' }}>
               <button
                 type="button"
-                className={autoPrintMode === 'BROWSER' ? 'active' : ''}
-                onClick={() => changeAutoPrintMode('BROWSER')}
-                title="Browser / Chrome --kiosk-printing"
+                role="switch"
+                aria-checked={autoPrint}
+                onClick={toggleAutoPrint}
+                className={`ps-auto-btn${autoPrint ? ' is-on' : ''}`}
               >
-                USB / Kiosk
-              </button>
-              <button
-                type="button"
-                className={autoPrintMode === 'RAWBT' ? 'active' : ''}
-                onClick={() => changeAutoPrintMode('RAWBT')}
-                title="Android Bluetooth RawBT app"
-              >
-                RawBT
+                <span>Auto-Print: {autoPrint ? 'ON' : 'OFF'}</span>
+                <span
+                  className={`stf-toggle${autoPrint ? ' on' : ''}`}
+                  aria-hidden="true"
+                />
               </button>
             </div>
 
-            {pendingFiltered.length > 0 && (
+            <div className="ps-ctrl-group">
               <button
                 type="button"
-                className="btn sm"
-                disabled={printingAll}
-                onClick={() => void handlePrintAllPending()}
+                className="mini"
+                onClick={toggleSoundPref}
+                title="Cycle print bell volume: Loud / Normal / Off"
               >
-                {printingAll ? 'Printing…' : `Print All Pending (${pendingFiltered.length})`}
+                {formatAlertVolumeLabel(alertVolume)}
               </button>
-            )}
-
-            <button type="button" className="btn dark sm" onClick={() => void handleSendTestKot()}>
-              Test Print Slip
-            </button>
-
-            <button
-              type="button"
-              className="mini"
-              onClick={toggleSoundPref}
-              title="Cycle print bell volume: Loud / Normal / Off"
-            >
-              {formatAlertVolumeLabel(alertVolume)}
-            </button>
-
-            <button
-              type="button"
-              className="mini"
-              onClick={() =>
-                playKitchenSound('print_job', {
-                  force: true,
-                  volumeOverride: alertVolume === 'off' ? 'loud' : alertVolume,
-                })
-              }
-            >
-              Test Bell
-            </button>
-
-            <button
-              type="button"
-              className="mini"
-              onClick={() => setBridgeHelpOpen((v) => !v)}
-            >
-              {bridgeHelpOpen ? 'Hide Bridge Setup' : 'LAN Print Bridge'}
-            </button>
-
-            <button type="button" className="mini" onClick={() => void fetchQueue()}>
-              Refresh
-            </button>
+              <button
+                type="button"
+                className="mini"
+                onClick={() =>
+                  playKitchenSound('print_job', {
+                    force: true,
+                    volumeOverride: alertVolume === 'off' ? 'loud' : alertVolume,
+                  })
+                }
+              >
+                Test Bell
+              </button>
+              <button
+                type="button"
+                className="mini"
+                onClick={() => setBridgeHelpOpen((v) => !v)}
+              >
+                {bridgeHelpOpen ? 'Hide Bridge' : 'LAN Bridge'}
+              </button>
+            </div>
           </div>
         </div>
 
         {bridgeHelpOpen && (
-          <div className="panel grid gap-2 text-[13px]">
-            <b className="text-ink">
-              Hands-Free Counter Thermal Bridge (USB / LAN 80mm / 58mm Printers)
-            </b>
+          <div className="panel grid gap-2.5 text-[13px]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <b className="text-ink">
+                Hands-Free Counter Thermal Bridge (USB / LAN 80mm &amp; 58mm Printers)
+              </b>
+              <button
+                type="button"
+                className="mini"
+                onClick={() => setBridgeHelpOpen(false)}
+              >
+                Close
+              </button>
+            </div>
             <p className="text-stone">
-              Create a <code>PRINT_BRIDGE</code> Device Token in <b>/admin → Settings → Device
-              Tokens</b>, then run this 1-line bridge on your counter PC or Raspberry Pi for silent
-              FIFO printing during rush hour:
+              Create a <code>PRINT_BRIDGE</code> Device Token in{' '}
+              <b>Admin → Settings &amp; Displays → Device Tokens</b>, then run this command on your
+              counter PC or Raspberry Pi for silent queue printing:
             </p>
-            <pre className="p-3 rounded-[4px] border border-line bg-canvas font-mono text-[12px] overflow-x-auto">
+            <pre className="p-3 rounded-[8px] border border-line bg-canvas font-mono text-[12px] overflow-x-auto">
               {`PRINT_BRIDGE_TOKEN="<token>" PRINTER_TARGET="tcp://192.168.1.200:9100" pnpm print:bridge`}
             </pre>
             <p className="text-[12px] text-stone">
-              For no-PC Android tablets, switch Auto-Print above to <b>RawBT</b>, or on Windows
-              launch Chrome with <code>--kiosk-printing</code>.
+              For Android tablets without a PC, switch Printer Output to <b>Bluetooth RawBT</b>,
+              or launch counter Chrome with <code>--kiosk-printing</code>.
             </p>
           </div>
         )}
 
         {stalePendingCount > 0 && (
-          <div
-            className="p-3.5 rounded-[4px] bg-res text-white flex flex-wrap items-center justify-between gap-3"
-            role="alert"
-          >
-            <div className="text-[14px] font-bold">
-              {stalePendingCount} pending slip(s) have waited over 45 seconds — check thermal paper
-              or tap Print All Pending.
+          <div className="ps-alert is-warn" role="alert">
+            <div className="grid gap-0.5">
+              <b className="text-[13.5px]">
+                {stalePendingCount} pending slip{stalePendingCount === 1 ? '' : 's'} waiting over
+                45 seconds
+              </b>
+              <span className="text-[12.5px]">
+                Check printer paper or click Print All Pending to send them now.
+              </span>
             </div>
             <button
               type="button"
               disabled={printingAll}
               onClick={() => void handlePrintAllPending()}
-              className="h-[34px] px-3 rounded-[4px] bg-white text-ink font-bold text-[12.5px]"
+              className="btn dark sm"
             >
               Print All Pending ({pendingFiltered.length})
             </button>
           </div>
         )}
 
-        {notice && (
-          <div className="p-3 border border-ok bg-white text-ok rounded-[4px] font-semibold text-[13.5px] flex items-center justify-between gap-2">
-            <span>{notice}</span>
-            <button type="button" className="mini" onClick={() => setNotice(null)}>
-              ×
-            </button>
-          </div>
-        )}
-        {error && (
-          <div className="p-3 border border-crimson bg-white text-crimson rounded-[4px] font-semibold text-[13.5px] flex items-center justify-between gap-2">
-            <span>{error}</span>
-            <button type="button" className="mini" onClick={() => setError(null)}>
-              ×
-            </button>
-          </div>
-        )}
-
         {(queue?.failedCount ?? 0) > 0 && (
-          <div
-            className="p-3.5 rounded-[4px] bg-crimson text-white flex flex-wrap items-center justify-between gap-3"
-            role="alert"
-          >
-            <div className="text-[14px] font-bold">
-              {queue?.failedCount} print job(s) failed — check printer paper/cable and retry.
+          <div className="ps-alert is-error" role="alert">
+            <div className="grid gap-0.5">
+              <b className="text-[13.5px]">
+                {queue?.failedCount} print job{(queue?.failedCount ?? 0) === 1 ? '' : 's'} failed
+              </b>
+              <span className="text-[12.5px]">
+                Check thermal paper roll or printer cable, then retry failed jobs.
+              </span>
             </div>
             <button
               type="button"
               onClick={() => void handleRetryAllFailed()}
-              className="h-[34px] px-3 rounded-[4px] bg-white text-crimson font-bold text-[12.5px]"
+              className="btn sm"
             >
-              Retry All Failed
+              Retry All Failed ({failedFiltered.length || queue?.failedCount})
             </button>
           </div>
         )}
 
-        {/* Status Tabs */}
-        <div className="admin-tabs" role="tablist">
-          {(
-            [
-              ['PENDING', `Pending (${queue?.pendingCount ?? 0})`],
-              ['FAILED', `Failed (${queue?.failedCount ?? 0})`],
-              [
-                'PRINTED',
-                `Printed Today (${
-                  queue?.jobs.filter(
-                    (j) =>
-                      j.status === 'PRINTED' &&
-                      (stationFilter === 'ALL' || j.jobType === stationFilter),
-                  ).length ?? 0
-                })`,
-              ],
-            ] as Array<[StatusTab, string]>
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={statusTab === key}
-              className={`admin-tab ${statusTab === key ? 'active' : ''}`}
-              onClick={() => setStatusTab(key)}
-            >
-              {label}
+        {notice && (
+          <div className="ps-alert is-ok">
+            <span className="text-[13px] font-semibold">{notice}</span>
+            <button type="button" className="mini" onClick={() => setNotice(null)}>
+              Dismiss
             </button>
-          ))}
+          </div>
+        )}
+
+        {error && (
+          <div className="ps-alert is-error">
+            <span className="text-[13px] font-semibold">{error}</span>
+            <button type="button" className="mini" onClick={() => setError(null)}>
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        {/* Queue Summary Switcher Cards */}
+        <div
+          className="admin-kpi-strip"
+          role="tablist"
+          aria-label="Print queue status filter"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={statusTab === 'PENDING'}
+            className={`admin-kpi-card${statusTab === 'PENDING' ? ' active' : ''}`}
+            onClick={() => setStatusTab('PENDING')}
+          >
+            <small>Pending slips</small>
+            <b style={{ color: pendingFiltered.length > 0 ? '#B45309' : '#18181B' }}>
+              {pendingFiltered.length}
+            </b>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={statusTab === 'FAILED'}
+            className={`admin-kpi-card${statusTab === 'FAILED' ? ' active' : ''}`}
+            onClick={() => setStatusTab('FAILED')}
+          >
+            <small>Failed slips</small>
+            <b style={{ color: failedFiltered.length > 0 ? '#9E1B1B' : '#18181B' }}>
+              {failedFiltered.length}
+            </b>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={statusTab === 'PRINTED'}
+            className={`admin-kpi-card${statusTab === 'PRINTED' ? ' active' : ''}`}
+            onClick={() => setStatusTab('PRINTED')}
+          >
+            <small>Printed today</small>
+            <b style={{ color: '#15803D' }}>{printedFilteredCount}</b>
+          </button>
         </div>
 
         {/* Print Jobs Grid */}
         {visibleJobs.length === 0 ? (
-          <div className="panel text-center py-10">
-            <p className="text-[15px] font-semibold text-stone">
+          <div className="panel text-center py-12 grid gap-2 justify-items-center">
+            <p className="text-[15px] font-semibold text-ink">
               {statusTab === 'PENDING'
-                ? 'All caught up — no pending KOT/BOT slips right now.'
-                : `No ${statusTab.toLowerCase()} slips in this view.`}
+                ? 'All caught up — no pending slips right now'
+                : `No ${statusTab.toLowerCase()} slips in this view`}
+            </p>
+            <p className="text-[13px] text-stone">
+              New dine-in, takeaway, and QR table orders appear here automatically in real time.
             </p>
           </div>
         ) : (
@@ -611,12 +747,14 @@ export function PrintStationClient() {
             {visibleJobs.map((job) => {
               const kindBadgeStyle =
                 job.ticketKind === 'VOID'
-                  ? { background: 'var(--crimson)', color: '#fff', borderColor: 'var(--crimson)' }
+                  ? { background: '#9E1B1B', color: '#fff', borderColor: '#9E1B1B' }
                   : job.ticketKind === 'ADDON'
-                    ? { background: 'var(--res)', color: '#fff', borderColor: 'var(--res)' }
+                    ? { background: '#B45309', color: '#fff', borderColor: '#B45309' }
                     : job.ticketKind === 'REPRINT'
-                      ? { background: 'var(--stone)', color: '#fff', borderColor: 'var(--stone)' }
-                      : { background: 'var(--ink)', color: '#fff', borderColor: 'var(--ink)' };
+                      ? { background: '#52525B', color: '#fff', borderColor: '#52525B' }
+                      : job.jobType === 'BOT'
+                        ? { background: '#1D4ED8', color: '#fff', borderColor: '#1D4ED8' }
+                        : { background: '#18181B', color: '#fff', borderColor: '#18181B' };
 
               const timeLabel = new Date(job.createdAt).toLocaleTimeString('en-GB', {
                 timeZone: queue?.timezone ?? 'Europe/London',
@@ -624,44 +762,62 @@ export function PrintStationClient() {
                 minute: '2-digit',
               });
 
+              const waitInfo = formatWaitLabel(job.createdAt, nowMs);
+
               return (
                 <article
                   key={job.id}
-                  className="panel flex flex-col justify-between gap-3 border-t-4"
+                  className="ps-card"
                   style={{
                     borderTopColor:
                       job.ticketKind === 'VOID'
-                        ? 'var(--crimson)'
+                        ? '#9E1B1B'
                         : job.ticketKind === 'ADDON'
-                          ? 'var(--res)'
+                          ? '#D97706'
                           : job.jobType === 'BOT'
-                            ? 'var(--ready)'
-                            : 'var(--ink)',
+                            ? '#1D4ED8'
+                            : '#18181B',
                   }}
                 >
                   <div className="grid gap-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="pill" style={kindBadgeStyle}>
-                          {job.ticketKind === 'NEW' ? job.jobType : `${job.jobType} · ${job.ticketKind}`}
+                          {job.ticketKind === 'NEW'
+                            ? job.jobType
+                            : `${job.jobType} · ${job.ticketKind}`}
                         </span>
-                        <b className="font-mono text-[15px] text-ink">{job.ticketNumber}</b>
+                        <b className="font-mono text-[14px] text-ink">{job.ticketNumber}</b>
                       </div>
-                      <span className="text-[12px] text-stone font-semibold">{timeLabel}</span>
+
+                      <div className="flex items-center gap-1.5">
+                        {job.status === 'PENDING' && (
+                          <span
+                            className={`ps-wait-pill ${waitInfo.isStale ? 'is-stale' : 'is-ok'}`}
+                          >
+                            {waitInfo.label}
+                          </span>
+                        )}
+                        <span className="text-[12px] text-stone font-semibold num">
+                          {timeLabel}
+                        </span>
+                      </div>
                     </div>
 
-                    <div className="p-2.5 rounded-[4px] bg-canvas border border-line flex items-center justify-between">
-                      <b className="font-serif text-[20px] text-ink">
-                        {job.tableNumber ? `Table ${job.tableNumber}` : job.orderType.replace('_', ' ')}
+                    <div className="ps-card-dest">
+                      <b className="font-serif text-[20px] text-ink leading-tight">
+                        {job.tableNumber
+                          ? `Table ${job.tableNumber}`
+                          : job.orderType.replace('_', ' ')}
                       </b>
-                      <span className="text-[12px] font-bold text-stone">
-                        {job.orderNumber > 0 ? `Order #${job.orderNumber}` : 'TEST SLIP'}
+                      <span className="text-[12px] font-semibold text-stone text-right">
+                        {job.orderNumber > 0 ? `Order #${job.orderNumber}` : 'Test Slip'}
                         {job.waiterName ? ` · ${job.waiterName}` : ''}
                       </span>
                     </div>
 
                     {/* Thermal Slip Line Preview */}
-                    <div className="font-mono text-[12.5px] bg-white border border-line rounded-[4px] p-3 grid gap-2">
+                    <div className="ps-items-box">
                       {job.lines.map((line, idx) => (
                         <div key={idx} className="grid gap-0.5">
                           <div className="flex items-baseline justify-between gap-2">
@@ -678,7 +834,7 @@ export function PrintStationClient() {
                               {line.name}
                             </b>
                             {queue?.printConfig.showPricesOnKot && line.unitPriceMinor != null && (
-                              <span className="text-[11px] text-stone">
+                              <span className="text-[11px] text-stone num">
                                 {formatMoney(
                                   line.unitPriceMinor * line.qty,
                                   queue.currencySymbol,
@@ -687,18 +843,20 @@ export function PrintStationClient() {
                             )}
                           </div>
                           {line.modifiers.length > 0 && (
-                            <div className="pl-4 text-[11.5px] text-stone">
+                            <div className="pl-3 text-[11.5px] text-stone">
                               + {line.modifiers.join(', ')}
                             </div>
                           )}
                           {line.kitchenNote && (
-                            <div className="pl-4 text-[11.5px] font-bold text-res">
-                              NOTE: {line.kitchenNote}
+                            <div className="pl-3">
+                              <span className="ps-note-tag">NOTE: {line.kitchenNote}</span>
                             </div>
                           )}
                           {line.allergens.length > 0 && (
-                            <div className="pl-4 text-[11.5px] font-bold text-crimson">
-                              ALLERGY: {line.allergens.join(', ')}
+                            <div className="pl-3">
+                              <span className="ps-allergy-tag">
+                                ALLERGY: {line.allergens.join(', ')}
+                              </span>
                             </div>
                           )}
                         </div>
@@ -706,18 +864,19 @@ export function PrintStationClient() {
                     </div>
 
                     {job.errorMessage && (
-                      <div className="p-2 rounded-[4px] border border-crimson text-crimson text-[12px] font-semibold">
+                      <div className="p-2.5 rounded-[8px] border border-[#FECACA] bg-[#FEF2F2] text-[#991B1B] text-[12px] font-semibold">
                         Error: {job.errorMessage}
                       </div>
                     )}
                   </div>
 
-                  {/* Actions */}
-                  <div className="grid gap-2 pt-2 border-t border-line">
-                    <div className="flex flex-wrap gap-1.5">
+                  {/* Clean Aligned Footer */}
+                  <div className="grid gap-2 pt-3 border-t border-line">
+                    <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
-                        className="btn dark sm flex-1"
+                        className={`btn sm ${autoPrintMode === 'BROWSER' ? 'dark' : 'ghost'}`}
+                        style={{ height: 38 }}
                         disabled={busyId === job.id}
                         onClick={() => void triggerBrowserPrint(job, true)}
                       >
@@ -725,7 +884,8 @@ export function PrintStationClient() {
                       </button>
                       <button
                         type="button"
-                        className="btn ghost sm"
+                        className={`btn sm ${autoPrintMode === 'RAWBT' ? 'dark' : 'ghost'}`}
+                        style={{ height: 38 }}
                         disabled={busyId === job.id}
                         onClick={() => void handleRawBtPrint(job)}
                         title="Send straight to Android RawBT Bluetooth thermal printer"
@@ -734,15 +894,8 @@ export function PrintStationClient() {
                       </button>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-1.5">
-                      <a
-                        href={`${getPublicApiUrl()}/api/v1/print/jobs/${job.id}/escpos`}
-                        className="mini"
-                        download
-                      >
-                        ESC/POS .bin
-                      </a>
-                      <div className="flex gap-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         {job.status !== 'PRINTED' ? (
                           <button
                             type="button"
@@ -766,7 +919,7 @@ export function PrintStationClient() {
                           <button
                             type="button"
                             className="mini"
-                            style={{ color: 'var(--crimson)', borderColor: 'var(--crimson)' }}
+                            style={{ color: '#9E1B1B', borderColor: '#FECACA' }}
                             disabled={busyId === job.id}
                             onClick={() =>
                               void updateJobStatus(job.id, 'FAILED', 'Marked failed by counter')
@@ -776,6 +929,14 @@ export function PrintStationClient() {
                           </button>
                         )}
                       </div>
+
+                      <a
+                        href={`${getPublicApiUrl()}/api/v1/print/jobs/${job.id}/escpos`}
+                        className="mini"
+                        download
+                      >
+                        ESC/POS .bin
+                      </a>
                     </div>
                   </div>
                 </article>

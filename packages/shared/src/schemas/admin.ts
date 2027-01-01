@@ -594,7 +594,7 @@ export type UpdateAdminSettingsRequest = z.infer<typeof UpdateAdminSettingsReque
 
 /* ---------- Reports & Audit Log ---------- */
 
-export const ReportPeriodSchema = z.enum(['daily', 'weekly']);
+export const ReportPeriodSchema = z.enum(['daily', 'weekly', 'monthly', 'custom']);
 export type ReportPeriod = z.infer<typeof ReportPeriodSchema>;
 
 export const ReportDayBreakdownSchema = z.object({
@@ -603,6 +603,8 @@ export const ReportDayBreakdownSchema = z.object({
   paidOrdersCount: z.number().int(),
   revenueMinor: z.number().int(),
   vatMinor: z.number().int(),
+  netMinor: z.number().int().default(0),
+  discountsMinor: z.number().int().default(0),
 });
 export type ReportDayBreakdown = z.infer<typeof ReportDayBreakdownSchema>;
 
@@ -613,13 +615,74 @@ export const ReportTopDishSchema = z.object({
 });
 export type ReportTopDish = z.infer<typeof ReportTopDishSchema>;
 
+export const ReportChannelBreakdownSchema = z.object({
+  type: z.enum(['DINE_IN', 'TAKEAWAY', 'COLLECTION', 'DELIVERY']),
+  ordersCount: z.number().int(),
+  revenueMinor: z.number().int(),
+});
+export type ReportChannelBreakdown = z.infer<typeof ReportChannelBreakdownSchema>;
+
+export const ReportSourceBreakdownSchema = z.object({
+  source: z.enum(['TILL', 'QR', 'ONLINE']),
+  ordersCount: z.number().int(),
+  revenueMinor: z.number().int(),
+});
+export type ReportSourceBreakdown = z.infer<typeof ReportSourceBreakdownSchema>;
+
+export const ReportCategoryBreakdownSchema = z.object({
+  name: z.string(),
+  qty: z.number().int(),
+  revenueMinor: z.number().int(),
+});
+export type ReportCategoryBreakdown = z.infer<typeof ReportCategoryBreakdownSchema>;
+
+export const ReportStaffBreakdownSchema = z.object({
+  staffId: z.string(),
+  name: z.string(),
+  role: z.string(),
+  ordersCount: z.number().int(),
+  revenueMinor: z.number().int(),
+  voidedCount: z.number().int(),
+});
+export type ReportStaffBreakdown = z.infer<typeof ReportStaffBreakdownSchema>;
+
+export const ReportHourlyBreakdownSchema = z.object({
+  hour: z.number().int().min(0).max(23),
+  label: z.string(),
+  ordersCount: z.number().int(),
+  revenueMinor: z.number().int(),
+});
+export type ReportHourlyBreakdown = z.infer<typeof ReportHourlyBreakdownSchema>;
+
+export const ReportPreviousPeriodSchema = z.object({
+  startDate: z.string(),
+  endDate: z.string(),
+  revenueMinor: z.number().int(),
+  paidOrdersCount: z.number().int(),
+  averageOrderMinor: z.number().int(),
+  revenueDeltaPct: z.number().nullable(),
+  ordersDeltaPct: z.number().nullable(),
+});
+export type ReportPreviousPeriod = z.infer<typeof ReportPreviousPeriodSchema>;
+
 export const AdminReportResponseSchema = z.object({
   period: ReportPeriodSchema,
   startDate: z.string(),
   endDate: z.string(),
+  restaurantName: z.string().default(''),
+  vatNumber: z.string().nullable().default(null),
+  timezone: z.string().default('Europe/London'),
   currencySymbol: z.string(),
+  grossSalesMinor: z.number().int().default(0),
+  discountsMinor: z.number().int().default(0),
+  serviceChargeMinor: z.number().int().default(0),
+  netSalesMinor: z.number().int().default(0),
   revenueMinor: z.number().int(),
   vatMinor: z.number().int(),
+  refundsMinor: z.number().int().default(0),
+  refundsCount: z.number().int().default(0),
+  voidedCount: z.number().int().default(0),
+  voidedMinor: z.number().int().default(0),
   ordersCount: z.number().int(),
   paidOrdersCount: z.number().int(),
   unpaidOrdersCount: z.number().int(),
@@ -632,8 +695,14 @@ export const AdminReportResponseSchema = z.object({
   averageOrderMinor: z.number().int(),
   visitsCount: z.number().int(),
   averageVisitDurationMin: z.number().int(),
+  previousPeriod: ReportPreviousPeriodSchema.nullable().default(null),
   days: z.array(ReportDayBreakdownSchema),
   topDishes: z.array(ReportTopDishSchema),
+  channels: z.array(ReportChannelBreakdownSchema).default([]),
+  sources: z.array(ReportSourceBreakdownSchema).default([]),
+  categories: z.array(ReportCategoryBreakdownSchema).default([]),
+  staffSales: z.array(ReportStaffBreakdownSchema).default([]),
+  hourlyBreakdown: z.array(ReportHourlyBreakdownSchema).default([]),
 });
 export type AdminReportResponse = z.infer<typeof AdminReportResponseSchema>;
 

@@ -6,15 +6,19 @@ import {
   AuthSessionResponseSchema,
   calculateTotalsMinor,
   formatMoney,
+  getDefaultLandingRoute,
   KitchenOrdersResponseSchema,
   PublicMenuResponseSchema,
   PublicSettingsResponseSchema,
+  resolveEffectivePermissions,
   StaffFloorResponseSchema,
   StaffOrderViewSchema,
   type Allergen,
   type AuthUser,
   type MenuCategoryPublic,
   type MenuItemPublic,
+  type OrderLineStatus,
+  type OrderStatus,
   type PublicSettingsResponse,
   type StaffFloorTable,
   type StaffOrderView,
@@ -43,8 +47,12 @@ interface DraftLine {
   kitchenNote: string;
 }
 
+interface SentDraftLine extends DraftLine {
+  lineStatus: OrderLineStatus;
+}
+
 type WaiterViewTab = 'tables' | 'menu' | 'review';
-type TableStatusFilter = 'ALL' | 'OPEN_ORDERS' | 'AVAILABLE';
+type TableStatusFilter = 'ALL' | 'READY' | 'OPEN_ORDERS' | 'AVAILABLE';
 
 const QUICK_NOTES = [
   'Less spicy',
@@ -72,13 +80,57 @@ function formatTableStatus(status: StaffFloorTable['status']): {
   return { label: 'Occupied', cls: 'st-occupied', textCls: 'text-crimson' };
 }
 
+function formatElapsedMin(iso: string, nowMs: number): string {
+  const mins = Math.max(0, Math.floor((nowMs - new Date(iso).getTime()) / 60_000));
+  if (mins < 1) return '<1m';
+  if (mins < 60) return `${mins}m`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return m > 0 ? `${h}h ${m}m` : `${h}h`;
+}
+
+function formatKitchenOrderStatus(status: OrderStatus): { label: string; cls: string } {
+  if (status === 'READY') return { label: 'Ready to Serve', cls: 'is-ready' };
+  if (status === 'PREPARING') return { label: 'Cooking', cls: 'is-preparing' };
+  if (status === 'SERVED' || status === 'COLLECTED') {
+    return { label: 'Served', cls: 'is-served' };
+  }
+  return { label: 'Queued', cls: 'is-received' };
+}
+
+function formatLineKitchenStatus(status: OrderLineStatus): { label: string; cls: string } {
+  if (status === 'READY') return { label: 'Ready', cls: 'is-ready' };
+  if (status === 'PREPARING') return { label: 'Cooking', cls: 'is-preparing' };
+  if (status === 'SERVED') return { label: 'Served', cls: 'is-served' };
+  return { label: 'Queued', cls: 'is-received' };
+}
+
+function mergeLinesForOrderSubmit(sent: DraftLine[], added: DraftLine[]): DraftLine[] {
+  const merged: DraftLine[] = [];
+  const indexByKey = new Map<string, number>();
+  for (const line of [...sent, ...added]) {
+    if (line.qty <= 0) continue;
+    const existingIdx = indexByKey.get(line.key);
+    if (existingIdx !== undefined) {
+      const cur = merged[existingIdx]!;
+      merged[existingIdx] = { ...cur, qty: cur.qty + line.qty };
+    } else {
+      indexByKey.set(line.key, merged.length);
+      merged.push({ ...line });
+    }
+  }
+  return merged;
+}
+
 export function WaiterClient() {
   const router = useRouter();
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [accessDenied, setAccessDenied] = useState(false);
   const [settings, setSettings] = useState<PublicSettingsResponse | null>(null);
   const [categories, setCategories] = useState<MenuCategoryPublic[]>([]);
   const [floorTables, setFloorTables] = useState<StaffFloorTable[]>([]);
   const [orders, setOrders] = useState<StaffOrderView[]>([]);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const [tab, setTab] = useState<WaiterViewTab>('tables');
   const [floorFilter, setFloorFilter] = useState<string>('ALL');
@@ -97,8 +149,12 @@ export function WaiterClient() {
   const [orderType, setOrderType] = useState<'DINE_IN' | 'TAKEAWAY'>('DINE_IN');
   const [tableNumber, setTableNumber] = useState<number | null>(null);
   const [guestName, setGuestName] = useState('');
-  const [lines, setLines] = useState<DraftLine[]>([]);
+  const [sentLines, setSentLines] = useState<SentDraftLine[]>([]);
+  const [newLines, setNewLines] = useState<DraftLine[]>([]);
+  const [editingSent, setEditingSent] = useState(false);
+  const [sentModified, setSentModified] = useState(false);
   const [sending, setSending] = useState(false);
+  const [servingOrderId, setServingOrderId] = useState<string | null>(null);
 
   // Dish modifier / note modal
   const [modalDish, setModalDish] = useState<MenuItemPublic | null>(null);
@@ -129,6 +185,12 @@ export function WaiterClient() {
     ]);
     setOrders(ordRes.orders);
     setFloorTables(floorRes.tables);
+    setNowMs(Date.now());
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
   }, []);
 
   useEffect(() => {
@@ -145,8 +207,16 @@ export function WaiterClient() {
           router.replace('/staff/login');
           return;
         }
+        const perms =
+          authRes.user.permissions && authRes.user.permissions.length > 0
+            ? authRes.user.permissions
+            : resolveEffectivePermissions(authRes.user.role);
         setUser(authRes.user);
         setSettings(setRes);
+        if (!perms.includes('WAITER_PAD')) {
+          setAccessDenied(true);
+          return;
+        }
         setCategories(menuRes.categories);
         await refreshLive();
 
@@ -271,6 +341,11 @@ export function WaiterClient() {
     return map;
   }, [orders]);
 
+  const activeOrder = useMemo(
+    () => (orderId ? orders.find((o) => o.id === orderId) ?? null : null),
+    [orders, orderId],
+  );
+
   const floorNames = useMemo(
     () => Array.from(new Set(floorTables.map((t) => t.floorName).filter(Boolean))),
     [floorTables],
@@ -280,6 +355,11 @@ export function WaiterClient() {
     if (floorFilter === 'ALL') return floorTables;
     return floorTables.filter((t) => t.floorName === floorFilter);
   }, [floorTables, floorFilter]);
+
+  const readyTableCount = useMemo(
+    () => tablesInFloor.filter((t) => openOrdersByTable.get(t.tableNumber)?.status === 'READY').length,
+    [tablesInFloor, openOrdersByTable],
+  );
 
   const openOrdersTableCount = useMemo(
     () => tablesInFloor.filter((t) => openOrdersByTable.has(t.tableNumber)).length,
@@ -292,6 +372,9 @@ export function WaiterClient() {
   );
 
   const visibleTables = useMemo(() => {
+    if (tableStatusFilter === 'READY') {
+      return tablesInFloor.filter((t) => openOrdersByTable.get(t.tableNumber)?.status === 'READY');
+    }
     if (tableStatusFilter === 'OPEN_ORDERS') {
       return tablesInFloor.filter((t) => openOrdersByTable.has(t.tableNumber));
     }
@@ -340,47 +423,62 @@ export function WaiterClient() {
     return categories.find((c) => c.key === catFilter)?.name ?? 'Categories';
   }, [catFilter, categories]);
 
-  const mapExistingOrderToDraft = (o: StaffOrderView) => {
-    const mapped: DraftLine[] = o.lines
-      .filter((l) => l.menuItemId)
-      .map((l) => {
-        const menuItem = allItems.find((i) => i.id === l.menuItemId);
-        const optionIds: string[] = [];
-        if (menuItem) {
-          for (const g of menuItem.modifierGroups) {
-            for (const opt of g.options) {
-              if (l.modifiers.some((m) => m === opt.label || m === `+ ${opt.label}`)) {
-                optionIds.push(opt.id);
+  const orderToSentLines = useCallback(
+    (o: StaffOrderView): SentDraftLine[] =>
+      o.lines
+        .filter((l) => l.menuItemId)
+        .map((l) => {
+          const menuItem = allItems.find((i) => i.id === l.menuItemId);
+          const optionIds: string[] = [];
+          if (menuItem) {
+            for (const g of menuItem.modifierGroups) {
+              for (const opt of g.options) {
+                if (l.modifiers.some((m) => m === opt.label || m === `+ ${opt.label}`)) {
+                  optionIds.push(opt.id);
+                }
               }
             }
           }
-        }
-        return {
-          key: `${l.menuItemId}|${optionIds.join(',')}|${l.kitchenNote ?? ''}|${l.unitPriceMinor}`,
-          menuItemId: l.menuItemId!,
-          name: l.name,
-          unitPriceMinor: l.unitPriceMinor,
-          isAskPrice: l.isAskPrice,
-          askPricePounds: l.isAskPrice ? (l.unitPriceMinor / 100).toFixed(2) : '',
-          qty: l.qty,
-          selectedOptionIds: optionIds,
-          modifierLabels: l.modifiers,
-          kitchenNote: l.kitchenNote ?? '',
-        };
-      });
-    setOrderId(o.id);
-    setOrderNumber(o.orderNumber);
-    setExpectedVersion(o.version);
-    setOrderType(o.type === 'DINE_IN' ? 'DINE_IN' : 'TAKEAWAY');
-    setTableNumber(o.tableNumber);
-    setGuestName('');
-    setLines(mapped);
-  };
+          return {
+            key: `${l.menuItemId}|${optionIds.join(',')}|${l.kitchenNote ?? ''}|${l.unitPriceMinor}`,
+            menuItemId: l.menuItemId!,
+            name: l.name,
+            unitPriceMinor: l.unitPriceMinor,
+            isAskPrice: l.isAskPrice,
+            askPricePounds: l.isAskPrice ? (l.unitPriceMinor / 100).toFixed(2) : '',
+            qty: l.qty,
+            selectedOptionIds: optionIds,
+            modifierLabels: l.modifiers,
+            kitchenNote: l.kitchenNote ?? '',
+            lineStatus: l.status,
+          };
+        }),
+    [allItems],
+  );
+
+  // Keep live kitchen status and version in sync while viewing an order (unless actively editing sent lines)
+  useEffect(() => {
+    if (!activeOrder || editingSent || sentModified) return;
+    if (['COMPLETED', 'CANCELLED', 'VOIDED'].includes(activeOrder.status) || activeOrder.isPaid) {
+      return;
+    }
+    setExpectedVersion(activeOrder.version);
+    setSentLines(orderToSentLines(activeOrder));
+  }, [activeOrder, editingSent, sentModified, orderToSentLines]);
 
   const selectTableForOrder = (tbNumber: number) => {
     const existing = openOrdersByTable.get(tbNumber);
     if (existing) {
-      mapExistingOrderToDraft(existing);
+      setOrderId(existing.id);
+      setOrderNumber(existing.orderNumber);
+      setExpectedVersion(existing.version);
+      setOrderType(existing.type === 'DINE_IN' ? 'DINE_IN' : 'TAKEAWAY');
+      setTableNumber(existing.tableNumber);
+      setGuestName('');
+      setSentLines(orderToSentLines(existing));
+      setNewLines([]);
+      setEditingSent(false);
+      setSentModified(false);
       toast(`Loaded Table ${tbNumber} · Order #${existing.orderNumber}`);
     } else {
       setOrderId(null);
@@ -389,7 +487,10 @@ export function WaiterClient() {
       setOrderType('DINE_IN');
       setTableNumber(tbNumber);
       setGuestName('');
-      setLines([]);
+      setSentLines([]);
+      setNewLines([]);
+      setEditingSent(false);
+      setSentModified(false);
     }
     setTab('menu');
   };
@@ -401,7 +502,10 @@ export function WaiterClient() {
     setOrderType('TAKEAWAY');
     setTableNumber(null);
     setGuestName('');
-    setLines([]);
+    setSentLines([]);
+    setNewLines([]);
+    setEditingSent(false);
+    setSentModified(false);
     setTab('menu');
   };
 
@@ -433,7 +537,7 @@ export function WaiterClient() {
     askPounds: string,
   ) => {
     const key = `${dish.id}|${selectedOptionIds.join(',')}|${note.trim()}|${unitPriceMinor}`;
-    setLines((prev) => {
+    setNewLines((prev) => {
       const idx = prev.findIndex((l) => l.key === key);
       if (idx >= 0) {
         const next = [...prev];
@@ -468,7 +572,7 @@ export function WaiterClient() {
   };
 
   const decrementSimpleDish = (menuItemId: string) => {
-    setLines((prev) => {
+    setNewLines((prev) => {
       let targetIdx = -1;
       for (let i = prev.length - 1; i >= 0; i -= 1) {
         const line = prev[i]!;
@@ -546,11 +650,16 @@ export function WaiterClient() {
     setModalDish(null);
   };
 
+  const combinedLines = useMemo(
+    () => mergeLinesForOrderSubmit(sentLines, newLines),
+    [sentLines, newLines],
+  );
+
   const totals = useMemo(() => {
     const vatRateBp = settings?.vatRateBp ?? 2000;
     const pricesIncludeVat = settings?.pricesIncludeVat ?? true;
     return calculateTotalsMinor(
-      lines.map((l) => ({
+      combinedLines.map((l) => ({
         unitPriceMinor: l.isAskPrice
           ? Math.max(0, Math.round((parseFloat(l.askPricePounds) || 0) * 100))
           : l.unitPriceMinor,
@@ -558,17 +667,27 @@ export function WaiterClient() {
       })),
       { vatRateBp, pricesIncludeVat },
     );
-  }, [lines, settings]);
+  }, [combinedLines, settings]);
 
-  const itemCount = useMemo(() => lines.reduce((s, l) => s + l.qty, 0), [lines]);
+  const newItemCount = useMemo(() => newLines.reduce((s, l) => s + l.qty, 0), [newLines]);
+  const sentItemCount = useMemo(() => sentLines.reduce((s, l) => s + l.qty, 0), [sentLines]);
+  const totalItemCount = sentItemCount + newItemCount;
 
-  const qtyByItemId = useMemo(() => {
+  const newQtyByItemId = useMemo(() => {
     const m = new Map<string, number>();
-    for (const l of lines) {
+    for (const l of newLines) {
       m.set(l.menuItemId, (m.get(l.menuItemId) ?? 0) + l.qty);
     }
     return m;
-  }, [lines]);
+  }, [newLines]);
+
+  const sentQtyByItemId = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const l of sentLines) {
+      m.set(l.menuItemId, (m.get(l.menuItemId) ?? 0) + l.qty);
+    }
+    return m;
+  }, [sentLines]);
 
   const modalPreviewMinor = useMemo(() => {
     if (!modalDish) return 0;
@@ -584,11 +703,16 @@ export function WaiterClient() {
     return (base + extra) * modalQty;
   }, [modalDish, modalAskPounds, modalOpts, modalQty]);
 
-  const sendOrderKot = async () => {
-    if (lines.length === 0) return;
+  const sendOrderToKitchen = async () => {
+    if (!orderId && newLines.length === 0) return;
+    if (orderId && newLines.length === 0 && !sentModified) return;
     if (orderType === 'DINE_IN' && tableNumber == null) {
       toast('Select a dining table first');
       setTab('tables');
+      return;
+    }
+    if (combinedLines.length === 0) {
+      toast('Keep at least one dish on the order');
       return;
     }
 
@@ -598,7 +722,7 @@ export function WaiterClient() {
         type: orderType,
         tableNumber: orderType === 'DINE_IN' ? tableNumber : null,
         guestName: guestName.trim() || undefined,
-        lines: lines.map((l) => ({
+        lines: combinedLines.map((l) => ({
           menuItemId: l.menuItemId,
           qty: l.qty,
           selectedOptionIds: l.selectedOptionIds,
@@ -613,6 +737,8 @@ export function WaiterClient() {
         ...(expectedVersion != null ? { expectedVersion } : {}),
       };
 
+      const hadSent = Boolean(orderId);
+      const hadSentEdit = sentModified;
       const saved = orderId
         ? await apiFetch(`/api/v1/pos/orders/${orderId}`, {
             method: 'PUT',
@@ -628,12 +754,19 @@ export function WaiterClient() {
       setOrderId(saved.id);
       setOrderNumber(saved.orderNumber);
       setExpectedVersion(saved.version);
+      setSentLines(orderToSentLines(saved));
+      setNewLines([]);
+      setEditingSent(false);
+      setSentModified(false);
       await refreshLive();
-      toast(
-        orderId
-          ? `Updated #${saved.orderNumber} · Delta KOT sent`
-          : `Order #${saved.orderNumber} sent to kitchen`,
-      );
+
+      if (!hadSent) {
+        toast(`Order #${saved.orderNumber} sent to kitchen`);
+      } else if (hadSentEdit) {
+        toast(`Order #${saved.orderNumber} updated for kitchen`);
+      } else {
+        toast(`New items sent to kitchen (#${saved.orderNumber})`);
+      }
       setTab('tables');
     } catch (err) {
       toast(err instanceof ApiClientError ? err.message : 'Failed to send order');
@@ -642,10 +775,65 @@ export function WaiterClient() {
     }
   };
 
+  const markOrderServed = async (o: StaffOrderView) => {
+    setServingOrderId(o.id);
+    try {
+      await apiFetch(`/api/v1/orders/${o.id}/transition`, {
+        method: 'POST',
+        body: {
+          targetStatus: 'SERVED',
+          expectedVersion: o.version,
+        },
+      });
+      await refreshLive();
+      toast(
+        o.tableNumber != null
+          ? `Table ${o.tableNumber} marked served`
+          : `Order #${o.orderNumber} marked served`,
+      );
+    } catch (err) {
+      toast(err instanceof ApiClientError ? err.message : 'Could not mark table served');
+    } finally {
+      setServingOrderId(null);
+    }
+  };
+
   if (!user || !settings) {
     return (
-      <div className="min-h-screen bg-linen flex items-center justify-center p-6 text-stone font-semibold">
+      <div className="wt-shell admin-shell min-h-screen flex items-center justify-center p-6 text-stone font-semibold">
         Loading Waiter Pad…
+      </div>
+    );
+  }
+
+  if (accessDenied) {
+    const perms =
+      user.permissions && user.permissions.length > 0
+        ? user.permissions
+        : resolveEffectivePermissions(user.role);
+    return (
+      <div className="wt-shell admin-shell">
+        <StaffBar user={user} featureFlags={settings.featureFlags} stationMode />
+        <main
+          className="p-6 max-w-lg mx-auto my-12 bg-white border border-line rounded-[10px] grid gap-3"
+          data-testid="waiter-denied"
+        >
+          <h1 className="font-serif text-[24px] text-ink">Waiter Pad Access Required</h1>
+          <p className="text-[14px] text-stone">
+            Your account ({user.role}) does not include Waiter Pad access. Ask a manager to enable
+            Waiter Pad for your account, or use <strong>Switch PIN</strong> above to sign in as a
+            waiter.
+          </p>
+          <div className="flex flex-wrap gap-2 pt-1">
+            <button
+              type="button"
+              className="btn dark sm"
+              onClick={() => router.replace(getDefaultLandingRoute(perms))}
+            >
+              Go to My Workspace
+            </button>
+          </div>
+        </main>
       </div>
     );
   }
@@ -658,15 +846,34 @@ export function WaiterClient() {
         : 'Pick a table'
       : `Takeaway${orderNumber ? ` · #${orderNumber}` : ''}`;
 
+  const activeOrderBadge =
+    activeOrder &&
+    !['COMPLETED', 'CANCELLED', 'VOIDED'].includes(activeOrder.status) &&
+    !activeOrder.isPaid
+      ? formatKitchenOrderStatus(activeOrder.status)
+      : null;
+
+  const canSendOrder = orderId ? newLines.length > 0 || sentModified : newLines.length > 0;
+  const primarySendLabel = sending
+    ? 'Sending…'
+    : !orderId
+      ? 'Send to Kitchen'
+      : newItemCount > 0 && !sentModified
+        ? `Send New Items (+${newItemCount})`
+        : sentModified
+          ? 'Update Kitchen Order'
+          : 'All Items Sent';
+
   const renderDishCard = (item: MenuItemPublic) => {
-    const count = qtyByItemId.get(item.id) ?? 0;
+    const newCount = newQtyByItemId.get(item.id) ?? 0;
+    const sentCount = sentQtyByItemId.get(item.id) ?? 0;
     const catIdx = categoryColorIndex.get(item.categoryKey) ?? 7;
     const hasOpts = item.modifierGroups.length > 0 || item.priceMinor === null;
 
     return (
       <div
         key={item.id}
-        className={`wt-dish${showPhotos ? ' has-photo' : ''}${count > 0 ? ' is-added' : ''}`}
+        className={`wt-dish${showPhotos ? ' has-photo' : ''}${newCount > 0 ? ' is-added' : ''}`}
       >
         <button
           type="button"
@@ -692,17 +899,19 @@ export function WaiterClient() {
               ) : (
                 item.isSpecial && <small className="wt-card-badge-special">Special</small>
               )}
-              {count > 0 && <span className="pbtn-qty wt-card-badge-qty">{count}</span>}
+              {newCount > 0 && <span className="pbtn-qty wt-card-badge-qty">{newCount}</span>}
             </div>
           )}
           <div className="wt-card-title-wrap">
             <span className="wt-dish-title">{item.name}</span>
             {(hasOpts ||
+              sentCount > 0 ||
               (item.stockRemaining != null &&
                 item.stockRemaining > 0 &&
                 item.stockRemaining <= 5) ||
               (!showPhotos && (item.isSpecial || Boolean(item.offerBadge)))) && (
               <div className="wt-card-tags">
+                {sentCount > 0 && <small className="wt-sent-badge">Sent ×{sentCount}</small>}
                 {!showPhotos && item.offerBadge && (
                   <small className="offer-chip">{item.offerBadge}</small>
                 )}
@@ -759,7 +968,7 @@ export function WaiterClient() {
               </svg>
             </button>
 
-            {!hasOpts && count > 0 ? (
+            {!hasOpts && newCount > 0 ? (
               <div className="wt-stepper">
                 <button
                   type="button"
@@ -768,7 +977,7 @@ export function WaiterClient() {
                 >
                   −
                 </button>
-                <span>{count}</span>
+                <span>{newCount}</span>
                 <button
                   type="button"
                   onClick={() => quickTapDish(item)}
@@ -794,8 +1003,8 @@ export function WaiterClient() {
   };
 
   return (
-    <div className="wt-shell">
-      <StaffBar user={user} featureFlags={settings.featureFlags} />
+    <div className="wt-shell admin-shell">
+      <StaffBar user={user} featureFlags={settings.featureFlags} stationMode />
 
       <ServiceCallsBanner />
 
@@ -825,6 +1034,11 @@ export function WaiterClient() {
             className={`wt-tab-btn${tab === 'tables' ? ' active' : ''}`}
           >
             Tables
+            {readyTableCount > 0 && (
+              <span className="wt-tab-badge num" aria-label={`${readyTableCount} ready to serve`}>
+                {readyTableCount}
+              </span>
+            )}
           </button>
           <button
             type="button"
@@ -842,7 +1056,7 @@ export function WaiterClient() {
             onClick={() => setTab('review')}
             className={`wt-tab-btn wt-tab-review${tab === 'review' ? ' active' : ''}`}
           >
-            Ticket ({itemCount})
+            Ticket ({totalItemCount})
           </button>
         </div>
       </div>
@@ -860,6 +1074,15 @@ export function WaiterClient() {
                     className={`wt-filter-pill${tableStatusFilter === 'ALL' ? ' active' : ''}`}
                   >
                     All tables ({tablesInFloor.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTableStatusFilter('READY')}
+                    className={`wt-filter-pill${
+                      readyTableCount > 0 ? ' is-alert' : ''
+                    }${tableStatusFilter === 'READY' ? ' active' : ''}`}
+                  >
+                    Ready to Serve ({readyTableCount})
                   </button>
                   <button
                     type="button"
@@ -881,8 +1104,8 @@ export function WaiterClient() {
                   </button>
                 </div>
 
-                <button type="button" className="btn dark sm" onClick={startTakeaway}>
-                  + Takeaway
+                <button type="button" className="mini" onClick={startTakeaway}>
+                  + Takeaway Order
                 </button>
               </div>
 
@@ -911,7 +1134,9 @@ export function WaiterClient() {
               {visibleTables.length === 0 ? (
                 <div className="bg-white border border-line rounded-[8px] p-8 text-center grid gap-2 justify-items-center">
                   <p className="text-[14px] text-stone">
-                    No tables match this filter on the selected floor.
+                    {tableStatusFilter === 'READY'
+                      ? 'No tables currently waiting for food delivery.'
+                      : 'No tables match this filter on the selected floor.'}
                   </p>
                   <button
                     type="button"
@@ -927,35 +1152,77 @@ export function WaiterClient() {
                     const openOrder = openOrdersByTable.get(tb.tableNumber);
                     const isSelected = orderType === 'DINE_IN' && tableNumber === tb.tableNumber;
                     const st = formatTableStatus(tb.status);
+                    const isReady = openOrder?.status === 'READY';
+                    const kitchenSt = openOrder
+                      ? formatKitchenOrderStatus(openOrder.status)
+                      : null;
+                    const openItemQty = openOrder
+                      ? openOrder.lines.reduce((s, l) => s + l.qty, 0)
+                      : 0;
 
                     return (
-                      <button
+                      <div
                         key={tb.id}
-                        type="button"
-                        onClick={() => selectTableForOrder(tb.tableNumber)}
                         className={`wt-table-card ${st.cls}${
-                          isSelected ? ' is-selected' : ''
-                        }`}
+                          isReady ? ' is-ready-serve' : ''
+                        }${isSelected ? ' is-selected' : ''}`}
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-serif text-[18px] font-semibold text-ink">
-                            Table {tb.tableNumber}
-                          </span>
-                          <span className="text-[11.5px] font-medium text-stone num">
-                            {tb.seats} seats
-                          </span>
-                        </div>
-                        <div className="text-[12.5px] font-semibold num">
-                          {openOrder ? (
-                            <span className="text-crimson">
-                              #{openOrder.orderNumber} · {formatMoney(openOrder.totalMinor, sym)}
+                        <button
+                          type="button"
+                          onClick={() => selectTableForOrder(tb.tableNumber)}
+                          className="wt-table-card-body"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-serif text-[18px] font-semibold text-ink">
+                              Table {tb.tableNumber}
                             </span>
+                            <span className="text-[11.5px] font-medium text-stone num">
+                              {tb.seats} seats
+                            </span>
+                          </div>
+
+                          {openOrder && kitchenSt ? (
+                            <>
+                              <div className="flex items-center justify-between gap-1.5">
+                                <span className={`wt-status-pill ${kitchenSt.cls}`}>
+                                  {kitchenSt.label}
+                                </span>
+                                <span className="text-[11.5px] font-medium text-stone num">
+                                  {formatElapsedMin(openOrder.receivedAt, nowMs)}
+                                </span>
+                              </div>
+                              <div className="text-[12.5px] font-semibold text-ink num">
+                                #{openOrder.orderNumber} · {openItemQty} item
+                                {openItemQty === 1 ? '' : 's'} ·{' '}
+                                {formatMoney(openOrder.totalMinor, sym)}
+                              </div>
+                              <div className="text-[11.5px] text-stone truncate">
+                                {openOrder.guestInitial
+                                  ? `${openOrder.guestInitial} · ${tb.zoneName}`
+                                  : tb.zoneName}
+                              </div>
+                            </>
                           ) : (
-                            <span className={st.textCls}>{st.label}</span>
+                            <>
+                              <div className="text-[12.5px] font-semibold">
+                                <span className={st.textCls}>{st.label}</span>
+                              </div>
+                              <div className="text-[11.5px] text-stone truncate">{tb.zoneName}</div>
+                            </>
                           )}
-                        </div>
-                        <div className="text-[11.5px] text-stone truncate">{tb.zoneName}</div>
-                      </button>
+                        </button>
+
+                        {isReady && openOrder && (
+                          <button
+                            type="button"
+                            disabled={servingOrderId === openOrder.id}
+                            onClick={() => void markOrderServed(openOrder)}
+                            className="wt-serve-btn"
+                          >
+                            {servingOrderId === openOrder.id ? 'Marking…' : 'Mark Served'}
+                          </button>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
@@ -1263,10 +1530,15 @@ export function WaiterClient() {
                   : 'No table'
                 : 'Takeaway'}
               {orderNumber ? (
-                <span>#{orderNumber} · editing</span>
-              ) : itemCount > 0 ? (
-                <span className="num">{itemCount} items</span>
+                <span className="num">#{orderNumber}</span>
+              ) : totalItemCount > 0 ? (
+                <span className="num">{totalItemCount} items</span>
               ) : null}
+              {activeOrderBadge && (
+                <span className={`wt-status-pill ${activeOrderBadge.cls}`}>
+                  {activeOrderBadge.label}
+                </span>
+              )}
             </h2>
             <div className="flex items-center gap-1.5">
               {orderType === 'DINE_IN' && (
@@ -1278,13 +1550,13 @@ export function WaiterClient() {
                   Switch table
                 </button>
               )}
-              {lines.length > 0 && !orderId && (
+              {newLines.length > 0 && (
                 <button
                   type="button"
                   className="mini"
-                  onClick={() => setLines([])}
+                  onClick={() => setNewLines([])}
                 >
-                  Clear
+                  Clear new
                 </button>
               )}
             </div>
@@ -1297,19 +1569,17 @@ export function WaiterClient() {
                 className="inp"
                 value={guestName}
                 onChange={(e) => setGuestName(e.target.value)}
-                placeholder="Guest name"
+                placeholder={
+                  activeOrder?.guestInitial
+                    ? `Guest: ${activeOrder.guestInitial} (leave blank to keep)`
+                    : 'Guest name'
+                }
                 aria-label="Guest name"
               />
             </div>
 
-            {orderId && (
-              <p className="text-[12px] text-stone">
-                Changes print only newly added or removed items (Delta KOT).
-              </p>
-            )}
-
-            <div className="tk-lines">
-              {lines.length === 0 ? (
+            {sentLines.length === 0 && newLines.length === 0 ? (
+              <div className="tk-lines">
                 <div className="tk-empty-guide">
                   <div className="tk-empty-title">No dishes yet</div>
                   <p className="text-[13px] text-stone">
@@ -1329,80 +1599,214 @@ export function WaiterClient() {
                     </button>
                   )}
                 </div>
-              ) : (
-                lines.map((line, idx) => (
-                  <div key={line.key} className="tl">
-                    <div>
-                      <b>{line.name}</b>
-                      {line.modifierLabels.length > 0 && (
-                        <div className="tags">
-                          {line.modifierLabels.map((m) => (
-                            <span key={m} className="tagm">
-                              {m}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                      {line.kitchenNote && <div className="bnote">“{line.kitchenNote}”</div>}
+              </div>
+            ) : (
+              <>
+                {sentLines.length > 0 && (
+                  <div className="grid gap-2">
+                    <div className="wt-ticket-sec-head">
+                      <span>Sent to Kitchen ({sentItemCount})</span>
+                      <button
+                        type="button"
+                        className="mini"
+                        onClick={() => setEditingSent((v) => !v)}
+                      >
+                        {editingSent ? 'Done editing' : 'Edit sent'}
+                      </button>
                     </div>
 
-                    <span className="qty">
-                      <button
-                        type="button"
-                        aria-label="Decrease quantity"
-                        onClick={() =>
-                          setLines((prev) => {
-                            const next = [...prev];
-                            const cur = next[idx]!;
-                            if (cur.qty <= 1) next.splice(idx, 1);
-                            else next[idx] = { ...cur, qty: cur.qty - 1 };
-                            return next;
-                          })
-                        }
-                      >
-                        <Icon name="minus" />
-                      </button>
-                      <span>{line.qty}</span>
-                      <button
-                        type="button"
-                        aria-label="Increase quantity"
-                        onClick={() =>
-                          setLines((prev) => {
-                            const next = [...prev];
-                            next[idx] = { ...next[idx]!, qty: next[idx]!.qty + 1 };
-                            return next;
-                          })
-                        }
-                      >
-                        <Icon name="plus" />
-                      </button>
-                    </span>
+                    {editingSent && (
+                      <p className="text-[12px] text-res">
+                        Changing or removing sent items updates the kitchen display and alerts the
+                        kitchen.
+                      </p>
+                    )}
 
-                    <span className="p">
-                      {formatMoney(
-                        (line.isAskPrice
-                          ? Math.round((parseFloat(line.askPricePounds) || 0) * 100)
-                          : line.unitPriceMinor) * line.qty,
-                        sym,
-                      )}
-                    </span>
+                    <div className="tk-lines">
+                      {sentLines.map((line, idx) => {
+                        const lineSt = formatLineKitchenStatus(line.lineStatus);
+                        const lineTotal =
+                          (line.isAskPrice
+                            ? Math.round((parseFloat(line.askPricePounds) || 0) * 100)
+                            : line.unitPriceMinor) * line.qty;
+                        return editingSent ? (
+                          <div key={`sent-${line.key}-${idx}`} className="tl">
+                            <div>
+                              <b>{line.name}</b>
+                              {line.modifierLabels.length > 0 && (
+                                <div className="tags">
+                                  {line.modifierLabels.map((m) => (
+                                    <span key={m} className="tagm">
+                                      {m}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                              {line.kitchenNote && <div className="bnote">“{line.kitchenNote}”</div>}
+                            </div>
 
-                    <button
-                      type="button"
-                      className="del"
-                      aria-label="Remove item"
-                      onClick={() =>
-                        setLines((prev) => prev.filter((_, i) => i !== idx))
-                      }
-                    >
-                      <Icon name="x" />
-                    </button>
+                            <span className="qty">
+                              <button
+                                type="button"
+                                aria-label="Decrease quantity"
+                                onClick={() => {
+                                  setSentModified(true);
+                                  setSentLines((prev) => {
+                                    const next = [...prev];
+                                    const cur = next[idx]!;
+                                    if (cur.qty <= 1) next.splice(idx, 1);
+                                    else next[idx] = { ...cur, qty: cur.qty - 1 };
+                                    return next;
+                                  });
+                                }}
+                              >
+                                <Icon name="minus" />
+                              </button>
+                              <span>{line.qty}</span>
+                              <button
+                                type="button"
+                                aria-label="Increase quantity"
+                                onClick={() => {
+                                  setSentModified(true);
+                                  setSentLines((prev) => {
+                                    const next = [...prev];
+                                    next[idx] = { ...next[idx]!, qty: next[idx]!.qty + 1 };
+                                    return next;
+                                  });
+                                }}
+                              >
+                                <Icon name="plus" />
+                              </button>
+                            </span>
+
+                            <span className="p">{formatMoney(lineTotal, sym)}</span>
+
+                            <button
+                              type="button"
+                              className="del"
+                              aria-label="Remove item"
+                              onClick={() => {
+                                setSentModified(true);
+                                setSentLines((prev) => prev.filter((_, i) => i !== idx));
+                              }}
+                            >
+                              <Icon name="x" />
+                            </button>
+                          </div>
+                        ) : (
+                          <div key={`sent-${line.key}-${idx}`} className="wt-sent-line">
+                            <span className="wt-sent-qty num">{line.qty}×</span>
+                            <div className="min-w-0 flex-1">
+                              <div className="font-semibold text-[13.5px] text-ink leading-snug">
+                                {line.name}
+                              </div>
+                              {line.modifierLabels.length > 0 && (
+                                <div className="tags">
+                                  {line.modifierLabels.map((m) => (
+                                    <span key={m} className="tagm">
+                                      {m}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                              {line.kitchenNote && <div className="bnote">“{line.kitchenNote}”</div>}
+                            </div>
+                            <span className={`wt-line-status ${lineSt.cls}`}>{lineSt.label}</span>
+                            <span className="text-[13px] font-semibold text-ink num min-w-[54px] text-right">
+                              {formatMoney(lineTotal, sym)}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
-                ))
-              )}
-            </div>
+                )}
 
-            {lines.length > 0 && (
+                {newLines.length > 0 && (
+                  <div className="grid gap-2">
+                    <div className="wt-ticket-sec-head">
+                      <span>New Items to Send ({newItemCount})</span>
+                      {sentLines.length > 0 && (
+                        <span className="text-[11px] font-medium text-crimson">Unsent</span>
+                      )}
+                    </div>
+                    <div className="tk-lines">
+                      {newLines.map((line, idx) => (
+                        <div key={`new-${line.key}-${idx}`} className="tl">
+                          <div>
+                            <b>{line.name}</b>
+                            {line.modifierLabels.length > 0 && (
+                              <div className="tags">
+                                {line.modifierLabels.map((m) => (
+                                  <span key={m} className="tagm">
+                                    {m}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                            {line.kitchenNote && <div className="bnote">“{line.kitchenNote}”</div>}
+                          </div>
+
+                          <span className="qty">
+                            <button
+                              type="button"
+                              aria-label="Decrease quantity"
+                              onClick={() =>
+                                setNewLines((prev) => {
+                                  const next = [...prev];
+                                  const cur = next[idx]!;
+                                  if (cur.qty <= 1) next.splice(idx, 1);
+                                  else next[idx] = { ...cur, qty: cur.qty - 1 };
+                                  return next;
+                                })
+                              }
+                            >
+                              <Icon name="minus" />
+                            </button>
+                            <span>{line.qty}</span>
+                            <button
+                              type="button"
+                              aria-label="Increase quantity"
+                              onClick={() =>
+                                setNewLines((prev) => {
+                                  const next = [...prev];
+                                  next[idx] = { ...next[idx]!, qty: next[idx]!.qty + 1 };
+                                  return next;
+                                })
+                              }
+                            >
+                              <Icon name="plus" />
+                            </button>
+                          </span>
+
+                          <span className="p">
+                            {formatMoney(
+                              (line.isAskPrice
+                                ? Math.round((parseFloat(line.askPricePounds) || 0) * 100)
+                                : line.unitPriceMinor) * line.qty,
+                              sym,
+                            )}
+                          </span>
+
+                          <button
+                            type="button"
+                            className="del"
+                            aria-label="Remove item"
+                            onClick={() =>
+                              setNewLines((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                          >
+                            <Icon name="x" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+
+            {combinedLines.length > 0 && (
               <div className="sum">
                 <div className="tot">
                   <span>Estimated total</span>
@@ -1417,18 +1821,26 @@ export function WaiterClient() {
           </div>
 
           <div className="tk-actions">
+            {activeOrder?.status === 'READY' && (
+              <button
+                type="button"
+                disabled={servingOrderId === activeOrder.id}
+                onClick={() => void markOrderServed(activeOrder)}
+                className="btn pay w-full justify-center"
+                style={{ height: 44, borderRadius: 6, fontSize: 14 }}
+              >
+                {servingOrderId === activeOrder.id ? 'Marking Served…' : 'Mark Table Served'}
+              </button>
+            )}
+
             <button
               type="button"
-              disabled={sending || lines.length === 0}
-              onClick={() => void sendOrderKot()}
+              disabled={sending || !canSendOrder}
+              onClick={() => void sendOrderToKitchen()}
               className="btn w-full justify-center"
               style={{ height: 46, borderRadius: 6, fontSize: 15 }}
             >
-              {sending
-                ? 'Sending…'
-                : orderId
-                  ? 'Send Add-On / Update KOT'
-                  : 'Send Order & Print KOT'}
+              {primarySendLabel}
             </button>
 
             {orderId && (
@@ -1444,13 +1856,13 @@ export function WaiterClient() {
                         { method: 'POST' },
                       );
                       const nums = res.jobs.map((j) => j.ticketNumber).join(', ');
-                      toast(nums ? `Sent ${nums} to printer` : 'Queued KOT reprint');
+                      toast(nums ? `Sent ${nums} to printer` : 'Queued kitchen ticket reprint');
                     } catch (err) {
                       toast(err instanceof ApiClientError ? err.message : 'Reprint failed');
                     }
                   }}
                 >
-                  Reprint KOT
+                  Reprint Ticket
                 </button>
                 <button
                   type="button"
@@ -1458,7 +1870,7 @@ export function WaiterClient() {
                   style={{ height: 38, borderRadius: 6, fontSize: 13 }}
                   onClick={() => setQrBillOpen(true)}
                 >
-                  Show Bill + QR
+                  Show Bill &amp; QR
                 </button>
               </div>
             )}
@@ -1474,7 +1886,9 @@ export function WaiterClient() {
               {activeContextLabel}
             </div>
             <b className="text-[15px] num">
-              {itemCount} item{itemCount === 1 ? '' : 's'} · {formatMoney(totals.totalMinor, sym)}
+              {totalItemCount} item{totalItemCount === 1 ? '' : 's'} ·{' '}
+              {formatMoney(totals.totalMinor, sym)}
+              {orderId && newItemCount > 0 ? ` (+${newItemCount} new)` : ''}
             </b>
           </div>
           <div className="wt-bottom-actions">
@@ -1482,18 +1896,22 @@ export function WaiterClient() {
               type="button"
               onClick={() => setTab('review')}
               className="btn light sm"
-              style={{ height: 40, borderRadius: 6 }}
+              style={{ height: 44, borderRadius: 6 }}
             >
               Review
             </button>
             <button
               type="button"
-              disabled={sending || lines.length === 0}
-              onClick={() => void sendOrderKot()}
+              disabled={sending || !canSendOrder}
+              onClick={() => void sendOrderToKitchen()}
               className="btn sm"
-              style={{ height: 40, borderRadius: 6 }}
+              style={{ height: 44, borderRadius: 6 }}
             >
-              {sending ? 'Sending…' : orderId ? 'Update KOT' : 'Send KOT'}
+              {sending
+                ? 'Sending…'
+                : orderId && newItemCount > 0 && !sentModified
+                  ? `Send (+${newItemCount})`
+                  : 'Send Order'}
             </button>
           </div>
         </div>

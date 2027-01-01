@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import {
   AuthSessionResponseSchema,
   KitchenOrdersResponseSchema,
+  StaffOrderViewSchema,
   type Allergen,
   type AuthUser,
   type OrderLineStatus,
@@ -288,10 +289,21 @@ export function KitchenClient() {
     const unsub = connectRealtimeStream(['kitchen'], {
       onStatus: setStreamStatus,
       onEvent: (evt) => {
-        if (evt.type === 'ORDER_CREATED') {
-          triggerSound('new_order');
-        } else if (evt.type === 'ORDER_UPDATED') {
-          triggerSound('updated_order');
+        if (evt.type === 'ORDER_CREATED' || evt.type === 'ORDER_UPDATED') {
+          triggerSound(evt.type === 'ORDER_CREATED' ? 'new_order' : 'updated_order');
+          const parsed = StaffOrderViewSchema.safeParse(evt.payload);
+          if (parsed.success) {
+            setOrders((prev) => {
+              const idx = prev.findIndex((o) => o.id === parsed.data.id);
+              if (idx >= 0) {
+                const next = [...prev];
+                next[idx] = parsed.data;
+                return next;
+              }
+              return [...prev, parsed.data];
+            });
+            setNowMs(Date.now());
+          }
         }
         void loadOrders();
       },
@@ -655,6 +667,7 @@ export function KitchenClient() {
     <div className={`kds-shell min-h-screen flex flex-col${kdsTheme === 'light' ? ' is-light' : ''}`}>
       <StaffBar
         user={user}
+        stationMode
         rightSlot={
           <>
             <span className="kds-clock num" aria-label="Current kitchen clock">

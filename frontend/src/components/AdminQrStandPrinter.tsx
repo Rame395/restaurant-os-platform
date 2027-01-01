@@ -210,7 +210,7 @@ export function AdminQrStandPrinter({
     <>
       <div className="panel">
         <div className="grid2" style={{ gap: 24, alignItems: 'start' }}>
-          <div className="grid gap-3.5">
+          <div className="grid gap-3.5 min-w-0">
             <div>
               <h3 className="h3">Printable Table-Tent QR Sheet (Unlimited Tables)</h3>
               <p className="text-[13px] text-stone mt-1">
@@ -247,7 +247,7 @@ export function AdminQrStandPrinter({
             </div>
 
             {mode === 'range' && (
-              <div className="grid grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 min-w-0">
                 <label className="field">
                   <span>From Table #</span>
                   <input

@@ -20,7 +20,6 @@ import {
   AdminSettingsResponseSchema,
   AdminStaffListResponseSchema,
   AdminTablesResponseSchema,
-  ALL_STAFF_PERMISSIONS,
   AuthSessionResponseSchema,
   CreateDeviceTokenResponseSchema,
   DeviceTokenListResponseSchema,
@@ -28,8 +27,6 @@ import {
   hasAnyAdminPermission,
   MediaStorageStatusResponseSchema,
   resolveEffectivePermissions,
-  ROLE_DEFAULT_PERMISSIONS,
-  STAFF_PERMISSION_META,
   TableQrLinkResponseSchema,
   type AdminAuditLogResponse,
   type AdminFeedbackItem,
@@ -41,7 +38,6 @@ import {
   type AdminReportResponse,
   type AdminSettingsResponse,
   type AdminStaffListResponse,
-  type AdminStaffView,
   type AdminTablesResponse,
   type AuthUser,
   type DeviceTokenView,
@@ -53,12 +49,13 @@ import {
   type PrintPaperWidth,
   type ReportPeriod,
   type StaffPermission,
-  type StaffRole,
 } from '@shabankyo/shared';
 import { AdminApiKeysPanel } from '@/components/AdminApiKeysPanel';
 import { AdminFloorDesigner } from '@/components/AdminFloorDesigner';
 import { AdminMenuWorkspace } from '@/components/AdminMenuWorkspace';
 import { AdminQrStandPrinter } from '@/components/AdminQrStandPrinter';
+import { AdminReportsWorkspace } from '@/components/AdminReportsWorkspace';
+import { AdminStaffWorkspace } from '@/components/AdminStaffWorkspace';
 import { AdminWebsiteCustomizer } from '@/components/AdminWebsiteCustomizer';
 import { StaffBar } from '@/components/StaffBar';
 import { apiFetch, ApiClientError } from '@/lib/api-client';
@@ -82,101 +79,6 @@ const STATIONS: PrepStation[] = ['WOK', 'FRYER', 'COLD', 'GRILL', 'DESSERT', 'PA
 
 function generateRandomPin(): string {
   return String(Math.floor(1000 + Math.random() * 9000));
-}
-
-function PermissionPicker({
-  role,
-  permissions,
-  hasCustom,
-  onChange,
-}: {
-  role: StaffRole;
-  permissions: StaffPermission[];
-  hasCustom: boolean;
-  onChange: (nextPermissions: StaffPermission[], nextCustom: boolean) => void;
-}) {
-  const isOwner = role === 'OWNER';
-  const effective = isOwner ? [...ALL_STAFF_PERMISSIONS] : permissions;
-  const allSelected = ALL_STAFF_PERMISSIONS.every((p) => effective.includes(p));
-
-  const toggleAll = (checked: boolean) => {
-    if (isOwner) return;
-    onChange(checked ? [...ALL_STAFF_PERMISSIONS] : [], true);
-  };
-
-  const toggleOne = (key: StaffPermission) => {
-    if (isOwner) return;
-    const exists = effective.includes(key);
-    const next = exists ? effective.filter((p) => p !== key) : [...effective, key];
-    onChange(next, true);
-  };
-
-  return (
-    <div className="p-3.5 border border-line rounded-[6px] bg-canvas grid gap-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <span className="text-[12.5px] font-bold text-ink">
-            Allowed functions (modules &amp; screens)
-          </span>
-          <span className="block text-[11px] text-stone">
-            {isOwner
-              ? 'Owners always retain full access to every screen.'
-              : hasCustom
-                ? `Custom selection (${effective.length}/${ALL_STAFF_PERMISSIONS.length})`
-                : `Using ${role} role defaults (${effective.length}/${ALL_STAFF_PERMISSIONS.length})`}
-          </span>
-        </div>
-
-        {!isOwner && (
-          <div className="flex items-center gap-3">
-            {hasCustom && (
-              <button
-                type="button"
-                className="mini"
-                onClick={() => onChange([...ROLE_DEFAULT_PERMISSIONS[role]], false)}
-              >
-                Reset to {role}
-              </button>
-            )}
-            <label className="flex items-center gap-1.5 text-[12.5px] font-bold text-crimson cursor-pointer">
-              <input
-                type="checkbox"
-                checked={allSelected}
-                onChange={(e) => toggleAll(e.target.checked)}
-              />
-              Select All
-            </label>
-          </div>
-        )}
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-        {STAFF_PERMISSION_META.map((item) => {
-          const checked = effective.includes(item.key);
-          return (
-            <label
-              key={item.key}
-              className={`flex items-center gap-2 px-3 py-2 rounded-[6px] border text-[12.5px] font-semibold transition-colors ${
-                isOwner ? 'cursor-not-allowed opacity-85' : 'cursor-pointer'
-              } ${
-                checked
-                  ? 'bg-white border-ink text-ink'
-                  : 'bg-canvas border-line text-stone hover:border-ink'
-              }`}
-            >
-              <input
-                type="checkbox"
-                disabled={isOwner}
-                checked={checked}
-                onChange={() => toggleOne(item.key)}
-              />
-              <span className="leading-tight">{item.label}</span>
-            </label>
-          );
-        })}
-      </div>
-    </div>
-  );
 }
 
 export function AdminClient() {
@@ -229,27 +131,6 @@ export function AdminClient() {
     promoCode: '',
   });
 
-  const [staffForm, setStaffForm] = useState({
-    name: '',
-    email: '',
-    role: 'WAITER' as StaffRole,
-    password: '',
-    pin: '',
-    permissions: [...ROLE_DEFAULT_PERMISSIONS.WAITER] as StaffPermission[],
-    hasCustomPermissions: false,
-  });
-  const [editingStaff, setEditingStaff] = useState<{
-    id: string;
-    name: string;
-    email: string;
-    role: StaffRole;
-    active: boolean;
-    password: string;
-    pin: string;
-    permissions: StaffPermission[];
-    hasCustomPermissions: boolean;
-  } | null>(null);
-  const [savingStaffEdit, setSavingStaffEdit] = useState(false);
   const [tokenName, setTokenName] = useState('');
   const [tokenPurpose, setTokenPurpose] = useState<'HALL_DISPLAY' | 'PRINT_BRIDGE'>('HALL_DISPLAY');
   const [qrPayUploading, setQrPayUploading] = useState(false);
@@ -258,6 +139,9 @@ export function AdminClient() {
 
   const [reportPeriod, setReportPeriod] = useState<ReportPeriod>('daily');
   const [reportDate, setReportDate] = useState<string>('');
+  const [reportStartDate, setReportStartDate] = useState<string>('');
+  const [reportEndDate, setReportEndDate] = useState<string>('');
+  const [reportLoading, setReportLoading] = useState<boolean>(false);
   const [auditActionFilter, setAuditActionFilter] = useState('');
 
   const flash = (msg: string) => {
@@ -271,7 +155,14 @@ export function AdminClient() {
   };
 
   const loadTab = useCallback(
-    async (target: AdminTab, period = reportPeriod, date = reportDate, action = auditActionFilter) => {
+    async (
+      target: AdminTab,
+      period = reportPeriod,
+      date = reportDate,
+      action = auditActionFilter,
+      startDate = reportStartDate,
+      endDate = reportEndDate,
+    ) => {
       if (target === 'menu') {
         const [res, ms, s] = await Promise.all([
           apiFetch('/api/v1/admin/menu', { schema: AdminMenuResponseSchema }),
@@ -328,12 +219,24 @@ export function AdminClient() {
         );
       } else if (target === 'reports') {
         const qs = new URLSearchParams({ period });
-        if (date) qs.set('date', date);
-        const res = await apiFetch(`/api/v1/admin/reports?${qs.toString()}`, {
-          schema: AdminReportResponseSchema,
-        });
-        setReportData(res);
-        if (!date) setReportDate(res.endDate);
+        if (period === 'custom') {
+          if (startDate) qs.set('startDate', startDate);
+          if (endDate) qs.set('endDate', endDate);
+        } else if (date) {
+          qs.set('date', date);
+        }
+        setReportLoading(true);
+        try {
+          const res = await apiFetch(`/api/v1/admin/reports?${qs.toString()}`, {
+            schema: AdminReportResponseSchema,
+          });
+          setReportData(res);
+          setReportDate(res.endDate);
+          setReportStartDate(res.startDate);
+          setReportEndDate(res.endDate);
+        } finally {
+          setReportLoading(false);
+        }
       } else if (target === 'audit') {
         const qs = new URLSearchParams({ limit: '100' });
         if (action.trim()) qs.set('action', action.trim());
@@ -344,7 +247,7 @@ export function AdminClient() {
         );
       }
     },
-    [reportPeriod, reportDate, auditActionFilter],
+    [reportPeriod, reportDate, reportStartDate, reportEndDate, auditActionFilter],
   );
 
   const loadTabRef = useRef(loadTab);
@@ -467,7 +370,12 @@ export function AdminClient() {
   const downloadCsv = async () => {
     try {
       const qs = new URLSearchParams({ period: reportPeriod });
-      if (reportDate) qs.set('date', reportDate);
+      if (reportPeriod === 'custom') {
+        if (reportStartDate) qs.set('startDate', reportStartDate);
+        if (reportEndDate) qs.set('endDate', reportEndDate);
+      } else if (reportDate) {
+        qs.set('date', reportDate);
+      }
       const res = await fetch(`${getPublicApiUrl()}/api/v1/admin/reports/csv?${qs.toString()}`, {
         credentials: 'include',
       });
@@ -476,7 +384,10 @@ export function AdminClient() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `report-${reportPeriod}-${reportDate || 'today'}.csv`;
+      a.download =
+        reportPeriod === 'custom'
+          ? `report-${reportStartDate}-to-${reportEndDate}.csv`
+          : `report-${reportPeriod}-${reportDate || 'today'}.csv`;
       a.click();
       URL.revokeObjectURL(url);
       flash('Downloaded CSV report');
@@ -995,425 +906,12 @@ export function AdminClient() {
 
         {/* 5. Staff */}
         {tab === 'staff' && staffData && (
-          <div className="admin-split admin-split-wide">
-            <form
-              className="panel form"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                try {
-                  await apiFetch('/api/v1/admin/staff', {
-                    method: 'POST',
-                    body: {
-                      name: staffForm.name,
-                      email: staffForm.email,
-                      role: staffForm.role,
-                      password: staffForm.password,
-                      pin: staffForm.pin,
-                      permissions: staffForm.permissions,
-                      hasCustomPermissions: staffForm.hasCustomPermissions,
-                      active: true,
-                    },
-                  });
-                  flash(`Added staff "${staffForm.name}"`);
-                  setStaffForm({
-                    name: '',
-                    email: '',
-                    role: 'WAITER',
-                    password: '',
-                    pin: '',
-                    permissions: [...ROLE_DEFAULT_PERMISSIONS.WAITER],
-                    hasCustomPermissions: false,
-                  });
-                  await loadTab('staff');
-                } catch (err) {
-                  fail(err);
-                }
-              }}
-            >
-              <h2 className="h3">Add staff member</h2>
-              <label className="field">
-                <span>Name</span>
-                <input
-                  required
-                  value={staffForm.name}
-                  onChange={(e) => setStaffForm((f) => ({ ...f, name: e.target.value }))}
-                />
-              </label>
-              <label className="field">
-                <span>Email</span>
-                <input
-                  type="email"
-                  required
-                  value={staffForm.email}
-                  onChange={(e) => setStaffForm((f) => ({ ...f, email: e.target.value }))}
-                />
-              </label>
-              <label className="field">
-                <span>Role preset</span>
-                <select
-                  value={staffForm.role}
-                  onChange={(e) => {
-                    const nextRole = e.target.value as StaffRole;
-                    setStaffForm((f) => ({
-                      ...f,
-                      role: nextRole,
-                      permissions: [...ROLE_DEFAULT_PERMISSIONS[nextRole]],
-                      hasCustomPermissions: false,
-                    }));
-                  }}
-                >
-                  {(['WAITER', 'KITCHEN', 'CASHIER', 'MANAGER', 'OWNER'] as StaffRole[]).map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <div className="grid2">
-                <label className="field">
-                  <span>Password</span>
-                  <input
-                    type="password"
-                    required
-                    minLength={8}
-                    value={staffForm.password}
-                    onChange={(e) => setStaffForm((f) => ({ ...f, password: e.target.value }))}
-                  />
-                </label>
-                <label className="field">
-                  <span>PIN (4–8 digits)</span>
-                  <div className="flex gap-1.5">
-                    <input
-                      required
-                      pattern="\d{4,8}"
-                      value={staffForm.pin}
-                      onChange={(e) =>
-                        setStaffForm((f) => ({
-                          ...f,
-                          pin: e.target.value.replace(/\D/g, '').slice(0, 8),
-                        }))
-                      }
-                    />
-                    <button
-                      type="button"
-                      className="mini shrink-0"
-                      onClick={() => setStaffForm((f) => ({ ...f, pin: generateRandomPin() }))}
-                    >
-                      Random
-                    </button>
-                  </div>
-                </label>
-              </div>
-
-              <PermissionPicker
-                role={staffForm.role}
-                permissions={staffForm.permissions}
-                hasCustom={staffForm.hasCustomPermissions}
-                onChange={(nextPerms, nextCustom) =>
-                  setStaffForm((f) => ({
-                    ...f,
-                    permissions: nextPerms,
-                    hasCustomPermissions: nextCustom,
-                  }))
-                }
-              />
-
-              <button type="submit" className="btn">
-                Create staff account
-              </button>
-            </form>
-
-            <div className="panel" style={{ overflowX: 'auto' }}>
-              <h2 className="h3">Staff roster ({staffData.staff.length})</h2>
-              <p className="text-[12.5px] text-stone mb-3">
-                Click <b>Edit</b> on any member to change their email, reset PIN/password, or customise allowed modules.
-              </p>
-              <table className="hist">
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>Email</th>
-                    <th>Role &amp; Access</th>
-                    <th>Status</th>
-                    <th />
-                  </tr>
-                </thead>
-                <tbody>
-                  {staffData.staff.map((s: AdminStaffView) => (
-                    <tr key={s.id}>
-                      <td>
-                        <b>{s.name}</b>
-                      </td>
-                      <td>{s.email}</td>
-                      <td>
-                        <b>{s.role}</b>
-                        <small className="block text-[11px] text-stone">
-                          {s.permissions.length}/{ALL_STAFF_PERMISSIONS.length} modules
-                          {s.hasCustomPermissions ? ' · Custom' : ''}
-                        </small>
-                      </td>
-                      <td>
-                        <span className={`pill ${s.active ? 'paid' : 'unpaid'}`}>
-                          {s.active ? 'ACTIVE' : 'DISABLED'}
-                        </span>
-                      </td>
-                      <td className="r" style={{ whiteSpace: 'nowrap' }}>
-                        <button
-                          type="button"
-                          className="mini"
-                          onClick={() => {
-                            setError(null);
-                            setEditingStaff({
-                              id: s.id,
-                              name: s.name,
-                              email: s.email,
-                              role: s.role,
-                              active: s.active,
-                              password: '',
-                              pin: '',
-                              permissions: [...s.permissions],
-                              hasCustomPermissions: s.hasCustomPermissions,
-                            });
-                          }}
-                        >
-                          Edit
-                        </button>{' '}
-                        <button
-                          type="button"
-                          className="mini"
-                          onClick={async () => {
-                            try {
-                              await apiFetch(`/api/v1/admin/staff/${s.id}/revoke-sessions`, {
-                                method: 'POST',
-                              });
-                              flash(`Revoked active sessions for ${s.name}`);
-                            } catch (err) {
-                              fail(err);
-                            }
-                          }}
-                        >
-                          Revoke Sessions
-                        </button>{' '}
-                        <button
-                          type="button"
-                          className="mini"
-                          onClick={async () => {
-                            try {
-                              await apiFetch(`/api/v1/admin/staff/${s.id}`, {
-                                method: 'PUT',
-                                body: { active: !s.active },
-                              });
-                              flash(`${s.name} ${!s.active ? 'enabled' : 'disabled'}`);
-                              await loadTab('staff');
-                            } catch (err) {
-                              fail(err);
-                            }
-                          }}
-                        >
-                          {s.active ? 'Disable' : 'Enable'}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            {editingStaff && (
-              <div
-                className="fixed inset-0 z-50 bg-ink/80 flex items-center justify-center p-4"
-                role="dialog"
-                aria-modal="true"
-                aria-label={`Edit ${editingStaff.name}`}
-              >
-                <form
-                  className="panel form w-full max-w-[680px] max-h-[92vh] overflow-y-auto"
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    setSavingStaffEdit(true);
-                    setError(null);
-                    try {
-                      await apiFetch(`/api/v1/admin/staff/${editingStaff.id}`, {
-                        method: 'PUT',
-                        body: {
-                          name: editingStaff.name.trim(),
-                          email: editingStaff.email.trim(),
-                          role: editingStaff.role,
-                          active: editingStaff.active,
-                          permissions: editingStaff.permissions,
-                          hasCustomPermissions: editingStaff.hasCustomPermissions,
-                          ...(editingStaff.password.trim()
-                            ? { password: editingStaff.password.trim() }
-                            : {}),
-                          ...(editingStaff.pin.trim() ? { pin: editingStaff.pin.trim() } : {}),
-                        },
-                      });
-                      flash(`Updated "${editingStaff.name}" (active sessions refreshed)`);
-                      setEditingStaff(null);
-                      await loadTab('staff');
-                    } catch (err) {
-                      fail(err);
-                    } finally {
-                      setSavingStaffEdit(false);
-                    }
-                  }}
-                >
-                  <div className="flex items-center justify-between border-b border-line pb-3">
-                    <div>
-                      <h3 className="h3" style={{ marginBottom: 2 }}>
-                        Edit Staff Member · {editingStaff.name}
-                      </h3>
-                      <p className="text-[12.5px] text-stone">
-                        Leave New Password or New PIN blank to keep existing credentials unchanged.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      className="mini"
-                      onClick={() => setEditingStaff(null)}
-                      aria-label="Close"
-                    >
-                      ×
-                    </button>
-                  </div>
-
-                  {error && <p className="err">{error}</p>}
-
-                  <div className="grid2">
-                    <label className="field">
-                      <span>Name *</span>
-                      <input
-                        required
-                        value={editingStaff.name}
-                        onChange={(e) =>
-                          setEditingStaff((s) => (s ? { ...s, name: e.target.value } : s))
-                        }
-                      />
-                    </label>
-                    <label className="field">
-                      <span>Email Address *</span>
-                      <input
-                        type="email"
-                        required
-                        value={editingStaff.email}
-                        onChange={(e) =>
-                          setEditingStaff((s) => (s ? { ...s, email: e.target.value } : s))
-                        }
-                      />
-                    </label>
-                    <label className="field">
-                      <span>Role Preset</span>
-                      <select
-                        value={editingStaff.role}
-                        onChange={(e) => {
-                          const nextRole = e.target.value as StaffRole;
-                          setEditingStaff((s) =>
-                            s
-                              ? {
-                                  ...s,
-                                  role: nextRole,
-                                  permissions: [...ROLE_DEFAULT_PERMISSIONS[nextRole]],
-                                  hasCustomPermissions: false,
-                                }
-                              : s,
-                          );
-                        }}
-                      >
-                        {(['WAITER', 'KITCHEN', 'CASHIER', 'MANAGER', 'OWNER'] as StaffRole[]).map(
-                          (r) => (
-                            <option key={r} value={r}>
-                              {r}
-                            </option>
-                          ),
-                        )}
-                      </select>
-                    </label>
-                    <label className="field">
-                      <span>Account Status</span>
-                      <select
-                        value={editingStaff.active ? 'active' : 'disabled'}
-                        onChange={(e) =>
-                          setEditingStaff((s) =>
-                            s ? { ...s, active: e.target.value === 'active' } : s,
-                          )
-                        }
-                      >
-                        <option value="active">ACTIVE</option>
-                        <option value="disabled">DISABLED</option>
-                      </select>
-                    </label>
-                    <label className="field">
-                      <span>New Password (optional, min 8)</span>
-                      <input
-                        type="password"
-                        minLength={8}
-                        placeholder="Leave blank to keep current"
-                        value={editingStaff.password}
-                        onChange={(e) =>
-                          setEditingStaff((s) => (s ? { ...s, password: e.target.value } : s))
-                        }
-                      />
-                    </label>
-                    <label className="field">
-                      <span>New PIN (optional, 4–8 digits)</span>
-                      <div className="flex gap-1.5">
-                        <input
-                          pattern="\d{4,8}"
-                          placeholder="Leave blank to keep current"
-                          value={editingStaff.pin}
-                          onChange={(e) =>
-                            setEditingStaff((s) =>
-                              s
-                                ? { ...s, pin: e.target.value.replace(/\D/g, '').slice(0, 8) }
-                                : s,
-                            )
-                          }
-                        />
-                        <button
-                          type="button"
-                          className="mini shrink-0"
-                          onClick={() =>
-                            setEditingStaff((s) =>
-                              s ? { ...s, pin: generateRandomPin() } : s,
-                            )
-                          }
-                        >
-                          Random
-                        </button>
-                      </div>
-                    </label>
-                  </div>
-
-                  <PermissionPicker
-                    role={editingStaff.role}
-                    permissions={editingStaff.permissions}
-                    hasCustom={editingStaff.hasCustomPermissions}
-                    onChange={(nextPerms, nextCustom) =>
-                      setEditingStaff((s) =>
-                        s
-                          ? { ...s, permissions: nextPerms, hasCustomPermissions: nextCustom }
-                          : s,
-                      )
-                    }
-                  />
-
-                  <div className="flex justify-end gap-2 pt-2">
-                    <button
-                      type="button"
-                      className="btn ghost"
-                      disabled={savingStaffEdit}
-                      onClick={() => setEditingStaff(null)}
-                    >
-                      Cancel
-                    </button>
-                    <button type="submit" className="btn" disabled={savingStaffEdit}>
-                      {savingStaffEdit ? 'Saving…' : 'Save Staff Changes'}
-                    </button>
-                  </div>
-                </form>
-              </div>
-            )}
-          </div>
+          <AdminStaffWorkspace
+            staffData={staffData}
+            onReload={() => loadTab('staff')}
+            onFlash={flash}
+            onFail={fail}
+          />
         )}
 
         {/* 5b. Website & Theme Customizer */}
@@ -1429,7 +927,7 @@ export function AdminClient() {
 
         {/* 6. Settings, Feature Flags, Hall Display Tokens & GDPR */}
         {tab === 'settings' && settingsData && (
-          <div className="grid gap-6">
+          <div className="grid gap-6 min-w-0">
             <div className="panel">
               <h2 className="h3">Restaurant Settings &amp; Feature Flags</h2>
               <div className="grid2 mt-3" style={{ gap: 14 }}>
@@ -2094,8 +1592,9 @@ export function AdminClient() {
 
                 <div className="field">
                   <span>Guest Hub Hero Photo</span>
-                  <div className="flex gap-2 items-center">
+                  <div className="flex flex-wrap gap-2 items-center min-w-0">
                     <input
+                      className="min-w-0 flex-1"
                       value={settingsData.guestHubConfig.heroImageUrl ?? ''}
                       onChange={(e) =>
                         setSettingsData({
@@ -2468,8 +1967,9 @@ export function AdminClient() {
 
                   <div className="field">
                     <span>Merchant QR Image</span>
-                    <div className="flex gap-2 items-center">
+                    <div className="flex flex-wrap gap-2 items-center min-w-0">
                       <input
+                        className="min-w-0 flex-1"
                         value={settingsData.printConfig.qrPayImageUrl ?? ''}
                         onChange={(e) =>
                           setSettingsData({
@@ -2612,44 +2112,47 @@ export function AdminClient() {
                 </form>
                 {newRawToken && (
                   <div className="p-3 mb-4 border border-ok bg-canvas rounded-[4px] text-[13px]">
-                    <b>Copy token now (shown once):</b> <code>{newRawToken}</code>
+                    <b>Copy token now (shown once):</b>{' '}
+                    <code className="break-all">{newRawToken}</code>
                   </div>
                 )}
-                <table className="hist">
-                  <tbody>
-                    {tokensData.map((tk) => (
-                      <tr key={tk.id}>
-                        <td>
-                          <b>{tk.name}</b>
-                          <small className="block text-[11px] text-stone font-mono">
-                            {tk.purpose}
-                          </small>
-                        </td>
-                        <td>
-                          <span className={`pill ${tk.active ? 'paid' : 'unpaid'}`}>
-                            {tk.active ? 'ACTIVE' : 'REVOKED'}
-                          </span>
-                        </td>
-                        <td className="r">
-                          {tk.active && (
-                            <button
-                              type="button"
-                              className="mini"
-                              onClick={async () => {
-                                await apiFetch(`/api/v1/display/tokens/${tk.id}`, {
-                                  method: 'DELETE',
-                                });
-                                await loadTab('settings');
-                              }}
-                            >
-                              Revoke
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <div style={{ overflowX: 'auto' }}>
+                  <table className="hist">
+                    <tbody>
+                      {tokensData.map((tk) => (
+                        <tr key={tk.id}>
+                          <td>
+                            <b>{tk.name}</b>
+                            <small className="block text-[11px] text-stone font-mono">
+                              {tk.purpose}
+                            </small>
+                          </td>
+                          <td>
+                            <span className={`pill ${tk.active ? 'paid' : 'unpaid'}`}>
+                              {tk.active ? 'ACTIVE' : 'REVOKED'}
+                            </span>
+                          </td>
+                          <td className="r">
+                            {tk.active && (
+                              <button
+                                type="button"
+                                className="mini"
+                                onClick={async () => {
+                                  await apiFetch(`/api/v1/display/tokens/${tk.id}`, {
+                                    method: 'DELETE',
+                                  });
+                                  await loadTab('settings');
+                                }}
+                              >
+                                Revoke
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
 
               <div className="panel form">
@@ -2853,155 +2356,32 @@ export function AdminClient() {
 
         {/* 8. Reports & CSV */}
         {tab === 'reports' && (
-          <div className="panel" data-testid="admin-reports">
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-              <div className="flex items-center gap-3 flex-wrap">
-                <h2 className="h3" style={{ marginBottom: 0 }}>
-                  Sales Reports
-                </h2>
-                <div className="seg sm" style={{ width: 'auto' }}>
-                  {(['daily', 'weekly'] as ReportPeriod[]).map((p) => (
-                    <button
-                      key={p}
-                      type="button"
-                      className={reportPeriod === p ? 'active' : ''}
-                      onClick={() => {
-                        setReportPeriod(p);
-                        void loadTab('reports', p, reportDate).catch(fail);
-                      }}
-                    >
-                      {p === 'daily' ? 'Daily' : 'Weekly'}
-                    </button>
-                  ))}
-                </div>
-                <input
-                  className="inp"
-                  type="date"
-                  value={reportDate}
-                  onChange={(e) => {
-                    const next = e.target.value;
-                    setReportDate(next);
-                    void loadTab('reports', reportPeriod, next).catch(fail);
-                  }}
-                />
-              </div>
-              <button
-                type="button"
-                className="btn sm"
-                data-testid="export-csv-btn"
-                onClick={() => void downloadCsv()}
-              >
-                Export CSV
-              </button>
-            </div>
-
-            {reportData && (
-              <>
-                <div className="stats">
-                  <div className="stat">
-                    <small>Paid Revenue ({reportData.period})</small>
-                    <b>{formatMoney(reportData.revenueMinor, reportData.currencySymbol)}</b>
-                  </div>
-                  <div className="stat">
-                    <small>VAT Included</small>
-                    <b>{formatMoney(reportData.vatMinor, reportData.currencySymbol)}</b>
-                  </div>
-                  <div className="stat">
-                    <small>Paid / Total Orders</small>
-                    <b>
-                      {reportData.paidOrdersCount} / {reportData.ordersCount}
-                    </b>
-                  </div>
-                  <div className="stat">
-                    <small>Average Order</small>
-                    <b>{formatMoney(reportData.averageOrderMinor, reportData.currencySymbol)}</b>
-                  </div>
-                  <div className="stat">
-                    <small>Cash</small>
-                    <b>{formatMoney(reportData.cashMinor, reportData.currencySymbol)}</b>
-                  </div>
-                  <div className="stat">
-                    <small>Card</small>
-                    <b>{formatMoney(reportData.cardMinor, reportData.currencySymbol)}</b>
-                  </div>
-                  <div className="stat">
-                    <small>Split</small>
-                    <b>{formatMoney(reportData.splitMinor, reportData.currencySymbol)}</b>
-                  </div>
-                  <div className="stat">
-                    <small>Seated Visits ({reportData.averageVisitDurationMin}m avg)</small>
-                    <b>{reportData.visitsCount}</b>
-                  </div>
-                </div>
-
-                <div className="grid2" style={{ gap: 24, alignItems: 'start' }}>
-                  <div>
-                    <h3 className="h3">Day breakdown</h3>
-                    <table className="hist">
-                      <thead>
-                        <tr>
-                          <th>Date</th>
-                          <th className="r">Orders</th>
-                          <th className="r">Revenue</th>
-                          <th className="r">VAT</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {reportData.days.map((d) => (
-                          <tr key={d.date}>
-                            <td>
-                              <b>{d.date}</b>
-                            </td>
-                            <td className="r">{d.ordersCount}</td>
-                            <td className="r">
-                              {formatMoney(d.revenueMinor, reportData.currencySymbol)}
-                            </td>
-                            <td className="r">
-                              {formatMoney(d.vatMinor, reportData.currencySymbol)}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-
-                  <div>
-                    <h3 className="h3">Top dishes</h3>
-                    <table className="hist">
-                      <thead>
-                        <tr>
-                          <th>Dish</th>
-                          <th className="r">Qty</th>
-                          <th className="r">Sales</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {reportData.topDishes.length === 0 ? (
-                          <tr>
-                            <td colSpan={3} className="tk-empty">
-                              No paid dish sales in this window.
-                            </td>
-                          </tr>
-                        ) : (
-                          reportData.topDishes.map((d) => (
-                            <tr key={d.name}>
-                              <td>
-                                <b>{d.name}</b>
-                              </td>
-                              <td className="r">{d.qty}</td>
-                              <td className="r">
-                                {formatMoney(d.revenueMinor, reportData.currencySymbol)}
-                              </td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              </>
-            )}
-          </div>
+          <AdminReportsWorkspace
+            reportData={reportData}
+            period={reportPeriod}
+            date={reportDate}
+            startDate={reportStartDate}
+            endDate={reportEndDate}
+            loading={reportLoading}
+            onChangePeriod={(next) => {
+              setReportPeriod(next.period);
+              const nextDate = next.date ?? reportDate;
+              const nextStart = next.startDate ?? reportStartDate;
+              const nextEnd = next.endDate ?? reportEndDate;
+              if (next.date !== undefined) setReportDate(next.date);
+              if (next.startDate !== undefined) setReportStartDate(next.startDate);
+              if (next.endDate !== undefined) setReportEndDate(next.endDate);
+              void loadTab(
+                'reports',
+                next.period,
+                nextDate,
+                auditActionFilter,
+                nextStart,
+                nextEnd,
+              ).catch(fail);
+            }}
+            onExportCsv={() => void downloadCsv()}
+          />
         )}
 
         {/* 8. Audit Log */}

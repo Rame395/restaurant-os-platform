@@ -101,6 +101,8 @@ const IdParamSchema = z.object({ id: z.string().min(1) });
 const ReportQuerySchema = z.object({
   period: ReportPeriodSchema.default('daily'),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 const AuditQuerySchema = z.object({
   action: z.string().optional(),

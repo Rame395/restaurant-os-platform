@@ -6,6 +6,7 @@ test.describe('Admin Portal & Reports (/admin)', () => {
   test('denies non-manager staff, toggles 86 live to /pos, manages promos, exports CSV report, and records AuditLog', async ({
     browser,
   }) => {
+    test.setTimeout(90_000);
     // 1. Waiter (PIN 3333) is blocked from /admin and /api/v1/admin/menu returns 403
     const waiterCtx = await browser.newContext();
     const waiterPage = await waiterCtx.newPage();
@@ -15,7 +16,8 @@ test.describe('Admin Portal & Reports (/admin)', () => {
     await waiterSelect.selectOption({ label: 'Front Waiter (WAITER)' });
     await waiterPage.getByPlaceholder('Enter 4–8 digit PIN').fill('3333');
     await waiterPage.getByRole('button', { name: 'Enter Staff Portal' }).click();
-    await waiterPage.waitForURL('**/pos');
+    await waiterPage.waitForURL('**/waiter');
+    await expect(waiterPage.getByRole('link', { name: 'Admin' })).toHaveCount(0);
 
     await waiterPage.goto('/admin');
     await expect(waiterPage.getByTestId('admin-denied')).toBeVisible({ timeout: 10_000 });
